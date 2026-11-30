@@ -4,7 +4,7 @@ export const MAX_CARD_FEE_BASIS_POINTS = 300; // 3% legal/network cap (spec §7.
 export const CARD_FEE_DESCRIPTION = "Credit card processing fee (3%)";
 
 export type FeeSettings = { enabled: boolean; rateBasisPoints: number; excludedStates: string[] };
-export const DEFAULT_FEE_SETTINGS: FeeSettings = { enabled: false, rateBasisPoints: 300, excludedStates: [] };
+export const DEFAULT_FEE_SETTINGS: FeeSettings = { enabled: true, rateBasisPoints: 300, excludedStates: [] };
 
 export type FeeDecision = {
   feeCents: number;

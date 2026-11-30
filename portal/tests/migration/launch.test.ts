@@ -57,23 +57,25 @@ describe("notices stay off until launch", () => {
     as("OWNER");
     expect((await setNoticesOn(true)).ok).toBe(false);
     expect((await setManualCheck("stripeRemindersOff", true)).ok).toBe(false);
-    expect((await setCardFee({ enabled: false, ratePercent: 3, excludedStates: [] })).ok).toBe(false);
+    expect((await setCardFee({ ratePercent: 3, excludedStates: [] })).ok).toBe(false);
   });
 });
 
-describe("card fee switch", () => {
-  it("needs ACE start dates, surcharge registration and client notice; then writes the fee settings", async () => {
-    let r = await setCardFee({ enabled: true, ratePercent: 3, excludedStates: ["ct", "ma"] });
-    expect(r.ok ? "" : r.error).toMatch(/surcharge/i);
-    await setManualCheck("surchargeConfirmed", true);
-    r = await setCardFee({ enabled: true, ratePercent: 3, excludedStates: [] });
-    expect(r.ok ? "" : r.error).toMatch(/notice/i);
-    await setManualCheck("clientsNotified", true);
-    expect((await setCardFee({ enabled: true, ratePercent: 3.5, excludedStates: [] })).ok).toBe(false);
-    expect((await setCardFee({ enabled: true, ratePercent: 3, excludedStates: ["Connecticut"] })).ok).toBe(false);
-    expect(await setCardFee({ enabled: true, ratePercent: 3, excludedStates: ["ct", "ma"] })).toEqual({ ok: true });
+describe("card fee", () => {
+  it("is always on: automatic with nothing saved, and even if an old 'off' setting is stored", async () => {
+    await db.setting.deleteMany({ where: { key: "cardFee" } });
+    expect(await getFeeSettings()).toEqual({ enabled: true, rateBasisPoints: 300, excludedStates: [] });
+    await db.setting.create({ data: { key: "cardFee", value: { enabled: false, rateBasisPoints: 300, excludedStates: [] } } });
+    expect((await getFeeSettings()).enabled).toBe(true);
+  });
+
+  it("the Super Admin sets only the rate and the states; no checklist is needed", async () => {
+    expect((await setCardFee({ ratePercent: 3.5, excludedStates: [] })).ok).toBe(false);
+    expect((await setCardFee({ ratePercent: 3, excludedStates: ["Connecticut"] })).ok).toBe(false);
+    expect(await setCardFee({ ratePercent: 3, excludedStates: ["ct", "ma"] })).toEqual({ ok: true });
     expect(await getFeeSettings()).toEqual({ enabled: true, rateBasisPoints: 300, excludedStates: ["CT", "MA"] });
-    expect(await setCardFee({ enabled: false, ratePercent: 3, excludedStates: [] })).toEqual({ ok: true });
+    expect(await setCardFee({ ratePercent: 0, excludedStates: [] })).toEqual({ ok: true });
+    expect((await getFeeSettings()).rateBasisPoints).toBe(0);
   });
 });
 

@@ -28,14 +28,13 @@ export function NoticesSwitch(p: { on: boolean }) {
   );
 }
 
-export function CardFeeForm(p: { enabled: boolean; ratePercent: number; states: string }) {
+export function CardFeeForm(p: { ratePercent: number; states: string }) {
   const [s, action, pending] = useActionState<LaunchResult, FormData>(cardFeeAction, {});
   return (
     <form action={action} className="inline-form">
       <label>Rate (%)<input name="rate" type="number" step="0.01" min="0" max="3" defaultValue={p.ratePercent} /></label>
       <label>States with no fee<input name="states" defaultValue={p.states} placeholder="e.g. CT, MA" /></label>
-      <button name="enabled" value={p.enabled ? "1" : "0"} className="secondary" disabled={pending}>Save rate and states</button>
-      <button name="enabled" value={p.enabled ? "0" : "1"} disabled={pending}>{p.enabled ? "Turn card fee off" : "Turn card fee on"}</button>
+      <button disabled={pending}>Save rate and states</button>
       <Msg s={s} />
       {s.ok && <p className="form-ok">Saved.</p>}
     </form>

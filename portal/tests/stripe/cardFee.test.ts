@@ -89,10 +89,13 @@ describe("applyCardFeeToDraft", () => {
     expect(await applyCardFeeToDraft(draft({ billing_reason: "manual" }), fakeStripe({ type: "card", card: { funding: "credit" } }))).toBe("skipped_rule");
   });
 
-  it("is off by default when no setting exists", async () => {
+  it("is on automatically when no setting exists, and a rate of 0 stops it", async () => {
     await db.setting.deleteMany();
     const s = fakeStripe({ type: "card", card: { funding: "credit" } });
-    expect(await applyCardFeeToDraft(draft(), s)).toBe("skipped_rule");
+    expect(await applyCardFeeToDraft(draft(), s)).toBe("added");
+    await db.setting.create({ data: { key: "cardFee", value: { enabled: true, rateBasisPoints: 0, excludedStates: [] } } });
+    const s2 = fakeStripe({ type: "card", card: { funding: "credit" } });
+    expect(await applyCardFeeToDraft(draft({ id: "in_2" }), s2)).toBe("skipped_rule");
   });
 });
 

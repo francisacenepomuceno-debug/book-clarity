@@ -19,7 +19,7 @@ export default async function LaunchPage() {
       <main>
         <p><a href="/">← Dashboard</a></p>
         <h2>Launch</h2>
-        <p className="muted">Follow "Go-live" in the deploy guide. Client notices and the 3% card fee stay off until you turn them on here, and each switch checks what it depends on first.</p>
+        <p className="muted">Follow "Go-live" in the deploy guide. Client notices stay off until you turn them on here, and the switch checks what it depends on first. The 3% card fee is automatic.</p>
 
         <div className="two-col">
           <section className="panel pad">
@@ -28,9 +28,9 @@ export default async function LaunchPage() {
             <NoticesSwitch on={s.noticesOn} />
           </section>
           <section className="panel pad">
-            <h3>3% credit-card fee: {s.cardFee.enabled ? <span className="s-CURRENT">on</span> : <span className="s-PAST_DUE">off</span>}</h3>
-            <p className="muted">Added to monthly invoices paid by credit card (not debit or bank). Turn on only after clients have been given notice.</p>
-            <CardFeeForm enabled={s.cardFee.enabled} ratePercent={s.cardFee.rateBasisPoints / 100} states={s.cardFee.excludedStates.join(", ")} />
+            <h3>3% credit-card fee: <span className="s-CURRENT">automatic</span></h3>
+            <p className="muted">Added by the portal to every monthly invoice paid by credit card (not debit or bank), including the onboarding payment, outside the states listed here. Some states restrict card surcharges: list them under "States with no fee". Set the rate to 0 to stop charging it.</p>
+            <CardFeeForm ratePercent={s.cardFee.rateBasisPoints / 100} states={s.cardFee.excludedStates.join(", ")} />
           </section>
         </div>
 
