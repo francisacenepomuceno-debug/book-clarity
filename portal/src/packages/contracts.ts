@@ -38,6 +38,27 @@ export async function loadDefaultContracts(): Promise<string[]> {
   return filled;
 }
 
+/**
+ * Owner: replaces a package's saved contract with the repository's current standard agreement (for when the
+ * standard text changed, e.g. new card-fee terms). Clients who already signed keep their signed copy.
+ */
+export async function applyDefaultContract(packageId: string): Promise<ActionResult> {
+  const pkg = await db.package.findUnique({ where: { id: packageId } });
+  if (!pkg) return { ok: false, error: "Package not found." };
+  const text = await defaultContractFor(pkg.name);
+  if (!text) return { ok: false, error: "There is no standard agreement for this package's name." };
+  return saveContract(packageId, text);
+}
+
+/** True when the package has its own saved contract that differs from the repository's current standard one. */
+export async function hasNewerDefault(pkg: Pick<Package, "name" | "contractTemplate">): Promise<boolean> {
+  if (pkg.contractTemplate == null) return false;
+  const text = await defaultContractFor(pkg.name);
+  if (!text) return false;
+  const norm = (t: string) => t.replace(/\r\n/g, "\n").trim();
+  return norm(text) !== norm(pkg.contractTemplate);
+}
+
 /** Owner: replaces a package's contract. Clients who already signed keep their signed copy. */
 export async function saveContract(packageId: string, template: string): Promise<ActionResult> {
   let actor;

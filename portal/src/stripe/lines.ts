@@ -8,7 +8,7 @@ export const CARD_FEE_METADATA_KEY = "bc_card_fee";
  */
 export function isCardFeeLine(line: Pick<Stripe.InvoiceLineItem, "description" | "metadata">): boolean {
   if (line.metadata?.[CARD_FEE_METADATA_KEY] === "1") return true;
-  return /credit card (processing )?fee/i.test(line.description ?? "");
+  return /credit card (processing )?fee|processing fee \(3%\)/i.test(line.description ?? "");
 }
 
 /** One-off onboarding fee lines (excluded from commission and package revenue). */

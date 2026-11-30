@@ -323,3 +323,4 @@ pre.contract { background: rgba(255, 255, 255, .7); }
 .plan-card .plan-edit { margin-top: 12px; }
 .plan-new { align-items: center; justify-content: center; min-height: 220px; border: 2px dashed rgba(31, 35, 134, .25); background: rgba(255, 255, 255, .4); color: var(--brand); text-decoration: none; font-weight: 600; font-size: 15px; }
 .plan-new span { font-size: 30px; line-height: 1; }
+.warn-text { color: var(--warn); }

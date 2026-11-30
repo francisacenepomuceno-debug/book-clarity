@@ -65,7 +65,7 @@ export default async function BatchPage({ params }: { params: Promise<{ batchId:
         {!batch.paidAt && batch.stripeInvoiceId && (
           <section className="panel pad">
             <h3>Payment link for ACE</h3>
-            <p className="muted">ACE chooses bank (ACH, no fee) or card. Paying by credit card adds the 3% fee automatically (when the card fee is on); debit cards have no fee. Choosing card reissues the invoice and cancels the ACH one, so ACE can't pay twice.</p>
+            <p className="muted">ACE chooses bank (ACH, no fee) or card. Paying by credit card adds the 3% fee automatically; debit cards have no fee. Choosing card reissues the invoice and cancels the ACH one, so ACE can't pay twice.</p>
             <CardPayLinkForm batchId={batchId} />
           </section>
         )}

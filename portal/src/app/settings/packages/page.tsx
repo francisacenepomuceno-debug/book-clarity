@@ -6,7 +6,7 @@ import { getAceContactEmail, getAceCustomerId } from "@/ace/batches";
 import { formatUsd } from "@/lib/money";
 import { PortalHeader } from "@/app/PortalHeader";
 import { AceContactForm, AceCustomerForm, ContractForm, PackageForm } from "@/app/ace/Forms";
-import { contractFor } from "@/packages/contracts";
+import { contractFor, hasNewerDefault } from "@/packages/contracts";
 import { getLiveSnapshot } from "@/stripe/liveSnapshot";
 import { priceChangeView } from "@/billing/priceChangeView";
 import { PRICE_NOTICE_DAYS } from "@/domain/priceChange";
@@ -23,6 +23,7 @@ export default async function PackagesPage() {
   const [packages, aceCustomer, aceContact] = await Promise.all([listPackages(), getAceCustomerId(), getAceContactEmail()]);
   const contracts = await Promise.all(packages.map((p) => contractFor(p)));
   const stats = await packageCardStats(packages);
+  const newerDefault = await Promise.all(packages.map((p) => hasNewerDefault(p)));
   const rows = await getLiveSnapshot().then((s) => s.rows).catch(() => null);
   const views = await Promise.all(packages.map((p) => (p.isCustom ? null : priceChangeView(p.id, p.monthlyPriceCents, rows))));
   const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
@@ -79,7 +80,7 @@ export default async function PackagesPage() {
             <h3>{p.name} <span className="muted">· {p.isCustom ? "Custom" : `${formatUsd(p.monthlyPriceCents)}/mo`}</span></h3>
             <PackageForm pkg={{ id: p.id, name: p.name, monthly: dollars(p.monthlyPriceCents), onboarding: dollars(p.onboardingFeeCents), isCustom: p.isCustom, stripePriceId: p.stripePriceId ?? "" }} />
             {contracts[i] ? (
-              <ContractForm packageId={p.id} template={contracts[i]!.template} version={contracts[i]!.version} isDefault={!p.contractTemplate} />
+              <ContractForm packageId={p.id} template={contracts[i]!.template} version={contracts[i]!.version} isDefault={!p.contractTemplate} newerDefault={newerDefault[i]} />
             ) : (
               <ContractForm packageId={p.id} template="" version="none" isDefault={false} />
             )}

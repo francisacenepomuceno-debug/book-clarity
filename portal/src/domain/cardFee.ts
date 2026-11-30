@@ -1,17 +1,20 @@
 import { percentOfCents } from "@/lib/money";
 
 export const MAX_CARD_FEE_BASIS_POINTS = 300; // 3% legal/network cap (spec §7.3)
-export const CARD_FEE_DESCRIPTION = "Credit card processing fee (3%)";
+export const CARD_FEE_DESCRIPTION = "Credit card / Link processing fee (3%)";
 
 export type FeeSettings = { enabled: boolean; rateBasisPoints: number; excludedStates: string[] };
 export const DEFAULT_FEE_SETTINGS: FeeSettings = { enabled: true, rateBasisPoints: 300, excludedStates: [] };
 
 export type FeeDecision = {
   feeCents: number;
-  reason: "credit_card" | "not_credit" | "no_method" | "state_excluded" | "disabled";
+  reason: "credit_card" | "link" | "not_credit" | "no_method" | "state_excluded" | "disabled";
 };
 
-/** Pure rule: 3% only on credit cards. Never debit, prepaid, unknown-funding cards or ACH. */
+/**
+ * Pure rule: 3% on credit cards and on Stripe Link (owner, 2026-11-30). Link hides which card or account funds
+ * it, so every Link payer is charged. Never debit, prepaid or unknown-funding cards, or ACH.
+ */
 export function decideCardFee(i: {
   baseCents: number;
   /** Stripe payment method type ("card", "us_bank_account", "link", …) or null when none. */
@@ -25,10 +28,11 @@ export function decideCardFee(i: {
   }
   if (!i.settings.enabled) return { feeCents: 0, reason: "disabled" };
   if (i.paymentMethodType === null) return { feeCents: 0, reason: "no_method" };
-  if (i.paymentMethodType !== "card" || i.cardFunding !== "credit") return { feeCents: 0, reason: "not_credit" };
+  const isLink = i.paymentMethodType === "link";
+  if (!isLink && (i.paymentMethodType !== "card" || i.cardFunding !== "credit")) return { feeCents: 0, reason: "not_credit" };
   const state = i.billingState?.trim().toUpperCase();
   if (state && i.settings.excludedStates.some((s) => s.toUpperCase() === state)) {
     return { feeCents: 0, reason: "state_excluded" };
   }
-  return { feeCents: Math.max(0, percentOfCents(Math.max(0, i.baseCents), i.settings.rateBasisPoints)), reason: "credit_card" };
+  return { feeCents: Math.max(0, percentOfCents(Math.max(0, i.baseCents), i.settings.rateBasisPoints)), reason: isLink ? "link" : "credit_card" };
 }

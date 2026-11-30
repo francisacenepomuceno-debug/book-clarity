@@ -11,7 +11,7 @@ import type { ActionResult } from "@/billing/discounts";
 /** Things only a person can confirm before go-live (spec §7.3, §14, §17). */
 export const MANUAL_CHECKS = [
   { key: "surchargeConfirmed", label: "Card surcharge registration and state rules confirmed with Stripe or your accountant" },
-  { key: "clientsNotified", label: "Existing card-paying clients told about the 3% credit-card fee" },
+  { key: "clientsNotified", label: "Existing clients paying by credit card or Stripe Link told about the 3% processing fee and the updated terms" },
   { key: "stripeRemindersOff", label: "Stripe's own customer reminder emails turned off (so clients don't get two)" },
   { key: "customerPortal", label: "Stripe customer portal set up: card and bank account allowed, cancelling turned off" },
   { key: "webhookEvents", label: "Stripe webhook sends every event listed in the deploy guide" },

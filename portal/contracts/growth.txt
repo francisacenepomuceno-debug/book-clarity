@@ -58,7 +58,7 @@ Monthly billing for all Bookkeeping Retainers begins 14 days after the onboardin
 
 Your first invoice will include the following for Monthly Bookkeeping Services:
 Your onboarding fee of {{onboarding_fee}} is charged when you sign up. Your first monthly retainer of {{monthly_amount}} is charged 14 days later, on your monthly billing date.
-It is required to set up Auto-Pay for monthly billing via bank account (ACH, no processing fee), debit card or credit card.
+It is required to set up Auto-Pay for monthly billing via bank account (ACH, no processing fee), debit card, credit card or Stripe Link. A 3% processing fee is added to each invoice paid by credit card or through Stripe Link.
 
 All invoices are automatically billed on your monthly billing date. If your retainer is declined, you will have a five-day grace period to settle your account. If your retainer is not resolved within five days of your monthly billing date, all work will stop at this point. We will then transfer ownership of your documents to you, and if you are under our wholesale billing for QuickBooks Online, we will transfer ownership of your
 QuickBooks file to you at that time. This action cannot be reversed.
@@ -180,10 +180,10 @@ For more information, click here.
 Please make sure you select accordingly based on your business needs. All monthly bookkeeping services are retainer-based.
 
 Auto Payment Authorization:
-I {{signer_name}} authorize Book Clarity, LLC to electronically debit my bank account or credit card account used through the secure payment portal with Stripe for the onboarding fee invoice upon signing, in the amount of {{onboarding_fee}}, and to continue auto-debiting the amount of {{monthly_amount}} each month on my monthly billing date (14 days after the onboarding fee is paid) thereafter. This payment authorization will remain in effect until Book Clarity, LLC makes any changes, at which time I will complete a new monthly auto-debit authorization.
+I {{signer_name}} authorize Book Clarity, LLC to electronically debit my bank account, credit card account or Stripe Link account used through the secure payment portal with Stripe for the onboarding fee invoice upon signing, in the amount of {{onboarding_fee}}, and to continue auto-debiting the amount of {{monthly_amount}} each month on my monthly billing date (14 days after the onboarding fee is paid) thereafter. This payment authorization will remain in effect until Book Clarity, LLC makes any changes, at which time I will complete a new monthly auto-debit authorization.
 Any changes to my account or billing information must be provided to Book Clarity, LLC.
 Book Clarity, LLC does not guarantee that such changes will be applied before the next billing cycle without at least five (5) business days’ notice and a signed billing change form.
-I also confirm that I understand that if I choose to pay with a credit card, a 3% credit card processing fee will be included in the invoice.
+I also confirm that I understand that a 3% processing fee will be included in each invoice paid by credit card or through Stripe Link, and that payments by bank account (ACH) carry no processing fee.
 I also confirm that I understand that I am authorizing my billing to be paid monthly on an auto bill subscription basis. And I am solely responsible for any overdrafts or fees should that monthly draft cause any overdrafts by billing billed on the agreed upon monthly billing date.
 {{check:agree_autopay}} I agree to the terms above.
 

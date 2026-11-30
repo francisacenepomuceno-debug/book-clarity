@@ -28,8 +28,8 @@ export default async function LaunchPage() {
             <NoticesSwitch on={s.noticesOn} />
           </section>
           <section className="panel pad">
-            <h3>3% credit-card fee: <span className="s-CURRENT">automatic</span></h3>
-            <p className="muted">Added by the portal to every monthly invoice paid by credit card (not debit or bank), including the onboarding payment, outside the states listed here. Some states restrict card surcharges: list them under "States with no fee". Set the rate to 0 to stop charging it.</p>
+            <h3>3% credit-card and Link fee: <span className="s-CURRENT">automatic</span></h3>
+            <p className="muted">Added by the portal to every monthly invoice paid by credit card or through Stripe Link (not debit card or bank), including the onboarding payment, outside the states listed here. Link doesn't say what funds it, so every Link payment carries the fee. Some states restrict card surcharges: list them under "States with no fee". Set the rate to 0 to stop charging it.</p>
             <CardFeeForm ratePercent={s.cardFee.rateBasisPoints / 100} states={s.cardFee.excludedStates.join(", ")} />
           </section>
         </div>
