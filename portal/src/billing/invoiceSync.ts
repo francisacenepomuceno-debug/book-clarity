@@ -4,6 +4,10 @@ import { getStripe } from "@/stripe/client";
 import { upsertInvoiceFromStripe } from "@/stripe/handlers/invoice";
 import { recordPaymentCommission } from "@/commissions/engine";
 import { refreshClientStatus } from "@/stripe/clientStatusSync";
+import { getPaidMethod } from "@/stripe/deps";
+import { subscriptionIdOf } from "@/stripe/lines";
+
+const CATCH_UP_DAYS = 60;
 
 /**
  * Daily safety net: the portal's open subscription bills are checked against Stripe, and any that Stripe already shows
@@ -11,9 +15,8 @@ import { refreshClientStatus } from "@/stripe/clientStatusSync";
  * heard about it). Paid ones also post their commission, exactly like a normal payment would.
  */
 export async function syncOpenInvoices(stripe?: Stripe): Promise<{ checked: number; updated: number; failed: number }> {
-  const open = await db.invoice.findMany({ where: { kind: "SUBSCRIPTION", status: "open" }, select: { id: true, stripeInvoiceId: true, clientId: true } });
-  if (!open.length) return { checked: 0, updated: 0, failed: 0 };
   const api = stripe ?? getStripe();
+  const open = await db.invoice.findMany({ where: { kind: "SUBSCRIPTION", status: "open" }, select: { id: true, stripeInvoiceId: true, clientId: true } });
   let updated = 0;
   let failed = 0;
   for (const row of open) {
@@ -30,5 +33,31 @@ export async function syncOpenInvoices(stripe?: Stripe): Promise<{ checked: numb
       console.error(`[invoice-sync] ${row.stripeInvoiceId}:`, (e as Error).message);
     }
   }
-  return { checked: open.length, updated, failed };
+
+  // Recently paid bills the portal doesn't know are paid (including ones it never received).
+  let checked = open.length;
+  try {
+    const since = Math.floor((Date.now() - CATCH_UP_DAYS * 86400_000) / 1000);
+    for await (const inv of api.invoices.list({ status: "paid", created: { gte: since }, limit: 100 })) {
+      if (!subscriptionIdOf(inv) || !inv.id) continue;
+      checked++;
+      try {
+        const have = await db.invoice.findUnique({ where: { stripeInvoiceId: inv.id }, select: { status: true } });
+        if (have?.status === "paid") continue;
+        const paid = await getPaidMethod(inv, api).catch(() => null);
+        const saved = await upsertInvoiceFromStripe(inv, { paid });
+        if (!saved || saved.status !== "paid") continue;
+        updated++;
+        await recordPaymentCommission(saved.id);
+        if (saved.clientId) await refreshClientStatus(saved.clientId);
+      } catch (e) {
+        failed++;
+        console.error(`[invoice-sync] ${inv.id}:`, (e as Error).message);
+      }
+    }
+  } catch (e) {
+    failed++;
+    console.error("[invoice-sync] listing paid invoices:", (e as Error).message);
+  }
+  return { checked, updated, failed };
 }
