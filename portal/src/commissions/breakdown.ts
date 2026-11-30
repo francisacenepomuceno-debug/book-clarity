@@ -167,6 +167,8 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
       // Clients this executive currently earns on, whose package still has paid months left and hasn't paid this month.
       for (const c of clients) {
         if (c.endedAt) continue;
+        // A paused client pays nothing, so no commission is expected from them; it returns by itself once they are active again.
+        if (c.status === "PAUSED" || c.subscriptionStatus === "paused") continue;
         const mine = splitAt(sharesOf(c.id), now).find((s) => s.executiveId === ex.id);
         if (!mine) continue;
         const keys = new Set<string | null>([c.stripeSubscriptionId, ...subs.filter((s) => s.clientId === c.id && !s.endedAt).map((s) => s.stripeSubscriptionId)]);
