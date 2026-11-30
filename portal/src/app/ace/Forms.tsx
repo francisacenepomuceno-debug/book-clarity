@@ -35,7 +35,7 @@ export function PackageForm(p: { pkg?: { id: string; name: string; monthly: stri
       <label>Name<input name="name" defaultValue={k?.name} required /></label>
       <label>Monthly price ($)<input name="monthly" type="number" step="0.01" min="0" defaultValue={k?.monthly} required /></label>
       <label>Onboarding fee ($)<input name="onboarding" type="number" step="0.01" min="0" defaultValue={k?.onboarding} required /></label>
-      <label>Stripe price ID<input name="stripePriceId" defaultValue={k?.stripePriceId} placeholder="price_…" /></label>
+      <label>Stripe price ID<input name="stripePriceId" defaultValue={k?.stripePriceId} placeholder="leave blank to create in Stripe" /></label>
       <label className="check"><input type="checkbox" name="isCustom" defaultChecked={k?.isCustom} /> Custom (price set per client)</label>
       <button disabled={pending}>{k ? "Save" : "Add package"}</button>
       <Msg s={s} ok="Saved." />
