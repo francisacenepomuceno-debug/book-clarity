@@ -17,7 +17,7 @@ const ts = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
 let periodEnd = "2026-12-10T15:00:00Z";
 const stripe = {
   subscriptions: { retrieve: vi.fn(async () => ({ id: "sub_J", status: "active", pause_collection: null, days_until_due: 7, items: { data: [{ current_period_end: ts(periodEnd), quantity: 1, price: { unit_amount: 35000 } }] } })) },
-  invoices: { pay: vi.fn(async () => ({ status: "paid" })) },
+  invoices: { pay: vi.fn(async () => ({ status: "paid" })), retrieve: vi.fn(async () => ({ status: "open" })) },
 };
 const s = stripe as unknown as Stripe;
 
@@ -26,6 +26,8 @@ beforeEach(async () => {
   await resetDb();
   periodEnd = "2026-12-10T15:00:00Z";
   stripe.invoices.pay.mockClear();
+  stripe.invoices.retrieve.mockReset();
+  stripe.invoices.retrieve.mockResolvedValue({ status: "open" });
   ghl.send.mockClear();
   await db.user.create({ data: { id: "u1", email: "u@bc.test", name: "U", role: "OWNER" } });
   await db.user.create({ data: { id: "sa", email: "sa@bc.test", name: "Francis", role: "SUPER_ADMIN" } });
@@ -109,5 +111,20 @@ describe("clients who pay outside Stripe", () => {
     expect(await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).toMatchObject({ status: "paid", amountPaidCents: 35000, paymentMethodType: "outside", outsideMethod: "Zelle", outsideReference: "ZL-1" });
     expect((await db.client.findUniqueOrThrow({ where: { id: clientId } })).status).toBe("CURRENT");
     expect((await markPaidOutside(inv.id, { paidOn: "2026-11-20", method: "Zelle", reference: "" }, s)).ok).toBe(false); // already paid
+  });
+
+  it("marking paid when Stripe already shows the bill paid records it locally without paying again, and Stripe errors don't crash", async () => {
+    await setPaysOutsideStripe(clientId, true, "QuickBooks Bill Pay");
+    const inv = await openBill("2026-11-10T15:00:00Z");
+    stripe.invoices.retrieve.mockResolvedValueOnce({ status: "paid" });
+    expect(await markPaidOutside(inv.id, { paidOn: "2026-11-20", method: "QuickBooks Bill Pay", reference: "" }, s)).toEqual({ ok: true });
+    expect(stripe.invoices.pay).not.toHaveBeenCalled();
+    expect((await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).status).toBe("paid");
+
+    const inv2 = await openBill("2026-11-12T15:00:00Z", "in_J2");
+    stripe.invoices.pay.mockRejectedValueOnce(new Error("boom"));
+    const r = await markPaidOutside(inv2.id, { paidOn: "2026-11-20", method: "Zelle", reference: "" }, s);
+    expect(r.ok).toBe(false);
+    expect((await db.invoice.findUniqueOrThrow({ where: { id: inv2.id } })).status).toBe("open");
   });
 });

@@ -93,7 +93,7 @@ describe("ACE month-6 notices", () => {
   });
 
   it("an Owner can win a client back after confirming the end, up to the last day", async () => {
-    const id = await aceClient(10);
+    const id = await aceClient(10, new Date());
     await markEnded(id);
     expect((await markContinuing(id, "https://portal.test")).ok).toBe(true);
     expect(await db.client.findUniqueOrThrow({ where: { id } })).toMatchObject({ continuationDecision: "CONTINUING", endedAt: null });
