@@ -188,7 +188,9 @@ header.sidebar ~ main { margin-left: 232px; max-width: none; padding: 92px 32px 
 /* Commissions: monthly breakdown per executive */
 .breakdown-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .breakdown-head .inline-form { align-items: center; margin: 0; }
-.exec-breakdown { margin-top: 22px; }
+main > .panel + .panel { margin-top: 20px; }
+/* Each executive is its own boxed block, clearly apart from the one above. */
+.exec-breakdown { margin-top: 28px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; }
 .exec-breakdown h4 { margin: 0 0 8px; font-size: 16px; }
 .table-scroll { overflow-x: auto; }
 .exec-breakdown table { min-width: 860px; }
