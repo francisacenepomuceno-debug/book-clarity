@@ -84,6 +84,20 @@ describe("applyCardFeeToDraft", () => {
     expect(s.invoiceItems.create).not.toHaveBeenCalled();
   });
 
+  it("follows the client's payment method from one invoice to the next: ACH, then a credit card, then back to ACH", async () => {
+    const ach = { type: "us_bank_account" };
+    const credit = { type: "card", card: { funding: "credit" } };
+    expect(await applyCardFeeToDraft(draft({ id: "in_m1" }), fakeStripe(ach))).toBe("skipped_rule");
+    // The client switches to a credit card (or a new client signs up with one): the next invoice carries the fee.
+    const withCard = fakeStripe(credit);
+    expect(await applyCardFeeToDraft(draft({ id: "in_m2" }), withCard)).toBe("added");
+    expect(withCard.invoiceItems.create).toHaveBeenCalledWith(expect.objectContaining({ invoice: "in_m2", amount: 2400 }), expect.anything());
+    // And back to the bank: no fee again.
+    const backToAch = fakeStripe(ach);
+    expect(await applyCardFeeToDraft(draft({ id: "in_m3" }), backToAch)).toBe("skipped_rule");
+    expect(backToAch.invoiceItems.create).not.toHaveBeenCalled();
+  });
+
   it("skips excluded states and one-off invoices", async () => {
     expect(await applyCardFeeToDraft(draft(), fakeStripe({ type: "card", card: { funding: "credit" } }, "CT"))).toBe("skipped_rule");
     expect(await applyCardFeeToDraft(draft({ billing_reason: "manual" }), fakeStripe({ type: "card", card: { funding: "credit" } }))).toBe("skipped_rule");
