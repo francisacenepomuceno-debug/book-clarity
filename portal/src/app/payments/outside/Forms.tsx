@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { markPaidOutsideAction, setPaysOutsideAction, type OutsideFormState } from "./actions";
 
-export function MarkPaidOutsideForm(p: { invoiceId: string; method: string | null; methods: readonly string[]; today: string }) {
+export function MarkPaidOutsideForm(p: { invoiceId: string; method: string | null; methods: readonly string[]; today: string; reference?: string | null }) {
   const [s, action, pending] = useActionState<OutsideFormState, FormData>(markPaidOutsideAction, {});
   if (s.ok) return <span className="form-ok">Marked paid.</span>;
   return (
@@ -14,14 +14,14 @@ export function MarkPaidOutsideForm(p: { invoiceId: string; method: string | nul
         <option value="" disabled>Paid by…</option>
         {p.methods.map((m) => <option key={m} value={m}>{m}</option>)}
       </select>
-      <input name="reference" placeholder="Reference (check #, Zelle ID…)" aria-label="Reference" />
+      <input name="reference" defaultValue={p.reference ?? ""} placeholder="Transaction # (optional)" aria-label="Transaction number" />
       <button disabled={pending}>Mark paid</button>
       {s.error && <span className="form-error">{s.error}</span>}
     </form>
   );
 }
 
-export function PaysOutsideForm(p: { clientId: string; pageKey: string; on: boolean; method: string | null; methods: readonly string[] }) {
+export function PaysOutsideForm(p: { clientId: string; pageKey: string; on: boolean; method: string | null; reference?: string | null; methods: readonly string[] }) {
   const [s, action, pending] = useActionState<OutsideFormState, FormData>(setPaysOutsideAction, {});
   const [on, setOn] = useState(p.on);
   return (
@@ -36,6 +36,12 @@ export function PaysOutsideForm(p: { clientId: string; pageKey: string; on: bool
             <option value="" disabled>Choose…</option>
             {p.methods.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
+        </label>
+      )}
+      {on && (
+        <label>
+          Transaction / account no. (optional)
+          <input name="reference" defaultValue={p.reference ?? ""} placeholder="e.g. QuickBooks payment ID" />
         </label>
       )}
       <button disabled={pending}>Save</button>

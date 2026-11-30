@@ -19,7 +19,7 @@ export async function markPaidOutsideAction(_: OutsideFormState, f: FormData): P
 
 export async function setPaysOutsideAction(_: OutsideFormState, f: FormData): Promise<OutsideFormState> {
   const on = f.get("on") === "on";
-  const r = await setPaysOutsideStripe(String(f.get("clientId") ?? ""), on, String(f.get("method") ?? "") || null);
+  const r = await setPaysOutsideStripe(String(f.get("clientId") ?? ""), on, String(f.get("method") ?? "") || null, String(f.get("reference") ?? "") || null);
   if (!r.ok) return { error: r.error };
   revalidatePath(`/clients/${String(f.get("pageKey") ?? "")}`);
   revalidatePath("/payments/outside");

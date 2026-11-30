@@ -133,8 +133,8 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
             {can(viewer.role, "discounts.apply") && client && (
               <section className="panel pad">
                 <h3>How they pay</h3>
-                <p className="muted">Tick this for a client who pays by Zelle, check, PayPal, bill.com, wire or cash. Stripe keeps their billing dates; the Super Admin is reminded 7 days before, 1 day before and on each due date to check for the payment, and marks it paid on <a href="/payments/outside">Payments outside Stripe</a>. They get no automatic payment emails and are never auto-suspended.</p>
-                <PaysOutsideForm clientId={client.id} pageKey={subscriptionId} on={client.paysOutsideStripe} method={client.outsidePaymentMethod} methods={OUTSIDE_METHODS} />
+                <p className="muted">Tick this for a client who pays by Zelle, check, PayPal, bill.com, QuickBooks Bill Pay, wire or cash. Stripe keeps their billing dates; the Super Admin is reminded 7 days before, 1 day before and on each due date to check for the payment, and marks it paid on <a href="/payments/outside">Payments outside Stripe</a>. They get no automatic payment emails and are never auto-suspended.</p>
+                <PaysOutsideForm clientId={client.id} pageKey={subscriptionId} on={client.paysOutsideStripe} method={client.outsidePaymentMethod} reference={client.outsidePaymentReference} methods={OUTSIDE_METHODS} />
               </section>
             )}
 

@@ -32,7 +32,7 @@ export default async function OutsidePaymentsPage() {
         <p><a href="/payments">← Payments</a></p>
         <h2>Payments outside Stripe</h2>
         <p className="muted">
-          Clients who pay by Zelle, check, PayPal, bill.com, wire or cash. Stripe still sets their billing dates and amounts. The Super Admin is reminded by email and here 7 days before, 1 day before and on each due date. When a payment arrives, mark it paid: Stripe shows the bill as paid (no charge is made), and reports and commission include it.
+          Clients who pay by Zelle, check, PayPal, bill.com, QuickBooks Bill Pay, wire or cash. Stripe still sets their billing dates and amounts. The Super Admin is reminded by email and here 7 days before, 1 day before and on each due date. When a payment arrives, mark it paid: Stripe shows the bill as paid (no charge is made), and reports and commission include it.
         </p>
         {stripeError && <div className="error">Couldn&apos;t load upcoming bills from Stripe. Refresh in a minute.</div>}
         <section className="panel">
@@ -48,7 +48,7 @@ export default async function OutsidePaymentsPage() {
                   <td>{fmtDate(b.dueOn)} <span className="muted">· {when(b.daysUntil)}</span></td>
                   <td><span className={`badge ${BADGE[b.state]}`}>{STATE[b.state]}</span></td>
                   <td className="num">{formatUsd(b.amountCents)}</td>
-                  <td>{b.invoiceId ? <MarkPaidOutsideForm invoiceId={b.invoiceId} method={b.method} methods={OUTSIDE_METHODS} today={today} /> : <span className="muted">Stripe issues the bill on its billing date</span>}</td>
+                  <td>{b.invoiceId ? <MarkPaidOutsideForm invoiceId={b.invoiceId} method={b.method} reference={b.reference} methods={OUTSIDE_METHODS} today={today} /> : <span className="muted">Stripe issues the bill on its billing date</span>}</td>
                 </tr>
               ))}
               {bills.length === 0 && <tr><td colSpan={6} className="muted">Nothing due. {clients.length === 0 && "No client is set to pay outside Stripe yet: open a client and tick “Pays outside Stripe”."}</td></tr>}

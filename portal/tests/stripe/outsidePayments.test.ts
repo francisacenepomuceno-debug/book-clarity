@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
-import { markPaidOutside, outsideBills, runOutsidePaymentReminders, setPaysOutsideStripe } from "@/billing/outsidePayments";
+import { OUTSIDE_METHODS, markPaidOutside, outsideBills, runOutsidePaymentReminders, setPaysOutsideStripe } from "@/billing/outsidePayments";
 import { remindable } from "@/notify/payments";
 import { dashboardAlerts } from "@/reports/alerts";
 import { resetDb } from "../helpers/db";
@@ -44,6 +44,17 @@ describe("clients who pay outside Stripe", () => {
     as("SUPER_ADMIN");
     expect(await setPaysOutsideStripe(clientId, true, "Zelle")).toEqual({ ok: true });
     expect(await db.client.findUniqueOrThrow({ where: { id: clientId } })).toMatchObject({ paysOutsideStripe: true, outsidePaymentMethod: "Zelle" });
+  });
+
+  it("offers QuickBooks Bill Pay and keeps an optional transaction number, cleared when they go back to Stripe", async () => {
+    as("SUPER_ADMIN");
+    expect(OUTSIDE_METHODS).toContain("QuickBooks Bill Pay");
+    await setPaysOutsideStripe(clientId, true, "QuickBooks Bill Pay", " QB-1234 ");
+    expect(await db.client.findUniqueOrThrow({ where: { id: clientId } })).toMatchObject({ outsidePaymentMethod: "QuickBooks Bill Pay", outsidePaymentReference: "QB-1234" });
+    await setPaysOutsideStripe(clientId, true, "QuickBooks Bill Pay");
+    expect((await db.client.findUniqueOrThrow({ where: { id: clientId } })).outsidePaymentReference).toBeNull();
+    await setPaysOutsideStripe(clientId, false, null, "x");
+    expect((await db.client.findUniqueOrThrow({ where: { id: clientId } })).outsidePaymentReference).toBeNull();
   });
 
   it("get no automatic client payment emails and are never auto-suspended", async () => {

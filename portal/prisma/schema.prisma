@@ -170,6 +170,8 @@ model Client {
   /// the billing dates; the Super Admin is reminded before each due date and marks the payment by hand.
   paysOutsideStripe            Boolean              @default(false)
   outsidePaymentMethod         String?
+  /// Optional transaction / account number for how they pay outside Stripe (shown when marking a bill paid).
+  outsidePaymentReference      String?
   invoices                     Invoice[]
   subscriptions                ClientSubscription[]
   discounts                    Discount[]
