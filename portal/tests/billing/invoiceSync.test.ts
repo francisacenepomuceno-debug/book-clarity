@@ -10,7 +10,10 @@ const live = (id: string, status: string) => ({
   period_start: ts("2026-10-21T12:00:00Z"), period_end: ts("2026-11-21T12:00:00Z"), created: ts("2026-10-21T12:00:00Z"), due_date: ts("2026-11-04T12:00:00Z"),
   status_transitions: { paid_at: status === "paid" ? ts("2026-10-20T16:00:00Z") : null }, lines: { data: [] }, metadata: {},
 });
-const stripe = { invoices: { retrieve: vi.fn() } };
+const stripe = {
+  invoices: { retrieve: vi.fn(), list: vi.fn() as ReturnType<typeof vi.fn> },
+  invoicePayments: { list: vi.fn(async () => ({ data: [] })) },
+};
 const s = stripe as unknown as Stripe;
 
 let clientId = "";
@@ -20,6 +23,8 @@ const row = (id: string) =>
 beforeEach(async () => {
   await resetDb();
   stripe.invoices.retrieve.mockReset();
+  stripe.invoices.list.mockReset();
+  stripe.invoices.list.mockImplementation(() => (async function* () {})());
   clientId = (await db.client.create({ data: { name: "James Mansingh", email: "j@x.co", stripeCustomerId: "cus_J", stripeSubscriptionId: "sub_J", status: "PAST_DUE" } })).id;
 });
 
@@ -45,5 +50,15 @@ describe("syncOpenInvoices", () => {
     stripe.invoices.retrieve.mockClear();
     await syncOpenInvoices(s);
     expect(stripe.invoices.retrieve).toHaveBeenCalledTimes(2);
+  });
+
+  it("adds recently paid bills the portal never received, once, and leaves ones it already has as paid", async () => {
+    await db.invoice.create({ data: { stripeInvoiceId: "in_have", clientId, stripeSubscriptionId: "sub_J", status: "paid", kind: "SUBSCRIPTION", subtotalCents: 35000, totalCents: 35000, amountPaidCents: 35000, paidAt: new Date("2026-11-03T15:00:00Z"), periodStart: new Date("2026-10-21T12:00:00Z"), periodEnd: new Date("2026-11-21T12:00:00Z"), billedAt: new Date("2026-10-21T12:00:00Z") } });
+    stripe.invoices.list.mockImplementation(() => (async function* (): AsyncGenerator<unknown> { yield live("in_missing", "paid"); yield live("in_have", "paid"); yield { ...live("in_onetime", "paid"), subscription: null }; })());
+    const r = await syncOpenInvoices(s);
+    expect(r.updated).toBe(1);
+    expect(await db.invoice.findUniqueOrThrow({ where: { stripeInvoiceId: "in_missing" } })).toMatchObject({ status: "paid", clientId, kind: "SUBSCRIPTION", amountPaidCents: 35000 });
+    expect(await db.invoice.count({ where: { stripeInvoiceId: "in_onetime" } })).toBe(0);
+    expect((await syncOpenInvoices(s)).updated).toBe(0);
   });
 });
