@@ -1,6 +1,7 @@
 import { requirePermission } from "@/auth/permissions";
 import { db } from "@/lib/db";
 import { listPackages } from "@/packages/packages";
+import { packageCardStats } from "@/packages/stats";
 import { getAceContactEmail, getAceCustomerId } from "@/ace/batches";
 import { formatUsd } from "@/lib/money";
 import { PortalHeader } from "@/app/PortalHeader";
@@ -14,11 +15,14 @@ import { CancelPriceIncrease, PriceIncreaseForm } from "./PriceIncrease";
 
 export const dynamic = "force-dynamic";
 const dollars = (c: number) => (c / 100).toFixed(2);
+/** Whole dollars when there are no cents ("$350"), else with cents ("$350.50"). */
+const formatWhole = (c: number) => (c % 100 === 0 ? "$" + (c / 100).toLocaleString("en-US") : formatUsd(c));
 
 export default async function PackagesPage() {
   const viewer = await requirePermission("ace.manage");
   const [packages, aceCustomer, aceContact] = await Promise.all([listPackages(), getAceCustomerId(), getAceContactEmail()]);
   const contracts = await Promise.all(packages.map((p) => contractFor(p)));
+  const stats = await packageCardStats(packages);
   const rows = await getLiveSnapshot().then((s) => s.rows).catch(() => null);
   const views = await Promise.all(packages.map((p) => (p.isCustom ? null : priceChangeView(p.id, p.monthlyPriceCents, rows))));
   const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
@@ -33,6 +37,36 @@ export default async function PackagesPage() {
       <main>
         <p><a href="/">← All clients</a></p>
         <h2>Packages</h2>
+        <section className="plan-grid" aria-label="Packages">
+          {packages.map((p) => {
+            const st = stats.get(p.id)!;
+            return (
+              <article className={`plan-card${p.active ? "" : " inactive"}`} key={p.id}>
+                <div className="plan-badges">
+                  {st.badges.includes("best") && <span className="plan-badge best">Best seller</span>}
+                  {st.badges.includes("popular") && <span className="plan-badge popular">Most popular</span>}
+                  {p.isCustom && <span className="plan-badge">Custom</span>}
+                  {!p.active && <span className="plan-badge off">Inactive</span>}
+                </div>
+                <h3 className="plan-name">{p.name}</h3>
+                <p className="plan-price">{p.isCustom ? "Custom" : <>{formatWhole(p.monthlyPriceCents)} <small>/mo</small></>}</p>
+                <p className="plan-sub">{p.isCustom ? "Price set per client · " : ""}Onboarding fee {formatWhole(p.onboardingFeeCents)}</p>
+                <ul className="plan-checks">
+                  <li className={p.stripePriceId ? "ok" : "warn"}>{p.stripePriceId ? "Linked to its Stripe price" : "Not linked to a Stripe price yet"}</li>
+                  <li className={contracts[packages.indexOf(p)] ? "ok" : "warn"}>{contracts[packages.indexOf(p)] ? "Agreement ready" : "No agreement yet"}</li>
+                </ul>
+                <dl className="plan-stats">
+                  <div><dt>Clients</dt><dd>{st.clients}</dd></div>
+                  <div><dt>Per month</dt><dd>{st.revenueCents == null ? "—" : formatWhole(st.revenueCents)}</dd></div>
+                  <div><dt>Share</dt><dd>{st.sharePct}%</dd></div>
+                </dl>
+                <p className="plan-note muted">{st.direct} direct{st.ace ? ` · ${st.ace} ACE` : ""} · revenue at list price</p>
+                <a className="plan-edit" href={`#pkg-${p.id}`}>Edit</a>
+              </article>
+            );
+          })}
+          <a className="plan-card plan-new" href="#add-package"><span>+</span> New package</a>
+        </section>
         {unlinked.length > 0 && (
           <details className="panel pad">
             <summary><strong>{unlinked.length} active client{unlinked.length === 1 ? "" : "s"} not linked to a package</strong> <span className="muted">· linked automatically from Stripe when a package's name or Stripe price matches; otherwise set it in the import</span></summary>
@@ -41,7 +75,7 @@ export default async function PackagesPage() {
         )}
         <p className="muted">The monthly price is the list price used for ACE commission (6 × monthly). Link each package to its Stripe price so ACE clients who continue can be put on autopay.</p>
         {packages.map((p, i) => (
-          <section className="panel pad" key={p.id}>
+          <section className="panel pad" key={p.id} id={`pkg-${p.id}`}>
             <h3>{p.name} <span className="muted">· {p.isCustom ? "Custom" : `${formatUsd(p.monthlyPriceCents)}/mo`}</span></h3>
             <PackageForm pkg={{ id: p.id, name: p.name, monthly: dollars(p.monthlyPriceCents), onboarding: dollars(p.onboardingFeeCents), isCustom: p.isCustom, stripePriceId: p.stripePriceId ?? "" }} />
             {contracts[i] ? (
@@ -95,7 +129,7 @@ export default async function PackagesPage() {
             )}
           </section>
         ))}
-        <section className="panel pad">
+        <section className="panel pad" id="add-package">
           <h3>Add a package</h3>
           <PackageForm />
         </section>
