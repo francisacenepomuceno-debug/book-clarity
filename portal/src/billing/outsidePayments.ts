@@ -14,12 +14,12 @@ import { refreshClientStatus } from "@/stripe/clientStatusSync";
 import type { ActionResult } from "@/billing/discounts";
 
 /**
- * Clients who pay outside Stripe (Zelle, check, PayPal, bill.com, wire, cash…). Their Stripe subscription still
+ * Clients who pay outside Stripe (Zelle, check, PayPal, bill.com, QuickBooks Bill Pay, wire, cash…). Their Stripe subscription still
  * sets the billing dates and amounts; the Super Admin is reminded 7 days before, 1 day before and on each due date,
  * and marks each bill paid by hand (the Stripe invoice is then marked "paid out of band"). Clients get no automatic
  * payment emails and are never auto-suspended.
  */
-export const OUTSIDE_METHODS = ["Zelle", "Check", "PayPal", "Bill.com", "Wire transfer", "ACH (bank to bank)", "Cash", "Other"] as const;
+export const OUTSIDE_METHODS = ["Zelle", "Check", "PayPal", "Bill.com", "QuickBooks Bill Pay", "Wire transfer", "ACH (bank to bank)", "Cash", "Other"] as const;
 export const OUTSIDE_REMINDER_DAYS = [7, 1, 0] as const;
 
 const TZ = () => process.env.BUSINESS_TZ ?? "America/New_York";
@@ -39,15 +39,16 @@ async function staff() {
 }
 
 /** Owners / Super Admin: mark a client as paying outside Stripe (or back to paying through Stripe). */
-export async function setPaysOutsideStripe(clientId: string, on: boolean, method: string | null): Promise<ActionResult> {
+export async function setPaysOutsideStripe(clientId: string, on: boolean, method: string | null, reference: string | null = null): Promise<ActionResult> {
   const actor = await staff();
   if (!actor) return { ok: false, error: "Only Owners and the Super Admin can change how a client pays." };
   const c = await db.client.findUnique({ where: { id: clientId } });
   if (!c) return { ok: false, error: "Client not found." };
   const m = on ? (method?.trim() || null) : null;
   if (on && !m) return { ok: false, error: "Choose how this client pays." };
-  await db.client.update({ where: { id: clientId }, data: { paysOutsideStripe: on, outsidePaymentMethod: m } });
-  await writeAudit({ actorId: actor.id, action: "client_pays_outside_stripe", entity: "Client", entityId: clientId, before: { paysOutsideStripe: c.paysOutsideStripe, method: c.outsidePaymentMethod }, after: { paysOutsideStripe: on, method: m } });
+  const ref = on ? (reference?.trim() || null) : null;
+  await db.client.update({ where: { id: clientId }, data: { paysOutsideStripe: on, outsidePaymentMethod: m, outsidePaymentReference: ref } });
+  await writeAudit({ actorId: actor.id, action: "client_pays_outside_stripe", entity: "Client", entityId: clientId, before: { paysOutsideStripe: c.paysOutsideStripe, method: c.outsidePaymentMethod }, after: { paysOutsideStripe: on, method: m, reference: ref } });
   return { ok: true };
 }
 
@@ -56,6 +57,8 @@ export type OutsideBill = {
   clientName: string;
   clientHref: string;
   method: string | null;
+  /** The client's saved transaction / account number, if any. */
+  reference: string | null;
   /** The portal's invoice row, once Stripe has issued the bill. */
   invoiceId: string | null;
   stripeInvoiceNumber: string | null;
@@ -79,13 +82,13 @@ export async function outsideBills(now: Date = new Date(), stripe?: Stripe): Pro
     for (const inv of open) {
       const due = inv.dueAt ?? inv.billedAt;
       const d = daysUntil(due, now);
-      out.push({ clientId: c.id, clientName: c.name, clientHref: href, method: c.outsidePaymentMethod, invoiceId: inv.id, stripeInvoiceNumber: inv.stripeInvoiceId, amountCents: inv.totalCents - inv.amountPaidCents, dueOn: due, daysUntil: d, state: d < 0 ? "overdue" : d === 0 ? "due" : "upcoming" });
+      out.push({ clientId: c.id, clientName: c.name, clientHref: href, method: c.outsidePaymentMethod, reference: c.outsidePaymentReference, invoiceId: inv.id, stripeInvoiceNumber: inv.stripeInvoiceId, amountCents: inv.totalCents - inv.amountPaidCents, dueOn: due, daysUntil: d, state: d < 0 ? "overdue" : d === 0 ? "due" : "upcoming" });
     }
     // The next bill, before Stripe issues it, so the 7-day reminder can go out in time.
     const next = await nextBill(c, stripe);
     if (next && !open.some((i) => i.periodStart.getTime() >= next.billingOn.getTime() - DAY)) {
       const d = daysUntil(next.dueOn, now);
-      if (d >= 0) out.push({ clientId: c.id, clientName: c.name, clientHref: href, method: c.outsidePaymentMethod, invoiceId: null, stripeInvoiceNumber: null, amountCents: next.amountCents, dueOn: next.dueOn, daysUntil: d, state: d === 0 ? "due" : "upcoming" });
+      if (d >= 0) out.push({ clientId: c.id, clientName: c.name, clientHref: href, method: c.outsidePaymentMethod, reference: c.outsidePaymentReference, invoiceId: null, stripeInvoiceNumber: null, amountCents: next.amountCents, dueOn: next.dueOn, daysUntil: d, state: d === 0 ? "due" : "upcoming" });
     }
   }
   return out.sort((a, b) => a.dueOn.getTime() - b.dueOn.getTime());
