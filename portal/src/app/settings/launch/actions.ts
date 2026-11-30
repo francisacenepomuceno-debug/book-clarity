@@ -18,7 +18,6 @@ export async function noticesAction(_: LaunchResult, f: FormData): Promise<Launc
 export async function cardFeeAction(_: LaunchResult, f: FormData): Promise<LaunchResult> {
   return done(
     await setCardFee({
-      enabled: f.get("enabled") === "1",
       ratePercent: Number(f.get("rate")),
       excludedStates: String(f.get("states") ?? "").split(/[\s,]+/).filter(Boolean),
     }),

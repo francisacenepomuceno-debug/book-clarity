@@ -13,6 +13,7 @@ import {
   setAceContactAction,
   savePackageAction,
   saveContractAction,
+  applyDefaultContractAction,
   setAceCustomerAction,
   type AceFormResult,
 } from "./actions";
@@ -234,11 +235,20 @@ export function AceContactForm({ current }: { current: string }) {
   );
 }
 
-export function ContractForm(p: { packageId: string; template: string; version: string; isDefault: boolean }) {
+export function ContractForm(p: { packageId: string; template: string; version: string; isDefault: boolean; newerDefault?: boolean }) {
   const [s, action, pending] = useActionState<AceFormResult, FormData>(saveContractAction, {});
+  const [u, useDefault, usePending] = useActionState<AceFormResult, FormData>(applyDefaultContractAction, {});
   return (
-    <details>
-      <summary>Contract <span className="muted">· version {p.version}{p.isDefault ? " (default from the repository, not yet saved)" : ""}</span></summary>
+    <details open={p.newerDefault || undefined}>
+      <summary>Contract <span className="muted">· version {p.version}{p.isDefault ? " (default from the repository, not yet saved)" : ""}</span>{p.newerDefault && <strong className="warn-text"> · an updated standard agreement is available</strong>}</summary>
+      {p.newerDefault && (
+        <form action={useDefault} className="inline-form">
+          <input type="hidden" name="packageId" value={p.packageId} />
+          <p className="muted grow">The standard agreement now covers the 3% processing fee on credit cards and Stripe Link. This replaces the saved text below with the standard one (any edits you made to it are lost). Clients who already signed keep their signed copy.</p>
+          <button disabled={usePending}>Use the updated standard agreement</button>
+          <Msg s={u} ok="Updated. New signers get the new agreement." />
+        </form>
+      )}
       <form action={action}>
         <input type="hidden" name="packageId" value={p.packageId} />
         <p className="muted">Fill-in fields look like {"{{client_name}}"}. Keep the {"{{signature:client}}"} and {"{{signature:provider}}"} lines. Clients who already signed keep the copy they signed.</p>

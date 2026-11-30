@@ -27,7 +27,7 @@ export const templates = {
         [
           `Hi ${esc(firstName(i.name))},`,
           `A friendly heads-up: your monthly Book Clarity payment of <strong>${esc(i.amount)}</strong> will be charged on <strong>${esc(i.date)}</strong>.`,
-          `Nothing to do if your payment details are up to date. Paying by bank account (ACH) avoids the 3% card processing fee.`,
+          `Nothing to do if your payment details are up to date. Paying by bank account (ACH) avoids the 3% processing fee that applies to credit cards and Stripe Link.`,
         ],
         { label: "Review payment method", url: i.updateUrl },
       ),

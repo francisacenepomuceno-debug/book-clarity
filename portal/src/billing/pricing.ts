@@ -150,11 +150,11 @@ export async function planCardFeeLines(items: Stripe.SubscriptionItem[], sub: St
   const settings = await getFeeSettings();
   const customer = typeof sub.customer === "object" ? (sub.customer as Stripe.Customer) : null;
   const pm = (sub.default_payment_method ?? customer?.invoice_settings?.default_payment_method ?? null) as Stripe.PaymentMethod | string | null;
-  const credit = !!pm && typeof pm === "object" && pm.type === "card" && pm.card?.funding === "credit";
+  const credit = !!pm && typeof pm === "object" && (pm.type === "link" || (pm.type === "card" && pm.card?.funding === "credit"));
   const cents = Math.round((listCents * settings.rateBasisPoints) / 10_000);
   const changes: FeeChange[] = items.map((item) => {
     const old = formatUsd((item.price.unit_amount ?? 0) * (item.quantity ?? 1));
-    if (!credit) return { item, action: "remove", why: `Removed the fixed ${old} card-fee line: this client doesn't pay by credit card.` };
+    if (!credit) return { item, action: "remove", why: `Removed the fixed ${old} card-fee line: this client doesn't pay by credit card or Link.` };
     if (settings.enabled) return { item, action: "remove", why: `Removed the fixed ${old} card-fee line: the portal now adds the card fee to each invoice.` };
     return { item, action: "update", cents, why: `Changed the fixed card-fee line from ${old} to ${formatUsd(cents)} (${settings.rateBasisPoints / 100}% of ${formatUsd(listCents)}).` };
   });

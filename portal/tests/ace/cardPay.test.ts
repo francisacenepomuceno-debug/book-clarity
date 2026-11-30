@@ -93,8 +93,8 @@ describe("after ACE saves a card", () => {
     expect(s().invoiceItems.create.mock.calls.map((c) => ((c as unknown[])[0] as { amount: number }).amount)).toEqual([900000]);
   });
 
-  it("card fee switched off: no fee", async () => {
-    await db.setting.update({ where: { key: "cardFee" }, data: { value: { enabled: false, rateBasisPoints: 300, excludedStates: [] } } });
+  it("card fee rate set to 0: no fee", async () => {
+    await db.setting.update({ where: { key: "cardFee" }, data: { value: { enabled: true, rateBasisPoints: 0, excludedStates: [] } } });
     await onAceCardSetupCompleted(session(), s() as unknown as Stripe);
     expect(s().invoiceItems.create).toHaveBeenCalledTimes(1);
   });

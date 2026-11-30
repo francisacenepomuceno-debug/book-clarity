@@ -8,6 +8,11 @@ describe("decideCardFee", () => {
   it("charges 3% on a credit card", () => {
     expect(decideCardFee(credit)).toEqual({ feeCents: 2400, reason: "credit_card" });
   });
+  it("charges 3% on Stripe Link too, whatever funds it (Link doesn't say), except in excluded states", () => {
+    const link = { ...credit, paymentMethodType: "link" as const, cardFunding: null };
+    expect(decideCardFee(link)).toEqual({ feeCents: 2400, reason: "link" });
+    expect(decideCardFee({ ...link, billingState: "CT" })).toEqual({ feeCents: 0, reason: "state_excluded" });
+  });
   it.each(["debit", "prepaid", "unknown"] as const)("never charges a %s card", (cardFunding) => {
     expect(decideCardFee({ ...credit, cardFunding })).toEqual({ feeCents: 0, reason: "not_credit" });
   });

@@ -100,7 +100,6 @@ describe("reverting to the original price", () => {
 
 describe("a fixed 3% card-fee line on the subscription", () => {
   const fee: Item = { id: "si_fee", price: { id: "price_fee", unit_amount: 1500, product: { name: "3% Credit Card Fee" } }, quantity: 1 };
-  const feeWithMeta = { ...fee, price: { ...fee.price, currency: "usd", recurring: { interval: "month", interval_count: 1 }, product: { id: "prod_fee", name: "3% Credit Card Fee" } } };
   const updateItems = () => (s().subscriptions.update.mock.calls as unknown as [string, { items: unknown }][])[0][1].items;
   beforeEach(async () => { await linkClientPackage(clientId, growth); });
 
@@ -117,18 +116,6 @@ describe("a fixed 3% card-fee line on the subscription", () => {
     expect(await revertToListPrice(clientId)).toMatchObject({ ok: true, note: expect.stringMatching(/portal now adds the card fee/) });
     expect(updateItems()).toEqual([{ id: "si_pkg", price: "price_growth", quantity: 1 }, { id: "si_fee", deleted: true }]);
     expect(s().prices.create).not.toHaveBeenCalled();
-  });
-
-  it("is set to 3% of the new price for credit cards while the portal's card fee is still off", async () => {
-    stripeRef.current = fakeStripe([custom500, feeWithMeta as unknown as Item], [], "credit");
-    expect(await revertToListPrice(clientId)).toMatchObject({ ok: true, note: expect.stringMatching(/from \$15\.00 to \$19\.50/) });
-    expect(s().prices.create).toHaveBeenCalledWith(
-      expect.objectContaining({ product: "prod_fee", unit_amount: 1950, currency: "usd", recurring: { interval: "month", interval_count: 1 } }),
-      expect.anything(),
-    );
-    expect(updateItems()).toEqual([{ id: "si_pkg", price: "price_growth", quantity: 1 }, { id: "si_fee", price: "price_fee_new", quantity: 1 }]);
-    const a = await db.auditLog.findFirstOrThrow({ where: { action: "price_reverted_to_list" } });
-    expect((a.after as { cardFeeLines: unknown[] }).cardFeeLines).toEqual([expect.objectContaining({ id: "si_fee", action: "update", cents: 1950 })]);
   });
 
 });

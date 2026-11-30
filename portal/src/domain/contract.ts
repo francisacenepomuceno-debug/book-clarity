@@ -85,7 +85,7 @@ export function aceTemplate(template: string): string {
       "There is no onboarding fee and nothing is charged when you sign up. If you choose to continue after the ACE period, your monthly retainer of {{monthly_amount}} is charged on your monthly billing date.",
     )
     .replace(
-      "I {{signer_name}} authorize Book Clarity, LLC to electronically debit my bank account or credit card account used through the secure payment portal with Stripe for the onboarding fee invoice upon signing, in the amount of {{onboarding_fee}}, and to continue auto-debiting the amount of {{monthly_amount}} each month on my monthly billing date (14 days after the onboarding fee is paid) thereafter.",
+      "I {{signer_name}} authorize Book Clarity, LLC to electronically debit my bank account, credit card account or Stripe Link account used through the secure payment portal with Stripe for the onboarding fee invoice upon signing, in the amount of {{onboarding_fee}}, and to continue auto-debiting the amount of {{monthly_amount}} each month on my monthly billing date (14 days after the onboarding fee is paid) thereafter.",
       "I {{signer_name}} understand that my first 6 months of service are prepaid through the ACE program and that nothing will be charged to me now. If I agree to continue after the ACE period, I will set up a payment method through the secure payment portal with Stripe and authorize Book Clarity, LLC to auto-debit the amount of {{monthly_amount}} each month on my monthly billing date from then on.",
     );
 }

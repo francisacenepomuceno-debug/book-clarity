@@ -5,6 +5,7 @@ import { applyCardFeeToDraft, reconcileCardFee } from "@/stripe/handlers/cardFee
 import { CARD_FEE_DESCRIPTION } from "@/domain/cardFee";
 import { resetDb } from "../helpers/db";
 import { invoice } from "./fixtures";
+import { isCardFeeLine } from "@/stripe/lines";
 
 const ON = { enabled: true, rateBasisPoints: 300, excludedStates: ["CT"] };
 
@@ -84,15 +85,45 @@ describe("applyCardFeeToDraft", () => {
     expect(s.invoiceItems.create).not.toHaveBeenCalled();
   });
 
+  it("follows the client's payment method from one invoice to the next: ACH, then a credit card, then back to ACH", async () => {
+    const ach = { type: "us_bank_account" };
+    const credit = { type: "card", card: { funding: "credit" } };
+    expect(await applyCardFeeToDraft(draft({ id: "in_m1" }), fakeStripe(ach))).toBe("skipped_rule");
+    // The client switches to a credit card (or a new client signs up with one): the next invoice carries the fee.
+    const withCard = fakeStripe(credit);
+    expect(await applyCardFeeToDraft(draft({ id: "in_m2" }), withCard)).toBe("added");
+    expect(withCard.invoiceItems.create).toHaveBeenCalledWith(expect.objectContaining({ invoice: "in_m2", amount: 2400 }), expect.anything());
+    // And back to the bank: no fee again.
+    const backToAch = fakeStripe(ach);
+    expect(await applyCardFeeToDraft(draft({ id: "in_m3" }), backToAch)).toBe("skipped_rule");
+    expect(backToAch.invoiceItems.create).not.toHaveBeenCalled();
+  });
+
+  it("adds the fee for a Stripe Link default payment method", async () => {
+    const s = fakeStripe({ type: "link" });
+    expect(await applyCardFeeToDraft(draft({ id: "in_link" }), s)).toBe("added");
+    expect(s.invoiceItems.create).toHaveBeenCalledWith(expect.objectContaining({ invoice: "in_link", amount: 2400, description: CARD_FEE_DESCRIPTION }), expect.anything());
+  });
+
+  it("recognises its own line by description too (the new wording and the old)", () => {
+    expect(isCardFeeLine({ description: CARD_FEE_DESCRIPTION, metadata: {} })).toBe(true);
+    expect(isCardFeeLine({ description: "Credit card processing fee (3%)", metadata: {} })).toBe(true);
+    expect(isCardFeeLine({ description: "1 × 3% Credit Card Fee (at $19.50 / month)", metadata: {} })).toBe(true);
+    expect(isCardFeeLine({ description: "Growth", metadata: {} })).toBe(false);
+  });
+
   it("skips excluded states and one-off invoices", async () => {
     expect(await applyCardFeeToDraft(draft(), fakeStripe({ type: "card", card: { funding: "credit" } }, "CT"))).toBe("skipped_rule");
     expect(await applyCardFeeToDraft(draft({ billing_reason: "manual" }), fakeStripe({ type: "card", card: { funding: "credit" } }))).toBe("skipped_rule");
   });
 
-  it("is off by default when no setting exists", async () => {
+  it("is on automatically when no setting exists, and a rate of 0 stops it", async () => {
     await db.setting.deleteMany();
     const s = fakeStripe({ type: "card", card: { funding: "credit" } });
-    expect(await applyCardFeeToDraft(draft(), s)).toBe("skipped_rule");
+    expect(await applyCardFeeToDraft(draft(), s)).toBe("added");
+    await db.setting.create({ data: { key: "cardFee", value: { enabled: true, rateBasisPoints: 0, excludedStates: [] } } });
+    const s2 = fakeStripe({ type: "card", card: { funding: "credit" } });
+    expect(await applyCardFeeToDraft(draft({ id: "in_2" }), s2)).toBe("skipped_rule");
   });
 });
 
@@ -108,6 +139,14 @@ describe("reconcileCardFee", () => {
       },
       ...over,
     });
+
+  it("keeps the fee when paid through Stripe Link, and refunds it for a debit card", async () => {
+    const link = fakeStripe(null);
+    expect(await reconcileCardFee(withFee(), { type: "link", funding: null, chargeId: "ch_l" }, link)).toBe("ok");
+    expect(link.refunds.create).not.toHaveBeenCalled();
+    const debit = fakeStripe(null);
+    expect(await reconcileCardFee(withFee(), { type: "card", funding: "debit", chargeId: "ch_d" }, debit)).toBe("refunded");
+  });
 
   it("refunds the fee when paid by ACH, once", async () => {
     const s = fakeStripe(null);

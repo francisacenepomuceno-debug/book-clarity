@@ -11,7 +11,7 @@ import type { ActionResult } from "@/billing/discounts";
 /** Things only a person can confirm before go-live (spec §7.3, §14, §17). */
 export const MANUAL_CHECKS = [
   { key: "surchargeConfirmed", label: "Card surcharge registration and state rules confirmed with Stripe or your accountant" },
-  { key: "clientsNotified", label: "Existing card-paying clients told about the 3% credit-card fee" },
+  { key: "clientsNotified", label: "Existing clients paying by credit card or Stripe Link told about the 3% processing fee and the updated terms" },
   { key: "stripeRemindersOff", label: "Stripe's own customer reminder emails turned off (so clients don't get two)" },
   { key: "customerPortal", label: "Stripe customer portal set up: card and bank account allowed, cancelling turned off" },
   { key: "webhookEvents", label: "Stripe webhook sends every event listed in the deploy guide" },
@@ -125,22 +125,19 @@ export async function setNoticesOn(on: boolean): Promise<ActionResult> {
   return { ok: true };
 }
 
-export async function setCardFee(i: { enabled: boolean; ratePercent: number; excludedStates: string[] }): Promise<ActionResult> {
+/**
+ * Super Admin: the card fee's rate and the states where it isn't charged. The fee itself is always on (owner,
+ * 2026-11-30): every monthly invoice paid by credit card gets it automatically. A rate of 0 stops it.
+ */
+export async function setCardFee(i: { ratePercent: number; excludedStates: string[] }): Promise<ActionResult> {
   const actor = await superAdmin();
   if (!actor) return FORBIDDEN;
   const rateBasisPoints = Math.round(i.ratePercent * 100);
   if (!Number.isFinite(i.ratePercent) || rateBasisPoints < 0 || rateBasisPoints > 300) return { ok: false, error: "The rate must be between 0% and 3%." };
   const states = [...new Set(i.excludedStates.map((s) => s.trim().toUpperCase()).filter(Boolean))];
   if (states.some((s) => !/^[A-Z]{2}$/.test(s))) return { ok: false, error: "Use two-letter state codes, e.g. CT, MA." };
-  if (i.enabled) {
-    const v = await read();
-    const ace = await aceWithoutStart();
-    if (ace.length) return { ok: false, error: `Give every ACE client a start date first (${names(ace)}).` };
-    if (!v.checks.surchargeConfirmed?.done) return { ok: false, error: "Confirm card surcharge registration and state rules first, and tick it on the checklist." };
-    if (!v.checks.clientsNotified?.done) return { ok: false, error: "Give existing card-paying clients notice of the fee first, and tick it on the checklist." };
-  }
   const before = await getFeeSettings();
-  const value = { enabled: i.enabled, rateBasisPoints, excludedStates: states };
+  const value = { enabled: true, rateBasisPoints, excludedStates: states };
   await db.setting.upsert({ where: { key: "cardFee" }, create: { key: "cardFee", value }, update: { value } });
   await writeAudit({ actorId: actor.id, action: "card_fee_settings", entity: "Setting", entityId: "cardFee", before, after: value });
   return { ok: true };

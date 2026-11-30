@@ -88,8 +88,8 @@ async function skip<T extends string>(invoiceId: string, result: T, why: string)
 }
 
 /**
- * On invoice.paid: refund a portal-added fee if the invoice was not paid by a credit card;
- * log when a credit card paid a subscription invoice that carried no fee.
+ * On invoice.paid: refund a portal-added fee if the invoice was not paid by a credit card or Stripe Link;
+ * log when a credit card or Link paid a subscription invoice that carried no fee.
  */
 export async function reconcileCardFee(
   inv: Stripe.Invoice,
@@ -100,9 +100,10 @@ export async function reconcileCardFee(
   const lines = inv.lines?.data ?? [];
   const portalFee = lines.filter((l) => l.metadata?.[CARD_FEE_METADATA_KEY] === "1").reduce((n, l) => n + l.amount, 0);
   const anyFee = lines.some(isCardFeeLine);
-  const paidByCredit = paid.type === "card" && paid.funding === "credit";
+  // A credit card, or Stripe Link (which hides what funds it, so every Link payment carries the fee).
+  const paidByFeeMethod = (paid.type === "card" && paid.funding === "credit") || paid.type === "link";
 
-  if (portalFee > 0 && !paidByCredit) {
+  if (portalFee > 0 && !paidByFeeMethod) {
     const existing = await stripe.refunds.list({ charge: paid.chargeId, limit: 100 });
     if (existing.data.some((r) => r.metadata?.[REFUND_METADATA_KEY] === "1" && r.metadata?.invoice === inv.id)) return "ok";
     await stripe.refunds.create({
@@ -114,7 +115,7 @@ export async function reconcileCardFee(
     return "refunded";
   }
 
-  if (!anyFee && paidByCredit && subscriptionIdOf(inv)) {
+  if (!anyFee && paidByFeeMethod && subscriptionIdOf(inv)) {
     await writeAudit({ actorId: null, action: "card_fee_uncollected", entity: "Invoice", entityId: inv.id!, after: { totalCents: inv.total } });
     return "logged_uncollected";
   }

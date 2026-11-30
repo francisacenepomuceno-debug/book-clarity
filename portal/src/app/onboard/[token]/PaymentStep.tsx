@@ -39,7 +39,7 @@ export async function PaymentStep({ token }: { token: string }) {
           </span>
         </button>
       </form>
-      <p className="muted">Payments are processed securely by Stripe. Credit cards also carry the 3% fee on monthly payments; bank accounts and debit cards don't.</p>
+      <p className="muted">Payments are processed securely by Stripe. A 3% processing fee is added to payments made by credit card or through Stripe Link (including your monthly payments); bank account (ACH) payments carry no fee.</p>
     </>
   );
 }

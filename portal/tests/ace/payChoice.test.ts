@@ -47,10 +47,10 @@ beforeEach(async () => {
 });
 
 describe("ACE chooses how to pay", () => {
-  it("shows the total, and the 3% credit-card fee only when the card fee is on", async () => {
-    expect(await acePayOptions(token)).toEqual({ batchId, totalCents: 900000, creditCardFeeCents: 0 });
-    await db.setting.create({ data: { key: "cardFee", value: { enabled: true, rateBasisPoints: 300, excludedStates: [] } } });
+  it("shows the total and the 3% credit-card fee, which is automatic (a rate of 0 removes it)", async () => {
     expect(await acePayOptions(token)).toEqual({ batchId, totalCents: 900000, creditCardFeeCents: 27000 });
+    await db.setting.create({ data: { key: "cardFee", value: { enabled: true, rateBasisPoints: 0, excludedStates: [] } } });
+    expect(await acePayOptions(token)).toEqual({ batchId, totalCents: 900000, creditCardFeeCents: 0 });
   });
 
   it("refuses a tampered link or a paid batch", async () => {
