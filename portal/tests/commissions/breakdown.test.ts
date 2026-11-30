@@ -95,4 +95,15 @@ describe("final payout month", () => {
     const rows = (await monthlyBreakdown("2026-11", now)).find((x) => x.executiveName === "Exec A")!.groups.flatMap((g) => g.rows);
     expect(rows.map((r) => [r.payout, r.finalMonth])).toEqual([["3 of 12", "2027-07"], ["4 of 12", "2027-07"]]);
   });
+
+  it("leaves a paused client out of the expected commission, and brings them back once they are active", async () => {
+    const c = await client("Paused Roofing", ent, "sub_pz");
+    await db.commissionShare.create({ data: { clientId: c.id, executiveId: albert, rateBp: 1000, effectiveFrom: new Date("2026-01-01"), createdById: "u1" } });
+    const rowsFor = async () => (await monthlyBreakdown("2026-11", now)).find((e) => e.executiveId === albert)?.groups.flatMap((g) => g.rows.map((r) => r.clientName)) ?? [];
+    expect(await rowsFor()).toContain("Paused Roofing");
+    await db.client.update({ where: { id: c.id }, data: { status: "PAUSED", subscriptionStatus: "paused" } });
+    expect(await rowsFor()).not.toContain("Paused Roofing");
+    await db.client.update({ where: { id: c.id }, data: { status: "CURRENT", subscriptionStatus: "active" } });
+    expect(await rowsFor()).toContain("Paused Roofing");
+  });
 });
