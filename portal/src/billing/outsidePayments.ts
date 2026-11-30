@@ -154,7 +154,19 @@ export async function markPaidOutside(invoiceId: string, i: { paidOn: string; me
   const paidAt = startOfDayIn(i.paidOn, TZ());
   if (paidAt.getTime() > Date.now() + DAY) return { ok: false, error: "The paid date can't be in the future." };
 
-  await (stripe ?? getStripe()).invoices.pay(inv.stripeInvoiceId, { paid_out_of_band: true }, { idempotencyKey: `bc-paid-outside-${inv.stripeInvoiceId}` });
+  const api = stripe ?? getStripe();
+  try {
+    // Stripe may already show the bill as paid (the portal's copy can lag behind); then there is nothing to pay there,
+    // and only the portal's record needs updating.
+    const live = typeof api.invoices.retrieve === "function" ? await api.invoices.retrieve(inv.stripeInvoiceId) : null;
+    if (live && (live.status === "void" || live.status === "uncollectible")) return { ok: false, error: `Stripe shows this bill as ${live.status}, so it can't be marked paid.` };
+    if (!live || live.status !== "paid") {
+      await api.invoices.pay(inv.stripeInvoiceId, { paid_out_of_band: true }, { idempotencyKey: `bc-paid-outside-${inv.stripeInvoiceId}` });
+    }
+  } catch (e) {
+    console.error(`[outside-payments] ${inv.stripeInvoiceId}:`, (e as Error).message);
+    return { ok: false, error: `Stripe wouldn't mark this bill paid: ${(e as Error).message}` };
+  }
   await db.invoice.update({
     where: { id: inv.id },
     data: {
