@@ -193,15 +193,19 @@ export async function belowListPrice(p: Period) {
   });
   const subIds = [...new Set(invoices.flatMap((i) => (i.stripeSubscriptionId ? [i.stripeSubscriptionId] : [])))];
   const [subs, packages] = await Promise.all([
-    db.clientSubscription.findMany({ where: { stripeSubscriptionId: { in: subIds } }, select: { stripeSubscriptionId: true, packageId: true } }),
+    db.clientSubscription.findMany({ where: { stripeSubscriptionId: { in: subIds } }, select: { stripeSubscriptionId: true, packageId: true, endedAt: true } }),
     db.package.findMany(),
   ]);
-  const pkgOfSub = new Map(subs.map((s) => [s.stripeSubscriptionId, s.packageId]));
+  const subRow = new Map(subs.map((s) => [s.stripeSubscriptionId, s]));
   const pkgById = new Map(packages.map((x) => [x.id, x]));
   const rows = new Map<string, { key: string; name: string; packageName: string; bills: number; listCents: number; paidCents: number; belowCents: number }>();
   for (const i of invoices) {
     const isMain = !i.stripeSubscriptionId || i.stripeSubscriptionId === i.client?.stripeSubscriptionId;
-    const packageId = (i.stripeSubscriptionId ? pkgOfSub.get(i.stripeSubscriptionId) : null) ?? (isMain ? i.client?.packageId : null) ?? null;
+    const row = i.stripeSubscriptionId ? subRow.get(i.stripeSubscriptionId) : undefined;
+    // A bill from an old subscription that has ended (or one the portal has no record of) belongs to the client's
+    // current package; one from a different running subscription without a package is left out (we can't tell).
+    const oldOrUnknown = !row || !!row.endedAt;
+    const packageId = row?.packageId ?? (isMain || oldOrUnknown ? i.client?.packageId : null) ?? null;
     const pkg = packageId ? pkgById.get(packageId) : null;
     if (!pkg) continue;
     const below = belowListCents({ ...i, listCents: pkg.monthlyPriceCents, custom: pkg.isCustom });
