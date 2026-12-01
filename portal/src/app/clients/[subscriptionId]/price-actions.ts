@@ -12,6 +12,7 @@ export async function linkPackageAction(_: PriceFormState, f: FormData): Promise
   const r = await linkClientPackage(clientId, packageId, String(f.get("subscriptionId") ?? "") || undefined);
   if (!r.ok) return { error: r.error };
   revalidatePath(`/clients/${String(f.get("subscriptionId") ?? "")}`);
+  revalidatePath(`/clients/${clientId}`);
   revalidatePath("/");
   return { ok: true };
 }
