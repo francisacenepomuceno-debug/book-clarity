@@ -252,6 +252,24 @@ export async function unassignedClients(): Promise<{ id: string; name: string; c
 }
 
 /**
+ * Owners / Super Admin: puts every ACE client that has no commission owner yet under one executive at one rate.
+ * Only ACE clients are touched. Each is done like a hand-made save on its page (same checks, audit entry and posting).
+ */
+export async function assignOwnerToAceClients(input: { executiveId: string; ratePercent: number; effectiveFrom: Date }): Promise<ActionResult<{ assigned: number; names: string[] }>> {
+  const actor = await owner();
+  if (!actor) return FORBIDDEN;
+  const open = await unassignedClients();
+  const ace = await db.client.findMany({ where: { id: { in: open.map((c) => c.id) }, type: "ACE" }, select: { id: true, name: true, companyName: true } });
+  const names: string[] = [];
+  for (const c of ace) {
+    const r = await setClientCommission(c.id, { shares: [{ executiveId: input.executiveId, ratePercent: input.ratePercent }], effectiveFrom: input.effectiveFrom });
+    if (!r.ok) return { ok: false, error: `${c.companyName || c.name}: ${r.error}${names.length ? ` (${names.length} done before this one)` : ""}` };
+    names.push(c.companyName || c.name);
+  }
+  return { ok: true, assigned: names.length, names };
+}
+
+/**
  * Owners / Super Admin: paid months of a client's additional package that already earned commission before the
  * portal (each package has its own 12-month window). Records any commission now due on that package.
  */

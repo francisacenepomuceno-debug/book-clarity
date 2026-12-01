@@ -2,7 +2,7 @@
 
 import { subscriptionRef } from "@/clients/subscriptions";
 import { revalidatePath } from "next/cache";
-import { addCommissionLine, moveCommissionLine, removeCommissionLine, addExecutive, countPaymentForCommission, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
+import { addCommissionLine, assignOwnerToAceClients, moveCommissionLine, removeCommissionLine, addExecutive, countPaymentForCommission, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
 import { markStatementPaid } from "@/commissions/statements";
 import { startOfDayIn } from "@/domain/commission";
 import { db } from "@/lib/db";
@@ -55,6 +55,17 @@ export async function addLineAction(_: FormResult, form: FormData): Promise<Form
   if (!r.ok) return { error: r.error };
   revalidatePath("/commissions");
   return { ok: true };
+}
+
+export async function assignAceAction(_: FormResult & { note?: string }, form: FormData): Promise<FormResult & { note?: string }> {
+  const r = await assignOwnerToAceClients({
+    executiveId: String(form.get("executiveId") ?? ""),
+    ratePercent: Number(form.get("rate")),
+    effectiveFrom: startOfDayIn(String(form.get("effectiveFrom") ?? ""), tz()),
+  });
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/commissions");
+  return { ok: true, note: `${r.assigned} ACE client${r.assigned === 1 ? "" : "s"} assigned.` };
 }
 
 export async function moveLineAction(_: FormResult, form: FormData): Promise<FormResult> {

@@ -7,7 +7,7 @@ import { formatUsd } from "@/lib/money";
 import { fmtDate, fmtMonth, todayInTz } from "@/lib/format";
 import { STATUS_LABEL } from "@/domain/clientStatus";
 import { PortalHeader } from "@/app/PortalHeader";
-import { AddExecutiveForm, AddLineForm, MarkPaidForm, MergeExecutiveForm, PayoutForm } from "./Forms";
+import { AddExecutiveForm, AddLineForm, AssignAceForm, MarkPaidForm, MergeExecutiveForm, PayoutForm } from "./Forms";
 import { PAYOUT_METHODS } from "@/commissions/splits";
 import { MonthlyBreakdown } from "./MonthlyBreakdown";
 
@@ -26,6 +26,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
   const today = todayInTz();
   const asked = (await searchParams).month;
   const breakdownMonth = asked && /^\d{4}-\d{2}$/.test(asked) ? asked : thisMonth;
+  const aceUnassigned = canPay && unassigned.length ? await db.client.count({ where: { id: { in: unassigned.map((c) => c.id) }, type: "ACE" } }) : 0;
   const unpaidTotal = statements.filter((s) => s.status === "OPEN").reduce((n, s) => n + s.totalCents, 0);
 
   return (
@@ -81,6 +82,8 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
             {unassigned.length === 0 ? (
               <p className="muted">Every active client has an owner.</p>
             ) : (
+              <>
+              {canPay && aceUnassigned > 0 && <AssignAceForm executives={executives.filter((e) => e.active).map((e) => ({ id: e.id, name: e.name }))} count={aceUnassigned} defaultDate="2026-01-01" />}
               <ul className="plain">
                 {unassigned.map((c) => (
                   <li key={c.id}>
@@ -89,6 +92,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
                   </li>
                 ))}
               </ul>
+              </>
             )}
           </section>
           <section className="panel pad">

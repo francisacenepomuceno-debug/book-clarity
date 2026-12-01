@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setPayoutAction, countPaymentAction, addLineAction, removeLineAction, moveLineAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
+import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setPayoutAction, countPaymentAction, addLineAction, removeLineAction, moveLineAction, assignAceAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
 
 export function AddExecutiveForm() {
   const [s, action, pending] = useActionState<FormResult, FormData>(addExecutiveAction, {});
@@ -53,6 +53,26 @@ export function AddLineForm({ executives, clients, today }: { executives: { id: 
         <button disabled={pending}>Add line</button>
       </div>
       {s.ok && <p className="form-ok">Added. It shows on that month&apos;s statement.</p>}
+      {s.error && <p className="form-error">{s.error}</p>}
+    </form>
+  );
+}
+
+export function AssignAceForm({ executives, count, defaultDate }: { executives: { id: string; name: string }[]; count: number; defaultDate: string }) {
+  const [s, action, pending] = useActionState<FormResult & { note?: string }, FormData>(assignAceAction, {});
+  if (s.ok) return <p className="form-ok">{s.note} Refresh to see the list.</p>;
+  return (
+    <form action={action} className="inline-form" onSubmit={(e) => { if (!window.confirm(`Put ${count} ACE client${count === 1 ? "" : "s"} under this executive?`)) e.preventDefault(); }}>
+      <label>
+        Put all {count} ACE clients under
+        <select name="executiveId" required defaultValue="">
+          <option value="" disabled>Choose…</option>
+          {executives.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+        </select>
+      </label>
+      <label>Rate %<input name="rate" type="number" step="0.01" min="0.01" max="100" defaultValue="10" required /></label>
+      <label>Effective from<input type="date" name="effectiveFrom" defaultValue={defaultDate} required /></label>
+      <button disabled={pending}>Assign</button>
       {s.error && <p className="form-error">{s.error}</p>}
     </form>
   );
