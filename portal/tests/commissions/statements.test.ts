@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { recordPaymentCommission, recordRefundClawback } from "@/commissions/engine";
 import { commissionProgress, listStatements, markStatementPaid, statementLines } from "@/commissions/statements";
 import { monthOf } from "@/domain/commission";
+import { PAYOUT_METHODS, setExecutivePayout } from "@/commissions/splits";
+import { commissionStatementPdf } from "@/commissions/statementPdf";
 import { resetDb } from "../helpers/db";
 
 const sessionRef: { current: unknown } = { current: null };
@@ -97,5 +99,33 @@ describe("commissionProgress", () => {
       otherPackages: [],
       split: [{ executiveName: "Jose", ratePercent: 10 }],
     });
+  });
+
+  it("keeps how an executive is paid, uses it when marking a month paid, and lets the method and transaction number be overridden", async () => {
+    expect(PAYOUT_METHODS).toContain("QuickBooks Bill Pay");
+    expect((await setExecutivePayout(jose, "Bitcoin", "")).ok).toBe(false);
+    expect(await setExecutivePayout(jose, "Zelle", " jose@x.co ")).toEqual({ ok: true });
+    expect(await db.executive.findUniqueOrThrow({ where: { id: jose } })).toMatchObject({ payoutMethod: "Zelle", payoutDetails: "jose@x.co" });
+    await pay("2026-09-05T15:00:00Z");
+    await pay("2026-10-05T15:00:00Z");
+    await markStatementPaid(jose, "2026-09", new Date("2026-10-02T15:00:00Z"));
+    expect(await db.commissionStatement.findUniqueOrThrow({ where: { executiveId_month: { executiveId: jose, month: "2026-09" } } })).toMatchObject({ paidMethod: "Zelle", paidReference: null });
+    await markStatementPaid(jose, "2026-10", new Date("2026-11-02T15:00:00Z"), { method: "Check", reference: " 1042 " });
+    expect(await db.commissionStatement.findUniqueOrThrow({ where: { executiveId_month: { executiveId: jose, month: "2026-10" } } })).toMatchObject({ paidMethod: "Check", paidReference: "1042" });
+    expect((await listStatements()).find((r) => r.month === "2026-10")).toMatchObject({ paidMethod: "Check", paidReference: "1042" });
+    await setExecutivePayout(jose, "", "ignored");
+    expect(await db.executive.findUniqueOrThrow({ where: { id: jose } })).toMatchObject({ payoutMethod: null, payoutDetails: null });
+    sessionRef.current = ADMIN;
+    expect((await setExecutivePayout(jose, "Zelle", "")).ok).toBe(false);
+  });
+
+  it("builds a PDF statement with the logo, and nothing for a month with no lines", async () => {
+    await pay("2026-10-05T15:00:00Z");
+    const pdf = await commissionStatementPdf(jose, "2026-10");
+    expect(pdf?.filename).toBe("commission-jose-2026-10.pdf");
+    expect(Buffer.from(pdf!.bytes.slice(0, 5)).toString()).toBe("%PDF-");
+    expect(Buffer.from(pdf!.bytes).includes("/Subtype /Image")).toBe(true);
+    expect(await commissionStatementPdf(jose, "2026-03")).toBeNull();
+    expect(await commissionStatementPdf(jose, "bad")).toBeNull();
   });
 });

@@ -17,6 +17,8 @@ export type StatementRow = {
   lineCount: number;
   status: "OPEN" | "PAID";
   paidAt: Date | null;
+  paidMethod: string | null;
+  paidReference: string | null;
 };
 
 /** One row per executive and month with ledger lines, newest month first. Paid rows show their frozen total. */
@@ -40,6 +42,8 @@ export async function listStatements(): Promise<StatementRow[]> {
         lineCount: g._count._all,
         status: s ? ("PAID" as const) : ("OPEN" as const),
         paidAt: s?.paidAt ?? null,
+        paidMethod: s?.paidMethod ?? null,
+        paidReference: s?.paidReference ?? null,
       };
     })
     .sort((a, b) => b.month.localeCompare(a.month) || a.executiveName.localeCompare(b.executiveName));
@@ -74,7 +78,7 @@ export async function statementLines(executiveId: string, month: string) {
 }
 
 /** Marks a past month paid for one executive and freezes its total. Later lines go to the next open month. */
-export async function markStatementPaid(executiveId: string, month: string, paidAt: Date): Promise<ActionResult> {
+export async function markStatementPaid(executiveId: string, month: string, paidAt: Date, how: { method?: string | null; reference?: string | null } = {}): Promise<ActionResult> {
   let actor;
   try {
     actor = await requirePermission("commissions.markPaid");
@@ -94,13 +98,17 @@ export async function markStatementPaid(executiveId: string, month: string, paid
     const sum = await tx.commissionEntry.aggregate({ where: { executiveId, month }, _sum: { amountCents: true }, _count: { _all: true } });
     if (sum._count._all === 0) return { ok: false as const, error: "There's nothing on that statement." };
     const totalCents = sum._sum.amountCents ?? 0;
+    // The method defaults to how this executive is set up to be paid.
+    const exec = await tx.executive.findUnique({ where: { id: executiveId }, select: { payoutMethod: true } });
+    const paidMethod = how.method?.trim() || exec?.payoutMethod || null;
+    const paidReference = how.reference?.trim() || null;
     await tx.commissionStatement.upsert({
       where: { executiveId_month: { executiveId, month } },
-      create: { executiveId, month, status: "PAID", paidAt, paidById: actor.id, totalCents },
-      update: { status: "PAID", paidAt, paidById: actor.id, totalCents },
+      create: { executiveId, month, status: "PAID", paidAt, paidById: actor.id, totalCents, paidMethod, paidReference },
+      update: { status: "PAID", paidAt, paidById: actor.id, totalCents, paidMethod, paidReference },
     });
     await tx.auditLog.create({
-      data: { actorId: actor.id, action: "commission_statement_paid", entity: "CommissionStatement", entityId: `${executiveId}:${month}`, after: { totalCents, paidAt } },
+      data: { actorId: actor.id, action: "commission_statement_paid", entity: "CommissionStatement", entityId: `${executiveId}:${month}`, after: { totalCents, paidAt, paidMethod, paidReference } },
     });
     return { ok: true as const };
   });

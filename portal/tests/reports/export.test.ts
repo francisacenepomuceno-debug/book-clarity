@@ -38,7 +38,7 @@ describe("report tables", () => {
     const midNov = new Date("2026-11-20T15:00:00Z");
     expect((await buildTables("revenue", nov, midNov))[0].columns[1]).toBe("November 2026 (so far)");
     const c = await db.client.create({ data: { name: "Acme" } });
-    await db.invoice.create({ data: { stripeInvoiceId: "in_1", clientId: c.id, status: "paid", kind: "SUBSCRIPTION", subtotalCents: 65000, totalCents: 65000, amountPaidCents: 65000, paidAt: new Date("2026-11-10T15:00:00Z"), periodStart: new Date("2026-11-05T12:00:00Z"), periodEnd: new Date("2026-12-05T12:00:00Z") } });
+    await db.invoice.create({ data: { stripeInvoiceId: "in_1", clientId: c.id, status: "paid", kind: "SUBSCRIPTION", subtotalCents: 65000, totalCents: 65000, amountPaidCents: 65000, paidAt: new Date("2026-11-10T15:00:00Z"), billedAt: new Date("2026-11-05T12:00:00Z"), periodStart: new Date("2026-11-05T12:00:00Z"), periodEnd: new Date("2026-12-05T12:00:00Z") } });
     expect((await buildTables("revenue", nov, midNov))[1].rows[0][0]).toBe("Package not set");
     const year = parsePeriod("year", "2026", "America/New_York");
     const trend = (await buildTables("active-mrr", year, midNov))[0];

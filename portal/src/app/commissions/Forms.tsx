@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
+import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setPayoutAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
 
 export function AddExecutiveForm() {
   const [s, action, pending] = useActionState<FormResult, FormData>(addExecutiveAction, {});
@@ -14,13 +14,35 @@ export function AddExecutiveForm() {
   );
 }
 
-export function MarkPaidForm({ executiveId, month, today }: { executiveId: string; month: string; today: string }) {
+export function PayoutForm({ executiveId, method, details, methods }: { executiveId: string; method: string; details: string; methods: readonly string[] }) {
+  const [s, action, pending] = useActionState<FormResult, FormData>(setPayoutAction, {});
+  return (
+    <form action={action} className="row-form">
+      <input type="hidden" name="executiveId" value={executiveId} />
+      <select name="method" defaultValue={method} aria-label="How paid">
+        <option value="">How they're paid…</option>
+        {methods.map((m) => <option key={m} value={m}>{m}</option>)}
+      </select>
+      <input name="details" defaultValue={details} placeholder="Note, e.g. Zelle email" aria-label="Payout note" maxLength={200} />
+      <button disabled={pending}>Save</button>
+      {s.ok && <span className="form-ok">Saved.</span>}
+      {s.error && <span className="form-error">{s.error}</span>}
+    </form>
+  );
+}
+
+export function MarkPaidForm({ executiveId, month, today, method, methods }: { executiveId: string; month: string; today: string; method: string; methods: readonly string[] }) {
   const [s, action, pending] = useActionState<FormResult, FormData>(markPaidAction, {});
   return (
     <form action={action} className="row-form">
       <input type="hidden" name="executiveId" value={executiveId} />
       <input type="hidden" name="month" value={month} />
       <input type="date" name="paidOn" defaultValue={today} required aria-label="Paid on" />
+      <select name="method" defaultValue={method} aria-label="Paid by">
+        <option value="">Paid by…</option>
+        {methods.map((m) => <option key={m} value={m}>{m}</option>)}
+      </select>
+      <input name="reference" placeholder="Transaction # (optional)" aria-label="Transaction number" />
       <button disabled={pending}>Mark paid</button>
       {s.error && <span className="form-error">{s.error}</span>}
     </form>

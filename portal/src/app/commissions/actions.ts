@@ -2,7 +2,7 @@
 
 import { subscriptionRef } from "@/clients/subscriptions";
 import { revalidatePath } from "next/cache";
-import { addExecutive, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
+import { addExecutive, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
 import { markStatementPaid } from "@/commissions/statements";
 import { startOfDayIn } from "@/domain/commission";
 import { db } from "@/lib/db";
@@ -19,7 +19,17 @@ export async function addExecutiveAction(_: FormResult, form: FormData): Promise
 
 export async function markPaidAction(_: FormResult, form: FormData): Promise<FormResult> {
   const paidOn = String(form.get("paidOn") ?? "");
-  const r = await markStatementPaid(String(form.get("executiveId") ?? ""), String(form.get("month") ?? ""), startOfDayIn(paidOn, tz()));
+  const r = await markStatementPaid(String(form.get("executiveId") ?? ""), String(form.get("month") ?? ""), startOfDayIn(paidOn, tz()), {
+    method: String(form.get("method") ?? ""),
+    reference: String(form.get("reference") ?? ""),
+  });
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/commissions");
+  return { ok: true };
+}
+
+export async function setPayoutAction(_: FormResult, form: FormData): Promise<FormResult> {
+  const r = await setExecutivePayout(String(form.get("executiveId") ?? ""), String(form.get("method") ?? ""), String(form.get("details") ?? ""));
   if (!r.ok) return { error: r.error };
   revalidatePath("/commissions");
   return { ok: true };

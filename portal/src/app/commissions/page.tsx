@@ -7,7 +7,8 @@ import { formatUsd } from "@/lib/money";
 import { fmtDate, fmtMonth, todayInTz } from "@/lib/format";
 import { STATUS_LABEL } from "@/domain/clientStatus";
 import { PortalHeader } from "@/app/PortalHeader";
-import { AddExecutiveForm, MarkPaidForm, MergeExecutiveForm } from "./Forms";
+import { AddExecutiveForm, MarkPaidForm, MergeExecutiveForm, PayoutForm } from "./Forms";
+import { PAYOUT_METHODS } from "@/commissions/splits";
 import { MonthlyBreakdown } from "./MonthlyBreakdown";
 
 export const dynamic = "force-dynamic";
@@ -51,8 +52,11 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
                   <td>{s.executiveName}</td>
                   <td className="num">{s.lineCount}</td>
                   <td className="num">{formatUsd(s.totalCents)}</td>
-                  <td>{s.status === "PAID" ? `Paid ${fmtDate(s.paidAt)}` : s.month === thisMonth ? "In progress" : "Unpaid"}</td>
-                  <td>{canPay && s.status === "OPEN" && s.month < thisMonth && <MarkPaidForm executiveId={s.executiveId} month={s.month} today={today} />}</td>
+                  <td>{s.status === "PAID" ? `Paid ${fmtDate(s.paidAt)}${s.paidMethod ? ` · ${s.paidMethod}` : ""}` : s.month === thisMonth ? "In progress" : "Unpaid"}</td>
+                  <td>
+                    <a href={`/commissions/${s.executiveId}/${s.month}/pdf`}>PDF</a>
+                    {canPay && s.status === "OPEN" && s.month < thisMonth && <MarkPaidForm executiveId={s.executiveId} month={s.month} today={today} method={executives.find((e) => e.id === s.executiveId)?.payoutMethod ?? ""} methods={PAYOUT_METHODS} />}
+                  </td>
                 </tr>
               ))}
               {statements.length === 0 && <tr><td colSpan={6} className="muted">No commission yet. Set a commission owner on a client to start.</td></tr>}
@@ -83,7 +87,8 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
             <ul className="plain">
               {executives.map((e) => (
                 <li key={e.id} className="exec-row">
-                  <span>{e.name}{!e.active && <span className="muted"> (inactive)</span>}</span>
+                  <span>{e.name}{!e.active && <span className="muted"> (inactive)</span>}{e.payoutMethod && <span className="muted"> · paid by {e.payoutMethod}{e.payoutDetails ? ` (${e.payoutDetails})` : ""}</span>}</span>
+                  {canPay && <PayoutForm executiveId={e.id} method={e.payoutMethod ?? ""} details={e.payoutDetails ?? ""} methods={PAYOUT_METHODS} />}
                   {canPay && <MergeExecutiveForm from={{ id: e.id, name: e.name }} others={executives.filter((o) => o.id !== e.id).map((o) => ({ id: o.id, name: o.name }))} />}
                 </li>
               ))}

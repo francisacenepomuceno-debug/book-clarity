@@ -31,6 +31,22 @@ export async function addExecutive(name: string): Promise<ActionResult<{ executi
   return { ok: true, executiveId: e.id };
 }
 
+export const PAYOUT_METHODS = ["Zelle", "ACH (bank to bank)", "Check", "PayPal", "QuickBooks Bill Pay", "Wire transfer", "Cash", "Other"] as const;
+
+/** Owners: how an executive is paid. The note is free text (e.g. the Zelle email); never enter a full bank account number. */
+export async function setExecutivePayout(executiveId: string, method: string, details: string): Promise<ActionResult> {
+  const actor = await owner();
+  if (!actor) return FORBIDDEN;
+  const e = await db.executive.findUnique({ where: { id: executiveId } });
+  if (!e) return { ok: false, error: "Executive not found. Refresh and try again." };
+  const m = method.trim();
+  if (m && !(PAYOUT_METHODS as readonly string[]).includes(m)) return { ok: false, error: "Choose one of the listed payout methods." };
+  const d = m ? details.trim().slice(0, 200) || null : null;
+  await db.executive.update({ where: { id: executiveId }, data: { payoutMethod: m || null, payoutDetails: d } });
+  await writeAudit({ actorId: actor.id, action: "executive_payout_set", entity: "Executive", entityId: executiveId, before: { method: e.payoutMethod, details: e.payoutDetails }, after: { method: m || null, details: d } });
+  return { ok: true };
+}
+
 /**
  * Owners: merges a duplicate executive into another (e.g. "Albert" into "Albert Assad"). Their commission splits,
  * ledger lines and statements move over, then the duplicate is removed. A line both already have is kept once.
