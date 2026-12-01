@@ -71,4 +71,18 @@ describe("export route", () => {
     expect((await GET(req("period=month&key=nope&format=csv"), { params: Promise.resolve({ report: "revenue" }) })).status).toBe(400);
     expect((await GET(req("period=month&key=2026-11&format=csv"), { params: Promise.resolve({ report: "secret" }) })).status).toBe(404);
   });
+
+  it("discounts report: Stripe discounts and below-list prices are shown and added into one total", async () => {
+    const ess = await db.package.create({ data: { name: "Essentials", monthlyPriceCents: 35000, onboardingFeeCents: 0 } });
+    const a = await db.client.create({ data: { name: "Coupon Co", packageId: ess.id } });
+    const b = await db.client.create({ data: { name: "Low Co", packageId: ess.id } });
+    const paid = (id: string, clientId: string, o: Record<string, unknown>) => db.invoice.create({ data: { stripeInvoiceId: id, clientId, status: "paid", kind: "SUBSCRIPTION", periodStart: new Date("2026-11-05T12:00:00Z"), periodEnd: new Date("2026-12-05T12:00:00Z"), paidAt: new Date("2026-11-10T15:00:00Z"), ...o } as never });
+    await paid("in_c", a.id, { subtotalCents: 35000, discountCents: 5000, totalCents: 30000, amountPaidCents: 30000 });
+    await paid("in_l", b.id, { subtotalCents: 20000, totalCents: 20000, amountPaidCents: 20000 });
+    const t = await buildTables("discounts", nov, new Date("2027-02-01T12:00:00Z"));
+    expect(t[0].rows.map((r) => [r[0], r[1]])).toEqual([["Stripe discounts", "$50.00"], ["Below list price", "$150.00"], ["Total discounts", "$200.00"]]);
+    const below = t.find((x) => x.title.startsWith("Paying below list"))!;
+    expect(below.columns).toEqual(["Client", "Package", "Bills", "List price", "Paid", "Below list"]);
+    expect(below.rows).toEqual([["Low Co", "Essentials", "1", "$350.00", "$200.00", "$150.00"], ["Total", "", "1", "$350.00", "$200.00", "$150.00"]]);
+  });
 });

@@ -113,13 +113,23 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
     }
     case "discounts": {
       const r = await withPrevious(discountsGiven, p);
+      // Clients paying below list price (a lower price on the subscription, no Stripe coupon) count as discounts too.
+      const [belowNow, belowBefore] = await Promise.all([belowListPrice(p), belowListPrice(r.previousPeriod)]);
+      const sum = (rows: { belowCents: number }[]) => rows.reduce((n, x) => n + x.belowCents, 0);
       return [
-        compare("Discounts given", r.period, r.previousPeriod, [["Total discounts", r.current.totalCents, r.previous.totalCents, true]], now),
+        compare("Discounts given", r.period, r.previousPeriod, [
+          ["Stripe discounts", r.current.totalCents, r.previous.totalCents, true],
+          ["Below list price", sum(belowNow), sum(belowBefore), true],
+          ["Total discounts", r.current.totalCents + sum(belowNow), r.previous.totalCents + sum(belowBefore), true],
+        ], now),
         { title: `Discounts by client, ${r.period.label}`, columns: ["Client", "Discount"], rows: r.current.byClient.map((c) => [c.name, formatUsd(c.cents)]) },
         {
           title: `Paying below list price (no Stripe discount), ${r.period.label}`,
-          columns: ["Client", "Package", "List price", "Paid", "Below list"],
-          rows: (await belowListPrice(p)).map((b) => [b.name, b.packageName, formatUsd(b.listCents), formatUsd(b.paidCents), formatUsd(b.belowCents)]),
+          columns: ["Client", "Package", "Bills", "List price", "Paid", "Below list"],
+          rows: [
+            ...belowNow.map((b) => [b.name, b.packageName, String(b.bills), formatUsd(b.listCents), formatUsd(b.paidCents), formatUsd(b.belowCents)]),
+            ["Total", "", String(belowNow.reduce((n, b) => n + b.bills, 0)), formatUsd(belowNow.reduce((n, b) => n + b.listCents, 0)), formatUsd(belowNow.reduce((n, b) => n + b.paidCents, 0)), formatUsd(sum(belowNow))],
+          ],
         },
       ];
     }

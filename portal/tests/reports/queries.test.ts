@@ -127,7 +127,8 @@ describe("discounts and commissions", () => {
     await inv(low.id, { subtotalCents: 24500, totalCents: 24500, amountPaidCents: 24500, paidAt: d("2026-11-13T12:00:00Z") });
     await inv(full.id, { subtotalCents: 35000, totalCents: 35000, amountPaidCents: 35000, paidAt: d("2026-11-14T12:00:00Z") });
     await inv(disc.id, { subtotalCents: 35000, discountCents: 10500, totalCents: 24500, amountPaidCents: 24500, paidAt: d("2026-11-15T12:00:00Z") });
-    expect(await belowListPrice(nov)).toEqual([{ name: "Idril JV LLC", packageName: "Essentials", listCents: 35000, paidCents: 24500, belowCents: 10500 }]);
+    await inv(low.id, { stripeInvoiceId: "in_extra", subtotalCents: 24500, totalCents: 24500, amountPaidCents: 24500, paidAt: d("2026-11-20T12:00:00Z") });
+    expect(await belowListPrice(nov)).toEqual([{ name: "Idril JV LLC", packageName: "Essentials", bills: 2, listCents: 70000, paidCents: 49000, belowCents: 21000 }]);
     expect(await belowListPrice(oct)).toEqual([]);
   });
 
