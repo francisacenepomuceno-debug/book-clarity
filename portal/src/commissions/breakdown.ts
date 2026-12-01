@@ -1,8 +1,8 @@
 import type { Client, Invoice } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requirePermission } from "@/auth/permissions";
-import { monthOf, packagePaidCents, splitAt } from "@/domain/commission";
-import { percentOfCents } from "@/lib/money";
+import { belowListCents, monthOf, packagePaidCents, splitAt } from "@/domain/commission";
+import { formatUsd, percentOfCents } from "@/lib/money";
 import { commissionGroup } from "@/commissions/engine";
 import { openSlotLabels } from "@/ace/slots";
 
@@ -146,6 +146,10 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
       if (e.kind === "MANUAL") notes.push(`Added by hand: ${e.note ?? ""}`.trim());
       if (e.kind === "EARNED" && e.windowIndex === g.windowMonths) notes.push("Final payout");
       if (inv && inv.discountCents > 0) notes.push("Discounted");
+      if (inv && e.kind === "EARNED") {
+        const pkg = packages.find((x) => x.name === g.packageName);
+        if (pkg && belowListCents({ ...inv, listCents: pkg.monthlyPriceCents, custom: pkg.isCustom }) > 0) notes.push(`Below list price (${formatUsd(pkg.monthlyPriceCents)})`);
+      }
       notes.push(...otherOwners(c, ex.id, e.occurredAt));
       rows.push({
         packageName: e.kind === "ACE_PREPAID" ? `ACE: ${g.packageName}` : g.packageName,

@@ -22,6 +22,27 @@ export function packagePaidCents(i: {
   return Math.max(0, i.amountPaidCents - i.cardFeeCents - i.onboardingCents - (i.taxCents ?? 0) - (i.refundedPackageCents ?? 0));
 }
 
+/**
+ * How far below the package's list price a paid bill was, in cents (0 when it was at or above list, a Stripe discount
+ * was applied (that shows as "Discounted" already), only part of the bill was paid, the package has no fixed price,
+ * or the gap is under $1). Fees, onboarding and tax are left out, as for commission.
+ */
+export function belowListCents(i: {
+  listCents: number;
+  custom: boolean;
+  amountPaidCents: number;
+  totalCents: number;
+  cardFeeCents: number;
+  onboardingCents: number;
+  taxCents?: number;
+  discountCents: number;
+  refundedPackageCents?: number;
+}): number {
+  if (i.custom || i.listCents <= 0 || i.discountCents > 0 || i.amountPaidCents < i.totalCents) return 0;
+  const gap = i.listCents - packagePaidCents({ ...i, refundedPackageCents: 0 });
+  return gap >= 100 ? gap : 0;
+}
+
 /** The split version in force at `at`: all shares with the latest effectiveFrom ≤ at. */
 export function splitAt(shares: Share[], at: Date): SplitLine[] {
   const eligible = shares.filter((s) => s.effectiveFrom.getTime() <= at.getTime());

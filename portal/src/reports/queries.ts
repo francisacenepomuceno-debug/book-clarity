@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { bucketsBetween, previous, type Period } from "@/domain/periods";
+import { belowListCents } from "@/domain/commission";
 
 /**
  * Report figures, computed on request from the portal's own tables (spec §13).
@@ -179,6 +180,40 @@ export async function discountsGiven(p: Period) {
     total += cents;
   }
   return { totalCents: total, byClient: [...m].map(([name, cents]) => ({ name, cents })).sort(byName) };
+}
+
+/**
+ * Clients whose paid subscription bills in the period were below their package's list price without a Stripe discount
+ * (a lower price set on the subscription itself). One row per client and package, with the gap per bill.
+ */
+export async function belowListPrice(p: Period) {
+  const invoices = await db.invoice.findMany({
+    where: { status: "paid", kind: "SUBSCRIPTION", paidAt: inPeriod(p), discountCents: 0, clientId: { not: null } },
+    include: { client: true },
+  });
+  const subIds = [...new Set(invoices.flatMap((i) => (i.stripeSubscriptionId ? [i.stripeSubscriptionId] : [])))];
+  const [subs, packages] = await Promise.all([
+    db.clientSubscription.findMany({ where: { stripeSubscriptionId: { in: subIds } }, select: { stripeSubscriptionId: true, packageId: true } }),
+    db.package.findMany(),
+  ]);
+  const pkgOfSub = new Map(subs.map((s) => [s.stripeSubscriptionId, s.packageId]));
+  const pkgById = new Map(packages.map((x) => [x.id, x]));
+  const rows = new Map<string, { name: string; packageName: string; listCents: number; paidCents: number; belowCents: number }>();
+  for (const i of invoices) {
+    const isMain = !i.stripeSubscriptionId || i.stripeSubscriptionId === i.client?.stripeSubscriptionId;
+    const packageId = (i.stripeSubscriptionId ? pkgOfSub.get(i.stripeSubscriptionId) : null) ?? (isMain ? i.client?.packageId : null) ?? null;
+    const pkg = packageId ? pkgById.get(packageId) : null;
+    if (!pkg) continue;
+    const below = belowListCents({ ...i, listCents: pkg.monthlyPriceCents, custom: pkg.isCustom });
+    if (below <= 0) continue;
+    const name = i.client?.companyName || i.client?.name || "Unknown client";
+    const key = `${i.clientId}|${pkg.id}`;
+    const r = rows.get(key) ?? { name, packageName: pkg.name, listCents: pkg.monthlyPriceCents, paidCents: 0, belowCents: 0 };
+    r.paidCents = pkg.monthlyPriceCents - below;
+    r.belowCents = below;
+    rows.set(key, r);
+  }
+  return [...rows.values()].sort(byName);
 }
 
 export async function commissionsReport(p: Period) {

@@ -2,7 +2,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { bucketsBetween, change, periodOf, type Period } from "@/domain/periods";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
-import { activeAndMrr, aceContinuation, commissionsReport, discountsGiven, endedClients, expectedVsCollected, newClients, revenue, withPrevious } from "@/reports/queries";
+import { activeAndMrr, aceContinuation, belowListPrice, commissionsReport, discountsGiven, endedClients, expectedVsCollected, newClients, revenue, withPrevious } from "@/reports/queries";
 
 export type Table = { title: string; columns: string[]; rows: string[][] };
 
@@ -116,6 +116,11 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
       return [
         compare("Discounts given", r.period, r.previousPeriod, [["Total discounts", r.current.totalCents, r.previous.totalCents, true]], now),
         { title: `Discounts by client, ${r.period.label}`, columns: ["Client", "Discount"], rows: r.current.byClient.map((c) => [c.name, formatUsd(c.cents)]) },
+        {
+          title: `Paying below list price (no Stripe discount), ${r.period.label}`,
+          columns: ["Client", "Package", "List price", "Paid", "Below list"],
+          rows: (await belowListPrice(p)).map((b) => [b.name, b.packageName, formatUsd(b.listCents), formatUsd(b.paidCents), formatUsd(b.belowCents)]),
+        },
       ];
     }
     case "commissions": {

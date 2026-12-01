@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { addMonths, monthlyBreakdown } from "@/commissions/breakdown";
+import { belowListCents } from "@/domain/commission";
 import { resetDb } from "../helpers/db";
 
 const sessionRef: { current: unknown } = { current: null };
@@ -105,5 +106,29 @@ describe("final payout month", () => {
     expect(await rowsFor()).not.toContain("Paused Roofing");
     await db.client.update({ where: { id: c.id }, data: { status: "CURRENT", subscriptionStatus: "active" } });
     expect(await rowsFor()).toContain("Paused Roofing");
+  });
+
+  it("flags a paid bill that is below the package's list price when no Stripe discount explains it", async () => {
+    const low = await client("Idril LLC", ess, "sub_low", 7);
+    await db.commissionShare.create({ data: { clientId: low.id, executiveId: albert, rateBp: 1000, effectiveFrom: new Date("2026-01-01"), createdById: "u1" } });
+    const lowInv = await paidInvoice(low.id, "sub_low", 24500, new Date("2026-11-13T15:00:00Z"));
+    await db.commissionEntry.create({ data: { executiveId: albert, clientId: low.id, invoiceId: lowInv.id, kind: "EARNED", windowIndex: 8, baseCents: 24500, rateBp: 1000, amountCents: 2450, occurredAt: lowInv.paidAt!, month: "2026-11" } });
+    const full = await client("Full Price LLC", ess, "sub_full", 7);
+    await db.commissionShare.create({ data: { clientId: full.id, executiveId: albert, rateBp: 1000, effectiveFrom: new Date("2026-01-01"), createdById: "u1" } });
+    const fullInv = await paidInvoice(full.id, "sub_full", 35000, new Date("2026-11-14T15:00:00Z"));
+    await db.commissionEntry.create({ data: { executiveId: albert, clientId: full.id, invoiceId: fullInv.id, kind: "EARNED", windowIndex: 8, baseCents: 35000, rateBp: 1000, amountCents: 3500, occurredAt: fullInv.paidAt!, month: "2026-11" } });
+    const rows = (await monthlyBreakdown("2026-11", now)).find((x) => x.executiveId === albert)!.groups.flatMap((g) => g.rows);
+    expect(rows.find((r) => r.clientName === "Idril LLC")!.notes).toContain("Below list price ($350.00)");
+    expect(rows.find((r) => r.clientName === "Full Price LLC")!.notes.join(" ")).not.toMatch(/Below list/);
+  });
+
+  it("below-list rule: ignores discounts, custom packages, part payments and gaps under a dollar", () => {
+    const base = { listCents: 35000, custom: false, amountPaidCents: 24500, totalCents: 24500, cardFeeCents: 0, onboardingCents: 0, discountCents: 0 };
+    expect(belowListCents(base)).toBe(10500);
+    expect(belowListCents({ ...base, discountCents: 5000 })).toBe(0);
+    expect(belowListCents({ ...base, custom: true })).toBe(0);
+    expect(belowListCents({ ...base, totalCents: 30000 })).toBe(0);
+    expect(belowListCents({ ...base, amountPaidCents: 34950, totalCents: 34950 })).toBe(0);
+    expect(belowListCents({ ...base, amountPaidCents: 36050, totalCents: 36050, cardFeeCents: 1050 })).toBe(0);
   });
 });
