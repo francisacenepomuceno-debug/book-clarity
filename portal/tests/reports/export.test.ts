@@ -79,10 +79,19 @@ describe("export route", () => {
     const paid = (id: string, clientId: string, o: Record<string, unknown>) => db.invoice.create({ data: { stripeInvoiceId: id, clientId, status: "paid", kind: "SUBSCRIPTION", periodStart: new Date("2026-11-05T12:00:00Z"), periodEnd: new Date("2026-12-05T12:00:00Z"), paidAt: new Date("2026-11-10T15:00:00Z"), ...o } as never });
     await paid("in_c", a.id, { subtotalCents: 35000, discountCents: 5000, totalCents: 30000, amountPaidCents: 30000 });
     await paid("in_l", b.id, { subtotalCents: 20000, totalCents: 20000, amountPaidCents: 20000 });
+    // Last month the same client paid list price, and another client paid less.
+    const oct = (id: string, clientId: string, o: Record<string, unknown>) => paid(id, clientId, { paidAt: new Date("2026-10-10T15:00:00Z"), ...o });
+    await oct("in_o1", b.id, { subtotalCents: 35000, totalCents: 35000, amountPaidCents: 35000 });
+    const c = await db.client.create({ data: { name: "Was Low Co", packageId: ess.id } });
+    await oct("in_o2", c.id, { subtotalCents: 30000, totalCents: 30000, amountPaidCents: 30000 });
     const t = await buildTables("discounts", nov, new Date("2027-02-01T12:00:00Z"));
-    expect(t[0].rows.map((r) => [r[0], r[1]])).toEqual([["Stripe discounts", "$50.00"], ["Below list price", "$150.00"], ["Total discounts", "$200.00"]]);
-    const below = t.find((x) => x.title.startsWith("Paying below list"))!;
-    expect(below.columns).toEqual(["Client", "Package", "Bills", "List price", "Paid", "Below list"]);
-    expect(below.rows).toEqual([["Low Co", "Essentials", "1", "$350.00", "$200.00", "$150.00"], ["Total", "", "1", "$350.00", "$200.00", "$150.00"]]);
+    expect(t[0].rows.map((r) => [r[0], r[1], r[2]])).toEqual([["Stripe coupons", "$50.00", "$0.00"], ["Lower price than list (no coupon)", "$150.00", "$50.00"], ["Total discounts", "$200.00", "$50.00"]]);
+    const below = t.find((x) => x.title.startsWith("Lower price than list"))!;
+    expect(below.columns).toEqual(["Client", "Package", "List price", "Paid, November 2026", "Below list, November 2026", "Below list, October 2026", "Change"]);
+    expect(below.rows).toEqual([
+      ["Low Co", "Essentials", "$350.00", "$200.00", "$150.00", "$0.00", "+$150.00"],
+      ["Was Low Co", "Essentials", "$350.00", "-", "$0.00", "$50.00", "-$50.00"],
+      ["Total", "", "", "", "$150.00", "$50.00", "+$100.00"],
+    ]);
   });
 });
