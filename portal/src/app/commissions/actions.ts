@@ -2,7 +2,7 @@
 
 import { subscriptionRef } from "@/clients/subscriptions";
 import { revalidatePath } from "next/cache";
-import { addCommissionLine, removeCommissionLine, addExecutive, countPaymentForCommission, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
+import { addCommissionLine, moveCommissionLine, removeCommissionLine, addExecutive, countPaymentForCommission, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
 import { markStatementPaid } from "@/commissions/statements";
 import { startOfDayIn } from "@/domain/commission";
 import { db } from "@/lib/db";
@@ -52,6 +52,13 @@ export async function addLineAction(_: FormResult, form: FormData): Promise<Form
     ratePercent: Number(form.get("rate")),
     note: String(form.get("note") ?? ""),
   });
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/commissions");
+  return { ok: true };
+}
+
+export async function moveLineAction(_: FormResult, form: FormData): Promise<FormResult> {
+  const r = await moveCommissionLine(String(form.get("entryId") ?? ""), String(form.get("month") ?? ""));
   if (!r.ok) return { error: r.error };
   revalidatePath("/commissions");
   return { ok: true };

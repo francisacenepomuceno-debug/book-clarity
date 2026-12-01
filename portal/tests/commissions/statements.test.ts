@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { recordPaymentCommission, recordRefundClawback } from "@/commissions/engine";
 import { commissionProgress, listStatements, markStatementPaid, statementLines } from "@/commissions/statements";
 import { monthOf } from "@/domain/commission";
-import { PAYOUT_METHODS, addCommissionLine, removeCommissionLine, setExecutivePayout } from "@/commissions/splits";
+import { PAYOUT_METHODS, addCommissionLine, moveCommissionLine, removeCommissionLine, setExecutivePayout } from "@/commissions/splits";
 import { monthlyBreakdown } from "@/commissions/breakdown";
 import { commissionStatementPdf } from "@/commissions/statementPdf";
 import { resetDb } from "../helpers/db";
@@ -159,5 +159,27 @@ describe("commissionProgress", () => {
     expect((await addCommissionLine({ executiveId: jose, clientId, date: "2026-10-20", baseCents: 95000, ratePercent: 10, note: "x" })).ok).toBe(false);
     const earned = await db.commissionEntry.findFirstOrThrow({ where: { invoiceId: inv.id } });
     expect((await removeCommissionLine(earned.id)).ok).toBe(false);
+  });
+
+  it("an Owner can move a payment line to a later open month without changing the payment or its payout number; paid months are locked", async () => {
+    const sep = await pay("2026-09-12T15:00:00Z");
+    const line = await db.commissionEntry.findFirstOrThrow({ where: { invoiceId: sep.id } });
+    expect(line.month).toBe("2026-09");
+    expect((await moveCommissionLine(line.id, "2026-09")).ok).toBe(false); // same month
+    expect((await moveCommissionLine(line.id, "2999-01")).ok).toBe(false); // future
+    expect(await moveCommissionLine(line.id, "2026-11")).toEqual({ ok: true });
+    const moved = await db.commissionEntry.findFirstOrThrow({ where: { id: line.id } });
+    expect([moved.month, moved.windowIndex, moved.amountCents, moved.occurredAt.toISOString()]).toEqual(["2026-11", 1, 8000, line.occurredAt.toISOString()]);
+    expect((await listStatements()).map((r) => [r.month, r.totalCents])).toEqual([["2026-11", 8000]]);
+    expect((await commissionProgress(clientId)).earnedMonths).toBe(1);
+
+    // A paid target month, or a paid source month, refuses.
+    await pay("2026-10-05T15:00:00Z");
+    await markStatementPaid(jose, "2026-10", new Date("2026-11-02T15:00:00Z"));
+    expect((await moveCommissionLine(line.id, "2026-10")).ok).toBe(false);
+    const oct = await db.commissionEntry.findFirstOrThrow({ where: { month: "2026-10" } });
+    expect((await moveCommissionLine(oct.id, "2026-11")).ok).toBe(false);
+    sessionRef.current = ADMIN;
+    expect((await moveCommissionLine(line.id, "2026-11")).ok).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setPayoutAction, countPaymentAction, addLineAction, removeLineAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
+import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setPayoutAction, countPaymentAction, addLineAction, removeLineAction, moveLineAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
 
 export function AddExecutiveForm() {
   const [s, action, pending] = useActionState<FormResult, FormData>(addExecutiveAction, {});
@@ -54,6 +54,19 @@ export function AddLineForm({ executives, clients, today }: { executives: { id: 
       </div>
       {s.ok && <p className="form-ok">Added. It shows on that month&apos;s statement.</p>}
       {s.error && <p className="form-error">{s.error}</p>}
+    </form>
+  );
+}
+
+export function MoveLineForm({ entryId, month }: { entryId: string; month: string }) {
+  const [s, action, pending] = useActionState<FormResult, FormData>(moveLineAction, {});
+  if (s.ok) return <span className="form-ok"> Moved. Refresh to see it.</span>;
+  return (
+    <form action={action} className="row-form" onSubmit={(e) => { if (!window.confirm("Move this line to that month's statement?")) e.preventDefault(); }}>
+      <input type="hidden" name="entryId" value={entryId} />
+      <input type="month" name="month" defaultValue={month} required aria-label="Move to month" />
+      <button className="secondary" disabled={pending}>Move</button>
+      {s.error && <span className="form-error">{s.error}</span>}
     </form>
   );
 }
