@@ -6,6 +6,7 @@ import { fmtDate, fmtMonth } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
 import { MoveLineForm, RemoveLineForm } from "@/app/commissions/Forms";
 import { monthOf } from "@/domain/commission";
+import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,21 @@ export default async function StatementPage({ params }: { params: Promise<{ exec
   const viewer = await requirePermission("commissions.view");
   const { executiveId, month } = await params;
   const summary = (await listStatements()).find((s) => s.executiveId === executiveId && s.month === month);
-  if (!summary) notFound();
+  if (!summary) {
+    // A statement with nothing on it (e.g. its only line was just moved to another month) isn't an error.
+    const exec = /^\d{4}-\d{2}$/.test(month) ? await db.executive.findUnique({ where: { id: executiveId } }) : null;
+    if (!exec) notFound();
+    return (
+      <>
+        <PortalHeader role={viewer.role} viewerName={viewer.name} />
+        <main>
+          <p><a href="/commissions">← Commissions</a></p>
+          <h2>{exec.name} · {fmtMonth(month)}</h2>
+          <p className="muted">There is nothing on this statement. If you just moved its only line to another month, it is on that month&apos;s statement now.</p>
+        </main>
+      </>
+    );
+  }
   const lines = await statementLines(executiveId, month);
   const canEdit = can(viewer.role, "commissions.markPaid");
   const thisMonth = monthOf(new Date(), process.env.BUSINESS_TZ ?? "America/New_York");
