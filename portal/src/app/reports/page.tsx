@@ -82,7 +82,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                   <p className="muted">None in this period.</p>
                 ) : (
                   <table>
-                    <thead><tr>{t.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+                    <thead><tr>{t.columns.map((c, j) => <th key={c} className={j > 0 ? "num" : ""}>{c}</th>)}</tr></thead>
                     <tbody>
                       {t.rows.map((r, i) => (
                         <tr key={i} className={/^Total/.test(r[0]) ? "total" : ""}>{r.map((c, j) => <td key={j} className={j > 0 ? "num" : ""}>{c}</td>)}</tr>
