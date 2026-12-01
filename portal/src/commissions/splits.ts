@@ -2,7 +2,7 @@ import type { ClientStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { validateSplit } from "@/domain/commission";
-import { recomputeClient } from "@/commissions/engine";
+import { explainUnearnedPayments, recomputeClient, recordPaymentCommission } from "@/commissions/engine";
 import { postAceCommission } from "@/ace/slots";
 import { writeAudit } from "@/audit/log";
 import type { ActionResult } from "@/billing/discounts";
@@ -29,6 +29,28 @@ export async function addExecutive(name: string): Promise<ActionResult<{ executi
   const e = await db.executive.create({ data: { name: clean } });
   await writeAudit({ actorId: actor.id, action: "executive_added", entity: "Executive", entityId: e.id, after: { name: clean } });
   return { ok: true, executiveId: e.id };
+}
+
+/**
+ * Owners: count one paid bill for commission even though the portal had set it aside as history (or hadn't posted it yet).
+ * It still needs a commission owner in force on the paid date and a month left in the window; if those fail nothing changes.
+ */
+export async function countPaymentForCommission(invoiceId: string): Promise<ActionResult> {
+  const actor = await owner();
+  if (!actor) return FORBIDDEN;
+  const inv = await db.invoice.findUnique({ where: { id: invoiceId } });
+  if (!inv?.clientId || inv.kind !== "SUBSCRIPTION" || inv.status !== "paid" || !inv.paidAt) return { ok: false, error: "That bill isn't a paid subscription bill." };
+  if (await db.commissionEntry.count({ where: { invoiceId, kind: "EARNED" } })) return { ok: false, error: "That payment already earned commission." };
+  const wasHistory = inv.backfilled;
+  if (wasHistory) await db.invoice.update({ where: { id: invoiceId }, data: { backfilled: false } });
+  const lines = await recordPaymentCommission(invoiceId);
+  if (lines === 0) {
+    if (wasHistory) await db.invoice.update({ where: { id: invoiceId }, data: { backfilled: true } });
+    const why = (await explainUnearnedPayments(inv.clientId, 12)).find((u) => u.invoiceId === invoiceId)?.reason;
+    return { ok: false, error: why ?? "It couldn't be counted. Check the commission owner and the months already earned." };
+  }
+  await writeAudit({ actorId: actor.id, action: "commission_payment_counted", entity: "Invoice", entityId: invoiceId, after: { wasHistory, lines } });
+  return { ok: true };
 }
 
 export const PAYOUT_METHODS = ["Zelle", "ACH (bank to bank)", "Check", "PayPal", "QuickBooks Bill Pay", "Wire transfer", "Cash", "Other"] as const;
