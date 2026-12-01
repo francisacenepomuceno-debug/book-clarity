@@ -1,6 +1,6 @@
 import { requirePermission } from "@/auth/permissions";
 import { parsePeriod, periodOf, previous, type Period, type PeriodKind } from "@/domain/periods";
-import { REPORTS, buildTables, mrrTrend } from "@/reports/export";
+import { READING_GUIDE, REPORTS, REPORT_ABOUT, buildTables, mrrTrend } from "@/reports/export";
 import { formatUsd } from "@/lib/money";
 import { PortalHeader } from "@/app/PortalHeader";
 import { BarTrend } from "./BarTrend";
@@ -46,7 +46,13 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <main>
         <p><a href="/">← Dashboard</a></p>
         <h2>Reports</h2>
-        <p className="muted">A period still in progress is marked “(so far)”. Cash collected, by payment date ({TZ.replace("_", " ")}). Each figure is compared with the previous {kind}. Refunds count against the period of the original payment.</p>
+        <details className="help-box" open>
+          <summary>How to read these reports</summary>
+          <ul>
+            {READING_GUIDE.map((g) => <li key={g}>{g}</li>)}
+            <li>Times are in {TZ.replace("_", " ")} time. A refund counts in the same time as the payment it gives back.</li>
+          </ul>
+        </details>
         <section className="panel pad report-bar">
           <nav className="tabs">
             {KINDS.map((k) => (
@@ -69,6 +75,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
               <h3>{s.title}</h3>
               <span className="downloads"><a href={dl(s.key, "csv")}>CSV</a> · <a href={dl(s.key, "pdf")}>PDF</a></span>
             </div>
+            {REPORT_ABOUT[s.key] && <p className="report-about">{REPORT_ABOUT[s.key]}</p>}
             {s.key === "active-mrr" && (
               <div className="two-col">
                 <BarTrend title="Active clients" points={trend.map((t) => ({ label: t.label, short: shortLabel(t.period), value: t.active, display: String(t.active) }))} />
@@ -78,6 +85,11 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             {s.tables.map((t) => (
               <div key={t.title} className="report-table">
                 {s.tables.length > 1 && <h4>{t.title}</h4>}
+                {t.help && t.help.length > 0 && (
+                  <ul className="table-help">
+                    {t.help.map((h) => <li key={h}>{h}</li>)}
+                  </ul>
+                )}
                 {t.rows.length === 0 ? (
                   <p className="muted">None in this period.</p>
                 ) : (

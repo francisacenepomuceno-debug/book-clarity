@@ -1,6 +1,6 @@
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { parsePeriod, type PeriodKind } from "@/domain/periods";
-import { REPORTS, buildTables, isReportKey, toCsv, toPdf } from "@/reports/export";
+import { READING_GUIDE, REPORTS, buildTables, isReportKey, toCsv, toPdf } from "@/reports/export";
 
 const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
 
@@ -27,7 +27,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ report: string 
   const title = report === "all" ? "Book Clarity reports" : `Book Clarity: ${REPORTS.find((r) => r.key === report)!.title}`;
   const headers = { "cache-control": "no-store" };
   if (q.get("format") === "pdf") {
-    const pdf = await toPdf(title, period.label, tables);
+    const pdf = await toPdf(title, period.label, tables, READING_GUIDE);
     return new Response(Buffer.from(pdf), { headers: { ...headers, "content-type": "application/pdf", "content-disposition": `attachment; filename="${name}.pdf"` } });
   }
   return new Response(toCsv(tables), { headers: { ...headers, "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}.csv"` } });

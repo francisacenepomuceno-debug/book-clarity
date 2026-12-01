@@ -198,7 +198,7 @@ export async function belowListPrice(p: Period) {
   ]);
   const subRow = new Map(subs.map((s) => [s.stripeSubscriptionId, s]));
   const pkgById = new Map(packages.map((x) => [x.id, x]));
-  const rows = new Map<string, { key: string; name: string; packageName: string; bills: number; listCents: number; paidCents: number; belowCents: number }>();
+  const rows = new Map<string, { key: string; name: string; packageName: string; paidOn: Date[]; bills: number; listCents: number; paidCents: number; belowCents: number }>();
   for (const i of invoices) {
     const isMain = !i.stripeSubscriptionId || i.stripeSubscriptionId === i.client?.stripeSubscriptionId;
     const row = i.stripeSubscriptionId ? subRow.get(i.stripeSubscriptionId) : undefined;
@@ -212,14 +212,15 @@ export async function belowListPrice(p: Period) {
     if (below <= 0) continue;
     const name = i.client?.companyName || i.client?.name || "Unknown client";
     const key = `${i.clientId}|${pkg.id}`;
-    const r = rows.get(key) ?? { key, name, packageName: pkg.name, bills: 0, listCents: 0, paidCents: 0, belowCents: 0 };
+    const r = rows.get(key) ?? { key, name, packageName: pkg.name, paidOn: [], bills: 0, listCents: 0, paidCents: 0, belowCents: 0 };
     r.bills += 1;
+    if (i.paidAt) r.paidOn.push(i.paidAt);
     r.listCents += pkg.monthlyPriceCents;
     r.paidCents += pkg.monthlyPriceCents - below;
     r.belowCents += below;
     rows.set(key, r);
   }
-  return [...rows.values()].sort(byName);
+  return [...rows.values()].map((r) => ({ ...r, paidOn: r.paidOn.sort((a, b) => a.getTime() - b.getTime()) })).sort(byName);
 }
 
 export async function commissionsReport(p: Period) {
