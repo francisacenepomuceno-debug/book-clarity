@@ -100,6 +100,28 @@ export async function addCommissionLine(i: {
   return { ok: true, entryId: entry.id };
 }
 
+/**
+ * Owners: move one commission line to a different month's statement, e.g. commission for payments from before payouts
+ * began that is now paid with a later month. Both months must still be open (not marked paid), and the target can't be
+ * in the future. The payment itself, its payout number and the client's paid months are unchanged.
+ */
+export async function moveCommissionLine(entryId: string, toMonth: string): Promise<ActionResult> {
+  const actor = await owner();
+  if (!actor) return FORBIDDEN;
+  const tz = process.env.BUSINESS_TZ ?? "America/New_York";
+  if (!/^\d{4}-\d{2}$/.test(toMonth)) return { ok: false, error: "Pick the month to move it to." };
+  if (toMonth > monthOf(new Date(), tz)) return { ok: false, error: "It can't be moved to a month that hasn't started." };
+  const e = await db.commissionEntry.findUnique({ where: { id: entryId } });
+  if (!e) return { ok: false, error: "That line no longer exists. Refresh and try again." };
+  if (e.month === toMonth) return { ok: false, error: "It's already in that month." };
+  const statements = await db.commissionStatement.findMany({ where: { executiveId: e.executiveId, month: { in: [e.month, toMonth] }, status: "PAID" } });
+  if (statements.some((s) => s.month === e.month)) return { ok: false, error: `${e.month} is already paid and locked, so its lines can't move.` };
+  if (statements.some((s) => s.month === toMonth)) return { ok: false, error: `${toMonth} is already paid and locked. Choose an open month.` };
+  await db.commissionEntry.update({ where: { id: entryId }, data: { month: toMonth } });
+  await writeAudit({ actorId: actor.id, action: "commission_line_moved", entity: "CommissionEntry", entityId: entryId, before: { month: e.month }, after: { month: toMonth, amountCents: e.amountCents } });
+  return { ok: true };
+}
+
 /** Owners: remove a line that was added by hand (never a payment line), while its month is still open. */
 export async function removeCommissionLine(entryId: string): Promise<ActionResult> {
   const actor = await owner();
