@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { parsePeriod } from "@/domain/periods";
-import { REPORTS, buildTables, toCsv, toPdf } from "@/reports/export";
+import { READING_GUIDE, REPORTS, REPORT_ABOUT, buildTables, toCsv, toPdf } from "@/reports/export";
 import { resetDb } from "../helpers/db";
 
 const sessionRef: { current: unknown } = { current: null };
@@ -87,11 +87,25 @@ describe("export route", () => {
     const t = await buildTables("discounts", nov, new Date("2027-02-01T12:00:00Z"));
     expect(t[0].rows.map((r) => [r[0], r[1], r[2]])).toEqual([["Stripe coupons", "$50.00", "$0.00"], ["Lower price than list (no coupon)", "$150.00", "$50.00"], ["Total discounts", "$200.00", "$50.00"]]);
     const below = t.find((x) => x.title.startsWith("Lower price than list"))!;
-    expect(below.columns).toEqual(["Client", "Package", "List price", "Paid, November 2026", "Below list, November 2026", "Below list, October 2026", "Change"]);
+    expect(below.columns).toEqual(["Client", "Package", "Paid on", "List price", "Paid, November 2026", "Below list, November 2026", "Below list, October 2026", "Change"]);
     expect(below.rows).toEqual([
-      ["Low Co", "Essentials", "$350.00", "$200.00", "$150.00", "$0.00", "+$150.00"],
-      ["Was Low Co", "Essentials", "$350.00", "-", "$0.00", "$50.00", "-$50.00"],
-      ["Total", "", "", "", "$150.00", "$50.00", "+$100.00"],
+      ["Low Co", "Essentials", "Nov 10", "$350.00", "$200.00", "$150.00", "$0.00", "+$150.00"],
+      ["Was Low Co", "Essentials", "-", "$350.00", "-", "$0.00", "$50.00", "-$50.00"],
+      ["Total", "", "", "", "", "$150.00", "$50.00", "+$100.00"],
     ]);
+  });
+
+  it("every table in every report explains itself in plain words, and the guide and per-report lines exist", async () => {
+    const c = await db.client.create({ data: { name: "Acme" } });
+    await db.invoice.create({ data: { stripeInvoiceId: "in_h", clientId: c.id, status: "paid", kind: "SUBSCRIPTION", subtotalCents: 65000, totalCents: 65000, amountPaidCents: 65000, paidAt: new Date("2026-11-10T15:00:00Z"), periodStart: new Date("2026-11-05T12:00:00Z"), periodEnd: new Date("2026-12-05T12:00:00Z") } });
+    for (const r of REPORTS) {
+      const tables = await buildTables(r.key, nov, new Date("2027-02-01T12:00:00Z"));
+      expect(tables.length).toBeGreaterThan(0);
+      for (const t of tables) expect(t.help?.length, `${r.key}: ${t.title}`).toBeGreaterThan(0);
+      expect(REPORT_ABOUT[r.key], r.key).toBeTruthy();
+    }
+    expect(READING_GUIDE.join(" ")).toMatch(/bank payment \(ACH\)/);
+    const pdf = await toPdf("T", "November 2026", await buildTables("discounts", nov, new Date("2027-02-01T12:00:00Z")), READING_GUIDE);
+    expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
   });
 });
