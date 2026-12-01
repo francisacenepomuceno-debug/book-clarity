@@ -132,6 +132,19 @@ describe("discounts and commissions", () => {
     expect(await belowListPrice(oct)).toEqual([]);
   });
 
+  it("below list: a bill from an old, ended subscription counts against the client's current package; one from a different running subscription with no package is left out", async () => {
+    const ess = await db.package.create({ data: { name: "Essentials", monthlyPriceCents: 35000, onboardingFeeCents: 0 } });
+    const c = await db.client.create({ data: { name: "Egyptian", packageId: ess.id, stripeSubscriptionId: "sub_current" } });
+    await db.clientSubscription.create({ data: { clientId: c.id, stripeSubscriptionId: "sub_ended", endedAt: new Date("2026-06-16T12:00:00Z") } });
+    await db.clientSubscription.create({ data: { clientId: c.id, stripeSubscriptionId: "sub_other_running" } });
+    await inv(c.id, { stripeSubscriptionId: "sub_old_unknown", subtotalCents: 20000, totalCents: 20000, amountPaidCents: 20000, paidAt: d("2026-10-06T12:00:00Z") });
+    await inv(c.id, { stripeSubscriptionId: "sub_ended", subtotalCents: 20000, totalCents: 20000, amountPaidCents: 20000, paidAt: d("2026-10-07T12:00:00Z") });
+    await inv(c.id, { stripeSubscriptionId: "sub_other_running", subtotalCents: 20000, totalCents: 20000, amountPaidCents: 20000, paidAt: d("2026-10-08T12:00:00Z") });
+    const rows = await belowListPrice(oct);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ name: "Egyptian", bills: 2, belowCents: 30000 });
+  });
+
   it("commissions per executive with paid vs unpaid", async () => {
     const jose = await db.executive.create({ data: { name: "Jose" } });
     const al = await db.executive.create({ data: { name: "Albert" } });
