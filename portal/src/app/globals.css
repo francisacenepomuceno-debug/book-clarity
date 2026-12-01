@@ -337,3 +337,7 @@ pre.contract { background: rgba(255, 255, 255, .7); }
 .help-box ul, .table-help { margin: 8px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
 .report-about { margin: 2px 0 10px; color: var(--muted); font-size: 15px; }
 .table-help { color: var(--muted); margin: 6px 0 12px; }
+
+/* Client notes. */
+.notes-list { display: grid; gap: 12px; margin: 8px 0 16px; }
+.notes-list li { padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
