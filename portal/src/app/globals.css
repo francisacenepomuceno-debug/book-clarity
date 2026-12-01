@@ -341,3 +341,6 @@ pre.contract { background: rgba(255, 255, 255, .7); }
 /* Client notes. */
 .notes-list { display: grid; gap: 12px; margin: 8px 0 16px; }
 .notes-list li { padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+
+.note-form { display: block; }
+.note-form textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 8px; resize: vertical; }

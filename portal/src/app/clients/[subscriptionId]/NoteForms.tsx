@@ -6,12 +6,9 @@ import { addNoteAction, deleteNoteAction, type NoteFormState } from "./notes-act
 export function AddNoteForm({ clientId }: { clientId: string }) {
   const [s, action, pending] = useActionState<NoteFormState, FormData>(addNoteAction, {});
   return (
-    <form action={action} className="stack-form" key={s.ok ? "sent" : "new"}>
+    <form action={action} className="note-form" key={s.ok ? "sent" : "new"}>
       <input type="hidden" name="clientId" value={clientId} />
-      <label>
-        Add a note
-        <textarea name="body" rows={5} required maxLength={4000} placeholder="Write anything the team should remember about this client: agreed pricing, promises, dates…" />
-      </label>
+      <textarea name="body" rows={5} required maxLength={4000} aria-label="Add a note" placeholder="Write anything the team should remember about this client: agreed pricing, promises, dates…" />
       <button disabled={pending}>Save note</button>
       {s.ok && <p className="form-ok">Saved.</p>}
       {s.error && <p className="form-error">{s.error}</p>}
