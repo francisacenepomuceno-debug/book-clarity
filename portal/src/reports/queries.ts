@@ -198,7 +198,7 @@ export async function belowListPrice(p: Period) {
   ]);
   const pkgOfSub = new Map(subs.map((s) => [s.stripeSubscriptionId, s.packageId]));
   const pkgById = new Map(packages.map((x) => [x.id, x]));
-  const rows = new Map<string, { name: string; packageName: string; bills: number; listCents: number; paidCents: number; belowCents: number }>();
+  const rows = new Map<string, { key: string; name: string; packageName: string; bills: number; listCents: number; paidCents: number; belowCents: number }>();
   for (const i of invoices) {
     const isMain = !i.stripeSubscriptionId || i.stripeSubscriptionId === i.client?.stripeSubscriptionId;
     const packageId = (i.stripeSubscriptionId ? pkgOfSub.get(i.stripeSubscriptionId) : null) ?? (isMain ? i.client?.packageId : null) ?? null;
@@ -208,7 +208,7 @@ export async function belowListPrice(p: Period) {
     if (below <= 0) continue;
     const name = i.client?.companyName || i.client?.name || "Unknown client";
     const key = `${i.clientId}|${pkg.id}`;
-    const r = rows.get(key) ?? { name, packageName: pkg.name, bills: 0, listCents: 0, paidCents: 0, belowCents: 0 };
+    const r = rows.get(key) ?? { key, name, packageName: pkg.name, bills: 0, listCents: 0, paidCents: 0, belowCents: 0 };
     r.bills += 1;
     r.listCents += pkg.monthlyPriceCents;
     r.paidCents += pkg.monthlyPriceCents - below;

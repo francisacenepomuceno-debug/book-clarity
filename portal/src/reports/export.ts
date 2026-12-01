@@ -116,19 +116,31 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
       // Clients paying below list price (a lower price on the subscription, no Stripe coupon) count as discounts too.
       const [belowNow, belowBefore] = await Promise.all([belowListPrice(p), belowListPrice(r.previousPeriod)]);
       const sum = (rows: { belowCents: number }[]) => rows.reduce((n, x) => n + x.belowCents, 0);
+      // One row per client and package with both months side by side, so a change can be traced to who caused it.
+      const was = new Map(belowBefore.map((x) => [x.key, x]));
+      const now2 = new Map(belowNow.map((x) => [x.key, x]));
+      const keys = [...new Set([...belowNow.map((x) => x.key), ...belowBefore.map((x) => x.key)])];
+      const rowsBy = keys
+        .map((k) => {
+          const n = now2.get(k);
+          const o = was.get(k);
+          const ref = n ?? o!;
+          return { name: ref.name, packageName: ref.packageName, nowCents: n?.belowCents ?? 0, wasCents: o?.belowCents ?? 0, listCents: n ? n.listCents / n.bills : o!.listCents / o!.bills, paidCents: n ? n.paidCents / n.bills : 0 };
+        })
+        .sort((x, y) => x.name.localeCompare(y.name));
       return [
         compare("Discounts given", r.period, r.previousPeriod, [
-          ["Stripe discounts", r.current.totalCents, r.previous.totalCents, true],
-          ["Below list price", sum(belowNow), sum(belowBefore), true],
+          ["Stripe coupons", r.current.totalCents, r.previous.totalCents, true],
+          ["Lower price than list (no coupon)", sum(belowNow), sum(belowBefore), true],
           ["Total discounts", r.current.totalCents + sum(belowNow), r.previous.totalCents + sum(belowBefore), true],
         ], now),
         { title: `Discounts by client, ${r.period.label}`, columns: ["Client", "Discount"], rows: r.current.byClient.map((c) => [c.name, formatUsd(c.cents)]) },
         {
-          title: `Paying below list price (no Stripe discount), ${r.period.label}`,
-          columns: ["Client", "Package", "Bills", "List price", "Paid", "Below list"],
+          title: `Lower price than list, by client (no Stripe coupon)`,
+          columns: ["Client", "Package", "List price", `Paid, ${r.period.label}`, `Below list, ${r.period.label}`, `Below list, ${r.previousPeriod.label}`, "Change"],
           rows: [
-            ...belowNow.map((b) => [b.name, b.packageName, String(b.bills), formatUsd(b.listCents), formatUsd(b.paidCents), formatUsd(b.belowCents)]),
-            ["Total", "", String(belowNow.reduce((n, b) => n + b.bills, 0)), formatUsd(belowNow.reduce((n, b) => n + b.listCents, 0)), formatUsd(belowNow.reduce((n, b) => n + b.paidCents, 0)), formatUsd(sum(belowNow))],
+            ...rowsBy.map((x) => [x.name, x.packageName, formatUsd(x.listCents), x.nowCents ? formatUsd(x.paidCents) : "-", formatUsd(x.nowCents), formatUsd(x.wasCents), x.nowCents === x.wasCents ? "-" : `${x.nowCents > x.wasCents ? "+" : "-"}${formatUsd(Math.abs(x.nowCents - x.wasCents))}`]),
+            ["Total", "", "", "", formatUsd(sum(belowNow)), formatUsd(sum(belowBefore)), `${sum(belowNow) >= sum(belowBefore) ? "+" : "-"}${formatUsd(Math.abs(sum(belowNow) - sum(belowBefore)))}`],
           ],
         },
       ];
