@@ -143,6 +143,7 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
       const notes: string[] = [];
       if (e.kind === "ACE_PREPAID") notes.push("ACE prepaid months 1–6");
       if (e.kind === "CLAWBACK") notes.push("Refund (commission taken back)");
+      if (e.kind === "MANUAL") notes.push(`Added by hand: ${e.note ?? ""}`.trim());
       if (e.kind === "EARNED" && e.windowIndex === g.windowMonths) notes.push("Final payout");
       if (inv && inv.discountCents > 0) notes.push("Discounted");
       notes.push(...otherOwners(c, ex.id, e.occurredAt));
@@ -151,7 +152,7 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
         clientName: c.companyName || c.name,
         contactName: c.companyName ? c.name : null,
         href: hrefOf(c),
-        payout: e.kind === "ACE_PREPAID" ? "ACE 1–6" : e.windowIndex ? `${e.windowIndex} of ${g.windowMonths}` : "—",
+        payout: e.kind === "ACE_PREPAID" ? "ACE 1–6" : e.kind === "MANUAL" ? "Added by hand" : e.windowIndex ? `${e.windowIndex} of ${g.windowMonths}` : "—",
         finalMonth: e.kind === "EARNED" && e.windowIndex ? addMonths(month, g.windowMonths - (latestIndex.get(`${c.id}|${g.key}`) ?? e.windowIndex)) : null,
         paidCents: inv ? inv.amountPaidCents : null,
         paidAt: inv?.paidAt ?? e.occurredAt,

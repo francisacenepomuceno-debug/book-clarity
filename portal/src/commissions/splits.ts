@@ -1,7 +1,8 @@
 import type { ClientStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
-import { validateSplit } from "@/domain/commission";
+import { randomUUID } from "node:crypto";
+import { monthOf, startOfDayIn, validateSplit } from "@/domain/commission";
 import { explainUnearnedPayments, recomputeClient, recordPaymentCommission } from "@/commissions/engine";
 import { postAceCommission } from "@/ace/slots";
 import { writeAudit } from "@/audit/log";
@@ -50,6 +51,65 @@ export async function countPaymentForCommission(invoiceId: string): Promise<Acti
     return { ok: false, error: why ?? "It couldn't be counted. Check the commission owner and the months already earned." };
   }
   await writeAudit({ actorId: actor.id, action: "commission_payment_counted", entity: "Invoice", entityId: invoiceId, after: { wasHistory, lines } });
+  return { ok: true };
+}
+
+/**
+ * Owners: add one commission line by hand, e.g. for a client who paid outside Stripe. It posts to the month of its date,
+ * shows on that month's statement with its note, and never counts toward the client's 12 paid months. Refused if that
+ * month is already marked paid (the statement is frozen).
+ */
+export async function addCommissionLine(i: {
+  executiveId: string;
+  clientId: string;
+  date: string; // YYYY-MM-DD
+  baseCents: number;
+  ratePercent: number;
+  note: string;
+}): Promise<ActionResult<{ entryId: string }>> {
+  const actor = await owner();
+  if (!actor) return FORBIDDEN;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(i.date)) return { ok: false, error: "Pick the date this commission belongs to." };
+  if (!Number.isInteger(i.baseCents) || i.baseCents <= 0) return { ok: false, error: "Enter the amount the client paid." };
+  if (!(i.ratePercent > 0 && i.ratePercent <= 100)) return { ok: false, error: "Enter the commission rate, such as 10." };
+  const note = i.note.trim().slice(0, 200);
+  if (!note) return { ok: false, error: "Add a short note saying what this is for." };
+  const [exec, client] = await Promise.all([db.executive.findUnique({ where: { id: i.executiveId } }), db.client.findUnique({ where: { id: i.clientId } })]);
+  if (!exec) return { ok: false, error: "Choose the executive." };
+  if (!client) return { ok: false, error: "Choose the client." };
+  const occurredAt = startOfDayIn(i.date, process.env.BUSINESS_TZ ?? "America/New_York");
+  const month = monthOf(occurredAt, process.env.BUSINESS_TZ ?? "America/New_York");
+  const paid = await db.commissionStatement.findUnique({ where: { executiveId_month: { executiveId: exec.id, month } } });
+  if (paid?.status === "PAID") return { ok: false, error: `${exec.name}'s ${month} statement is already paid and locked. Use a date in an open month.` };
+  const rateBp = Math.round(i.ratePercent * 100);
+  const entry = await db.commissionEntry.create({
+    data: {
+      executiveId: exec.id,
+      clientId: client.id,
+      invoiceId: `manual:${randomUUID()}`,
+      kind: "MANUAL",
+      baseCents: i.baseCents,
+      rateBp,
+      amountCents: Math.round((i.baseCents * rateBp) / 10000),
+      occurredAt,
+      month,
+      note,
+    },
+  });
+  await writeAudit({ actorId: actor.id, action: "commission_line_added", entity: "CommissionEntry", entityId: entry.id, after: { executive: exec.name, client: client.name, month, baseCents: i.baseCents, rateBp, note } });
+  return { ok: true, entryId: entry.id };
+}
+
+/** Owners: remove a line that was added by hand (never a payment line), while its month is still open. */
+export async function removeCommissionLine(entryId: string): Promise<ActionResult> {
+  const actor = await owner();
+  if (!actor) return FORBIDDEN;
+  const e = await db.commissionEntry.findUnique({ where: { id: entryId } });
+  if (!e || e.kind !== "MANUAL") return { ok: false, error: "Only lines added by hand can be removed." };
+  const st = await db.commissionStatement.findUnique({ where: { executiveId_month: { executiveId: e.executiveId, month: e.month } } });
+  if (st?.status === "PAID") return { ok: false, error: "That month is already paid and locked." };
+  await db.commissionEntry.delete({ where: { id: entryId } });
+  await writeAudit({ actorId: actor.id, action: "commission_line_removed", entity: "CommissionEntry", entityId: entryId, before: { month: e.month, amountCents: e.amountCents, note: e.note } });
   return { ok: true };
 }
 

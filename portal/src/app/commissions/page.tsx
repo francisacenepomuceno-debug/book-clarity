@@ -7,7 +7,7 @@ import { formatUsd } from "@/lib/money";
 import { fmtDate, fmtMonth, todayInTz } from "@/lib/format";
 import { STATUS_LABEL } from "@/domain/clientStatus";
 import { PortalHeader } from "@/app/PortalHeader";
-import { AddExecutiveForm, MarkPaidForm, MergeExecutiveForm, PayoutForm } from "./Forms";
+import { AddExecutiveForm, AddLineForm, MarkPaidForm, MergeExecutiveForm, PayoutForm } from "./Forms";
 import { PAYOUT_METHODS } from "@/commissions/splits";
 import { MonthlyBreakdown } from "./MonthlyBreakdown";
 
@@ -16,10 +16,11 @@ export const dynamic = "force-dynamic";
 export default async function CommissionsPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const viewer = await requirePermission("commissions.view");
   const canPay = can(viewer.role, "commissions.markPaid");
-  const [statements, unassigned, executives] = await Promise.all([
+  const [statements, unassigned, executives, allClients] = await Promise.all([
     listStatements(),
     unassignedClients(),
     db.executive.findMany({ orderBy: { name: "asc" } }),
+    canPay ? db.client.findMany({ select: { name: true, companyName: true }, orderBy: [{ companyName: "asc" }, { name: "asc" }] }) : Promise.resolve([]),
   ]);
   const thisMonth = monthOf(new Date(), process.env.BUSINESS_TZ ?? "America/New_York");
   const today = todayInTz();
@@ -65,6 +66,14 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
         </section>
 
         <MonthlyBreakdown month={breakdownMonth} thisMonth={thisMonth} />
+
+        {canPay && executives.length > 0 && (
+          <section className="panel pad">
+            <h3>Add a commission line</h3>
+            <p className="muted">For a payment the portal can&apos;t see, such as a client who paid outside Stripe. It goes on the statement for the month of the date you pick and doesn&apos;t count toward the client&apos;s 12 paid months.</p>
+            <AddLineForm executives={executives.filter((e) => e.active).map((e) => ({ id: e.id, name: e.name }))} clients={allClients.map((c) => (c.companyName ? `${c.companyName} (${c.name})` : c.name))} today={today} />
+          </section>
+        )}
 
         <div className="two-col">
           <section className="panel pad">

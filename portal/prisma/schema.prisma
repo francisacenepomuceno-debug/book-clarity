@@ -296,6 +296,8 @@ enum CommissionKind {
   EARNED
   CLAWBACK
   ACE_PREPAID
+  /// Added by hand (e.g. a client paid outside Stripe); never counts toward a client's 12 paid months.
+  MANUAL
 }
 
 /// Append-only commission ledger. The unique key makes every write idempotent.
@@ -312,6 +314,8 @@ model CommissionEntry {
   amountCents Int
   occurredAt  DateTime
   month       String
+  /// Why a manual line was added.
+  note        String?
   createdAt   DateTime       @default(now())
 
   @@unique([executiveId, invoiceId, kind, refundKey])

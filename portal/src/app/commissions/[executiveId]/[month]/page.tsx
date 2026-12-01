@@ -4,6 +4,7 @@ import { statementLines, listStatements } from "@/commissions/statements";
 import { formatUsd } from "@/lib/money";
 import { fmtDate, fmtMonth } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
+import { RemoveLineForm } from "@/app/commissions/Forms";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default async function StatementPage({ params }: { params: Promise<{ exec
   const summary = (await listStatements()).find((s) => s.executiveId === executiveId && s.month === month);
   if (!summary) notFound();
   const lines = await statementLines(executiveId, month);
+  const canEdit = can(viewer.role, "commissions.markPaid");
 
   return (
     <>
@@ -35,8 +37,8 @@ export default async function StatementPage({ params }: { params: Promise<{ exec
               {lines.map((l, i) => (
                 <tr key={i}>
                   <td>{fmtDate(l.occurredAt)}</td>
-                  <td>{l.clientName}</td>
-                  <td>{l.kind === "EARNED" ? "Payment" : l.kind === "ACE_PREPAID" ? "ACE months 1–6" : "Refund (clawback)"}</td>
+                  <td>{l.clientName}{l.note && <div className="muted">{l.note}</div>}{l.kind === "MANUAL" && canEdit && summary.status !== "PAID" && <RemoveLineForm entryId={l.entryId} />}</td>
+                  <td>{l.kind === "EARNED" ? "Payment" : l.kind === "ACE_PREPAID" ? "ACE months 1–6" : l.kind === "MANUAL" ? "Added by hand" : "Refund (clawback)"}</td>
                   <td>{l.kind === "ACE_PREPAID" ? "1–6" : l.windowIndex ? `${l.windowIndex} of ${l.windowMonths}` : "—"}</td>
                   <td className="num">{formatUsd(l.baseCents)}</td>
                   <td className="num">{l.rateBp / 100}%</td>
