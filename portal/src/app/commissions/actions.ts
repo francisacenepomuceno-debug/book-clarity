@@ -2,10 +2,11 @@
 
 import { subscriptionRef } from "@/clients/subscriptions";
 import { revalidatePath } from "next/cache";
-import { addExecutive, countPaymentForCommission, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
+import { addCommissionLine, removeCommissionLine, addExecutive, countPaymentForCommission, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
 import { markStatementPaid } from "@/commissions/statements";
 import { startOfDayIn } from "@/domain/commission";
 import { db } from "@/lib/db";
+import { searchClients } from "@/clients/search";
 
 export type FormResult = { ok?: boolean; error?: string };
 const tz = () => process.env.BUSINESS_TZ ?? "America/New_York";
@@ -32,6 +33,33 @@ export async function countPaymentAction(_: FormResult, form: FormData): Promise
   const r = await countPaymentForCommission(String(form.get("invoiceId") ?? ""));
   if (!r.ok) return { error: r.error };
   revalidatePath(`/clients/${String(form.get("pageKey") ?? "")}`);
+  revalidatePath("/commissions");
+  return { ok: true };
+}
+
+export async function addLineAction(_: FormResult, form: FormData): Promise<FormResult> {
+  const query = String(form.get("client") ?? "").trim();
+  if (!query) return { error: "Choose the client." };
+  const found = await searchClients(query, 5);
+  const exact = found.filter((c) => (c.companyName || c.name).toLowerCase() === query.toLowerCase() || `${c.companyName} (${c.name})`.toLowerCase() === query.toLowerCase());
+  const matches = exact.length === 1 ? exact : found;
+  if (matches.length !== 1) return { error: matches.length === 0 ? "No client matches that. Pick one from the suggestions." : "More than one client matches. Pick one from the suggestions." };
+  const r = await addCommissionLine({
+    executiveId: String(form.get("executiveId") ?? ""),
+    clientId: matches[0].id,
+    date: String(form.get("date") ?? ""),
+    baseCents: Math.round(Number(form.get("amount")) * 100),
+    ratePercent: Number(form.get("rate")),
+    note: String(form.get("note") ?? ""),
+  });
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/commissions");
+  return { ok: true };
+}
+
+export async function removeLineAction(_: FormResult, form: FormData): Promise<FormResult> {
+  const r = await removeCommissionLine(String(form.get("entryId") ?? ""));
+  if (!r.ok) return { error: r.error };
   revalidatePath("/commissions");
   return { ok: true };
 }

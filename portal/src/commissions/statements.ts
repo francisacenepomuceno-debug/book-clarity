@@ -67,6 +67,8 @@ export async function statementLines(executiveId: string, month: string) {
   return entries.map((e) => ({
     clientName: clientName.get(e.clientId) ?? openSlot.get(e.invoiceId) ?? "(unknown client)",
     invoiceId: stripeId.get(e.invoiceId) ?? e.invoiceId,
+    entryId: e.id,
+    note: e.note,
     kind: e.kind,
     occurredAt: e.occurredAt,
     baseCents: e.baseCents,

@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { recordPaymentCommission, recordRefundClawback } from "@/commissions/engine";
 import { commissionProgress, listStatements, markStatementPaid, statementLines } from "@/commissions/statements";
 import { monthOf } from "@/domain/commission";
-import { PAYOUT_METHODS, setExecutivePayout } from "@/commissions/splits";
+import { PAYOUT_METHODS, addCommissionLine, removeCommissionLine, setExecutivePayout } from "@/commissions/splits";
+import { monthlyBreakdown } from "@/commissions/breakdown";
 import { commissionStatementPdf } from "@/commissions/statementPdf";
 import { resetDb } from "../helpers/db";
 
@@ -127,5 +128,36 @@ describe("commissionProgress", () => {
     expect(Buffer.from(pdf!.bytes).includes("/Subtype /Image")).toBe(true);
     expect(await commissionStatementPdf(jose, "2026-03")).toBeNull();
     expect(await commissionStatementPdf(jose, "bad")).toBeNull();
+  });
+
+  it("an Owner can add a commission line by hand: it lands on the right month's statement with its note, doesn't use up a paid month, and can be removed while the month is open", async () => {
+    const line = { executiveId: jose, clientId, date: "2026-11-10", baseCents: 95000, ratePercent: 10, note: "Aug prepayment, paid outside Stripe" };
+    expect((await addCommissionLine({ ...line, note: " " })).ok).toBe(false);
+    expect((await addCommissionLine({ ...line, baseCents: 0 })).ok).toBe(false);
+    const r = await addCommissionLine(line);
+    expect(r.ok).toBe(true);
+    const lines = await statementLines(jose, "2026-11");
+    expect(lines.map((l) => [l.kind, l.amountCents, l.note, l.windowIndex])).toEqual([["MANUAL", 9500, "Aug prepayment, paid outside Stripe", null]]);
+    expect((await listStatements()).find((x) => x.month === "2026-11")).toMatchObject({ totalCents: 9500, lineCount: 1 });
+    expect((await commissionProgress(clientId)).earnedMonths).toBe(0);
+    const row = (await monthlyBreakdown("2026-11", new Date("2026-11-20T15:00:00Z"))).find((e) => e.executiveId === jose)!.groups.flatMap((g) => g.rows).find((x) => !x.expected)!;
+    expect(row).toMatchObject({ commissionCents: 9500, payout: "Added by hand" });
+    expect(row.notes.join(" ")).toMatch(/Aug prepayment/);
+    expect(Buffer.from((await commissionStatementPdf(jose, "2026-11"))!.bytes.slice(0, 5)).toString()).toBe("%PDF-");
+
+    sessionRef.current = ADMIN;
+    expect((await addCommissionLine(line)).ok).toBe(false);
+    expect((await removeCommissionLine((r as { entryId: string }).entryId)).ok).toBe(false);
+    sessionRef.current = OWNER;
+    expect((await removeCommissionLine((r as { entryId: string }).entryId)).ok).toBe(true);
+    expect(await statementLines(jose, "2026-11")).toEqual([]);
+  });
+
+  it("refuses a manual line in a month that is already paid, and refuses to remove a payment line", async () => {
+    const inv = await pay("2026-10-05T15:00:00Z");
+    await markStatementPaid(jose, "2026-10", new Date("2026-11-02T15:00:00Z"));
+    expect((await addCommissionLine({ executiveId: jose, clientId, date: "2026-10-20", baseCents: 95000, ratePercent: 10, note: "x" })).ok).toBe(false);
+    const earned = await db.commissionEntry.findFirstOrThrow({ where: { invoiceId: inv.id } });
+    expect((await removeCommissionLine(earned.id)).ok).toBe(false);
   });
 });

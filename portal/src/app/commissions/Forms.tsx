@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setPayoutAction, countPaymentAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
+import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setPayoutAction, countPaymentAction, addLineAction, removeLineAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
 
 export function AddExecutiveForm() {
   const [s, action, pending] = useActionState<FormResult, FormData>(addExecutiveAction, {});
@@ -22,6 +22,49 @@ export function CountPaymentForm({ invoiceId, pageKey }: { invoiceId: string; pa
       <input type="hidden" name="invoiceId" value={invoiceId} />
       <input type="hidden" name="pageKey" value={pageKey} />
       <button disabled={pending}>Count it for commission</button>
+      {s.error && <span className="form-error">{s.error}</span>}
+    </form>
+  );
+}
+
+export function AddLineForm({ executives, clients, today }: { executives: { id: string; name: string }[]; clients: string[]; today: string }) {
+  const [s, action, pending] = useActionState<FormResult, FormData>(addLineAction, {});
+  return (
+    <form action={action} className="stack-form">
+      <div className="inline-form">
+        <label>
+          Executive
+          <select name="executiveId" required defaultValue="">
+            <option value="" disabled>Choose…</option>
+            {executives.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+          </select>
+        </label>
+        <label className="grow">
+          Client
+          <input name="client" list="commission-clients" required placeholder="Start typing the client's name" />
+          <datalist id="commission-clients">{clients.map((c) => <option key={c} value={c} />)}</datalist>
+        </label>
+        <label>Date<input type="date" name="date" defaultValue={today} required /></label>
+      </div>
+      <div className="inline-form">
+        <label>Client paid ($)<input name="amount" type="number" step="0.01" min="0.01" required placeholder="950.00" /></label>
+        <label>Rate (%)<input name="rate" type="number" step="0.01" min="0.01" max="100" required defaultValue="10" /></label>
+        <label className="grow">Note<input name="note" required maxLength={200} placeholder="e.g. Aug prepayment, paid outside Stripe" /></label>
+        <button disabled={pending}>Add line</button>
+      </div>
+      {s.ok && <p className="form-ok">Added. It shows on that month&apos;s statement.</p>}
+      {s.error && <p className="form-error">{s.error}</p>}
+    </form>
+  );
+}
+
+export function RemoveLineForm({ entryId }: { entryId: string }) {
+  const [s, action, pending] = useActionState<FormResult, FormData>(removeLineAction, {});
+  if (s.ok) return <span className="form-ok"> Removed.</span>;
+  return (
+    <form action={action} className="row-form" onSubmit={(e) => { if (!window.confirm("Remove this line?")) e.preventDefault(); }}>
+      <input type="hidden" name="entryId" value={entryId} />
+      <button className="secondary" disabled={pending}>Remove</button>
       {s.error && <span className="form-error">{s.error}</span>}
     </form>
   );

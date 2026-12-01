@@ -98,8 +98,8 @@ export async function commissionStatementPdf(executiveId: string, month: string)
       head();
     }
     cell(cols[0], fmtDate(l.occurredAt), font);
-    cell(cols[1], l.clientName, font);
-    cell(cols[2], l.kind === "EARNED" ? "Payment" : l.kind === "ACE_PREPAID" ? "ACE months 1-6" : "Refund (clawback)", font);
+    cell(cols[1], l.note ? `${l.clientName} - ${l.note}` : l.clientName, font);
+    cell(cols[2], l.kind === "EARNED" ? "Payment" : l.kind === "ACE_PREPAID" ? "ACE months 1-6" : l.kind === "MANUAL" ? "Added by hand" : "Refund (clawback)", font);
     cell(cols[3], l.kind === "ACE_PREPAID" ? "1-6" : l.windowIndex ? `${l.windowIndex} of ${l.windowMonths}` : "-", font);
     cell(cols[4], formatUsd(l.baseCents), font);
     cell(cols[5], `${l.rateBp / 100}%`, font);
