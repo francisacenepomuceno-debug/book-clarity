@@ -127,7 +127,15 @@ export async function recordPaymentCommission(invoiceRowId: string): Promise<num
   });
 }
 
-export type UnearnedPayment = { invoiceId: string; stripeInvoiceId: string; paidAt: Date; amountCents: number; reason: string };
+export type UnearnedPayment = {
+  invoiceId: string;
+  stripeInvoiceId: string;
+  paidAt: Date;
+  amountCents: number;
+  reason: string;
+  /** Why: "history" and "ready" can be fixed by counting the payment; the others need a change to the owner or fees. */
+  code: "history" | "zero" | "no_owner" | "owner_late" | "window_full" | "ready";
+};
 
 /**
  * Explains why recent paid subscription bills haven't earned commission: the same checks recordPaymentCommission makes,
@@ -148,13 +156,18 @@ export async function explainUnearnedPayments(clientId: string, limit = 6): Prom
     if (earned.has(inv.id)) continue;
     const paidAt = inv.paidAt!;
     let reason: string | null = null;
+    let code: UnearnedPayment["code"] = "ready";
     if (inv.backfilled) {
+      code = "history";
       reason = "Counted as history (copied in from before the portal), so it earns no commission. Those months are covered by “months already earned”.";
     } else if (packagePaidCents(inv) <= 0) {
+      code = "zero";
       reason = "The package amount is $0 once the card fee, onboarding fee and tax are taken out.";
     } else if (shares.length === 0) {
+      code = "no_owner";
       reason = "No commission owner is set for this client.";
     } else if (splitAt(shares, paidAt).length === 0) {
+      code = "owner_late";
       const first = new Date(Math.min(...shares.map((x) => x.effectiveFrom.getTime())));
       reason = `The commission owner starts ${day(first)}, after this payment (${day(paidAt)}). Change the start date to include it.`;
     } else {
@@ -166,11 +179,13 @@ export async function explainUnearnedPayments(clientId: string, limit = 6): Prom
       const done = new Set(
         (await db.commissionEntry.findMany({ where: { clientId, kind: "EARNED", invoiceId: { in: groupIds } }, select: { invoiceId: true } })).map((e) => e.invoiceId),
       ).size;
-      reason = group.monthsBefore + done >= group.windowMonths
+      const full = group.monthsBefore + done >= group.windowMonths;
+      if (full) code = "window_full";
+      reason = full
         ? `All ${group.windowMonths} commission months are already earned.`
         : "Nothing is blocking it. It will post the next time the portal re-checks Stripe (daily).";
     }
-    out.push({ invoiceId: inv.id, stripeInvoiceId: inv.stripeInvoiceId, paidAt, amountCents: inv.amountPaidCents, reason });
+    out.push({ invoiceId: inv.id, stripeInvoiceId: inv.stripeInvoiceId, paidAt, amountCents: inv.amountPaidCents, reason, code });
   }
   return out;
 }

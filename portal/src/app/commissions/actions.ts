@@ -2,7 +2,7 @@
 
 import { subscriptionRef } from "@/clients/subscriptions";
 import { revalidatePath } from "next/cache";
-import { addExecutive, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
+import { addExecutive, countPaymentForCommission, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
 import { markStatementPaid } from "@/commissions/statements";
 import { startOfDayIn } from "@/domain/commission";
 import { db } from "@/lib/db";
@@ -24,6 +24,14 @@ export async function markPaidAction(_: FormResult, form: FormData): Promise<For
     reference: String(form.get("reference") ?? ""),
   });
   if (!r.ok) return { error: r.error };
+  revalidatePath("/commissions");
+  return { ok: true };
+}
+
+export async function countPaymentAction(_: FormResult, form: FormData): Promise<FormResult> {
+  const r = await countPaymentForCommission(String(form.get("invoiceId") ?? ""));
+  if (!r.ok) return { error: r.error };
+  revalidatePath(`/clients/${String(form.get("pageKey") ?? "")}`);
   revalidatePath("/commissions");
   return { ok: true };
 }

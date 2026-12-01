@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
 import { todayInTz } from "@/lib/format";
-import { CommissionForm, PackageMonthsForm } from "@/app/commissions/Forms";
+import { CommissionForm, CountPaymentForm, PackageMonthsForm } from "@/app/commissions/Forms";
 
 /** Commission owner/split and progress for one client (Owners and Super Admin only). */
 export async function CommissionSection({ clientId, formKey, role }: { clientId: string; formKey: string; role: Role }) {
@@ -42,6 +42,7 @@ export async function CommissionSection({ clientId, formKey, role }: { clientId:
             {unearned.map((u) => (
               <li key={u.invoiceId}>
                 {formatUsd(u.amountCents)} paid {fmtDate(u.paidAt)}: {u.reason}
+                {can(role, "commissions.markPaid") && (u.code === "history" || u.code === "ready") && <CountPaymentForm invoiceId={u.invoiceId} pageKey={formKey} />}
               </li>
             ))}
           </ul>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setPayoutAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
+import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setPayoutAction, countPaymentAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
 
 export function AddExecutiveForm() {
   const [s, action, pending] = useActionState<FormResult, FormData>(addExecutiveAction, {});
@@ -10,6 +10,19 @@ export function AddExecutiveForm() {
       <label>Name<input name="name" required placeholder="e.g. Jose" /></label>
       <button disabled={pending}>Add executive</button>
       {s.error && <p className="form-error">{s.error}</p>}
+    </form>
+  );
+}
+
+export function CountPaymentForm({ invoiceId, pageKey }: { invoiceId: string; pageKey: string }) {
+  const [s, action, pending] = useActionState<FormResult, FormData>(countPaymentAction, {});
+  if (s.ok) return <span className="form-ok"> Counted.</span>;
+  return (
+    <form action={action} className="row-form" style={{ display: "inline-flex", marginLeft: 8 }}>
+      <input type="hidden" name="invoiceId" value={invoiceId} />
+      <input type="hidden" name="pageKey" value={pageKey} />
+      <button disabled={pending}>Count it for commission</button>
+      {s.error && <span className="form-error">{s.error}</span>}
     </form>
   );
 }
