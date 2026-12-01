@@ -8,6 +8,7 @@ import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
 import { CommissionSection } from "./CommissionSection";
+import { LinkPackageForm } from "./PriceSection";
 import { OnboardingSection } from "./OnboardingSection";
 import { SuspensionSection } from "./SuspensionSection";
 import { refreshClientStatus } from "@/stripe/clientStatusSync";
@@ -20,6 +21,7 @@ export async function PortalClientPage({ clientId, viewer }: { clientId: string;
   const pkg = client.packageId ? await db.package.findUnique({ where: { id: client.packageId } }) : null;
   const slot = client.aceSlotId ? await db.aceSlot.findUnique({ where: { id: client.aceSlotId } }) : null;
   const ace = can(viewer.role, "ace.manage");
+  const packages = ace ? await db.package.findMany({ orderBy: { name: "asc" } }) : [];
   return (
     <>
       <PortalHeader role={viewer.role} viewerName={viewer.name} />
@@ -46,6 +48,18 @@ export async function PortalClientPage({ clientId, viewer }: { clientId: string;
                   : `No decision yet. Nothing is billed until someone marks them continuing and they set up autopay.${client.clientAnswer === "YES" ? " The client has said yes." : client.clientAnswer === "NO" ? " The client has said no." : ""}`}
             </p>
             <ContinuationButtons clientId={client.id} decision={client.continuationDecision} />
+          </section>
+        )}
+        {ace && (
+          <section className="panel pad" id="price">
+            <h3>Package</h3>
+            <p className="muted">Which package this client is on. It decides where their commission lines are grouped, and keeps the 12 paid months together when a new subscription starts.</p>
+            <LinkPackageForm
+              clientId={client.id}
+              subscriptionId={client.stripeSubscriptionId ?? ""}
+              packageId={client.packageId}
+              packages={packages.map((x) => ({ id: x.id, label: x.isCustom ? `${x.name} (Custom)` : `${x.name} · ${formatUsd(x.monthlyPriceCents)}/mo` }))}
+            />
           </section>
         )}
         <SuspensionSection clientId={client.id} role={viewer.role} />
