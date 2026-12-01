@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { recordPaymentCommission, recordRefundClawback } from "@/commissions/engine";
 import { commissionProgress, listStatements, markStatementPaid, statementLines } from "@/commissions/statements";
 import { monthOf } from "@/domain/commission";
-import { PAYOUT_METHODS, addCommissionLine, moveCommissionLine, removeCommissionLine, setExecutivePayout } from "@/commissions/splits";
+import { PAYOUT_METHODS, addCommissionLine, assignOwnerToAceClients, unassignedClients, moveCommissionLine, removeCommissionLine, setExecutivePayout } from "@/commissions/splits";
 import { monthlyBreakdown } from "@/commissions/breakdown";
 import { commissionStatementPdf } from "@/commissions/statementPdf";
 import { resetDb } from "../helpers/db";
@@ -181,5 +181,23 @@ describe("commissionProgress", () => {
     expect((await moveCommissionLine(oct.id, "2026-11")).ok).toBe(false);
     sessionRef.current = ADMIN;
     expect((await moveCommissionLine(line.id, "2026-11")).ok).toBe(false);
+  });
+
+  it("puts every ACE client with no owner under one executive, leaves Direct clients and clients that already have an owner alone, and can't be repeated", async () => {
+    const a1 = await db.client.create({ data: { name: "Ace One", type: "ACE", status: "PREPAID_ACE" } });
+    const a2 = await db.client.create({ data: { name: "Ace Two", companyName: "Two LLC", type: "ACE", status: "PREPAID_ACE" } });
+    const aOwned = await db.client.create({ data: { name: "Ace Owned", type: "ACE", status: "PREPAID_ACE" } });
+    await db.commissionShare.create({ data: { clientId: aOwned.id, executiveId: jose, rateBp: 500, effectiveFrom: new Date("2026-01-01"), createdById: "u" } });
+    const direct = await db.client.create({ data: { name: "Direct One", type: "DIRECT", status: "CURRENT" } });
+    const r = await assignOwnerToAceClients({ executiveId: jose, ratePercent: 10, effectiveFrom: new Date("2026-01-01T05:00:00Z") });
+    expect(r.ok && r.assigned).toBe(2);
+    expect((await db.commissionShare.findMany({ where: { clientId: { in: [a1.id, a2.id] } } })).map((x) => x.rateBp)).toEqual([1000, 1000]);
+    expect((await db.commissionShare.findMany({ where: { clientId: aOwned.id } })).map((x) => x.rateBp)).toEqual([500]);
+    expect(await db.commissionShare.count({ where: { clientId: direct.id } })).toBe(0);
+    expect((await unassignedClients()).some((c) => c.id === direct.id)).toBe(true);
+    const again = await assignOwnerToAceClients({ executiveId: jose, ratePercent: 10, effectiveFrom: new Date("2026-01-01T05:00:00Z") });
+    expect(again.ok && again.assigned).toBe(0);
+    sessionRef.current = ADMIN;
+    expect((await assignOwnerToAceClients({ executiveId: jose, ratePercent: 10, effectiveFrom: new Date("2026-01-01") })).ok).toBe(false);
   });
 });
