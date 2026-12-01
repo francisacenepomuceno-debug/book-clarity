@@ -21,7 +21,10 @@ export default async function StatementPage({ params }: { params: Promise<{ exec
         <p><a href="/commissions">← Commissions</a></p>
         <h2>{summary.executiveName} · {fmtMonth(month)}</h2>
         <p className="muted">
-          {summary.status === "PAID" ? `Paid ${fmtDate(summary.paidAt)} · locked` : "Not paid yet"} · total {formatUsd(summary.totalCents)}
+          {summary.status === "PAID"
+            ? `Paid ${fmtDate(summary.paidAt)}${summary.paidMethod ? ` by ${summary.paidMethod}` : ""}${summary.paidReference ? ` (transaction ${summary.paidReference})` : ""} · locked`
+            : "Not paid yet"}{" "}
+          · total {formatUsd(summary.totalCents)} · <a href={`/commissions/${executiveId}/${month}/pdf`}>Download PDF</a>
         </p>
         <section className="panel">
           <table>

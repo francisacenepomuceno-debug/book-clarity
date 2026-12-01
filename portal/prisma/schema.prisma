@@ -273,6 +273,9 @@ model Executive {
   id        String   @id @default(cuid())
   name      String   @unique
   active    Boolean  @default(true)
+  /// How this executive is paid (Zelle, check…) and an optional note such as the Zelle email. Never a full bank number.
+  payoutMethod  String?
+  payoutDetails String?
   createdAt DateTime @default(now())
 }
 
@@ -329,6 +332,9 @@ model CommissionStatement {
   paidAt      DateTime?
   paidById    String?
   totalCents  Int?
+  /// How the payout was sent and its optional transaction number.
+  paidMethod    String?
+  paidReference String?
 
   @@unique([executiveId, month])
 }
