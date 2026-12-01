@@ -1,7 +1,10 @@
 import type { Role } from "@prisma/client";
 import { can } from "@/auth/permissions";
 import { commissionProgress } from "@/commissions/statements";
+import { explainUnearnedPayments } from "@/commissions/engine";
 import { db } from "@/lib/db";
+import { formatUsd } from "@/lib/money";
+import { fmtDate } from "@/lib/format";
 import { todayInTz } from "@/lib/format";
 import { CommissionForm, PackageMonthsForm } from "@/app/commissions/Forms";
 
@@ -10,6 +13,7 @@ export async function CommissionSection({ clientId, formKey, role }: { clientId:
   if (!can(role, "commissions.view")) return null;
   const client = await db.client.findUniqueOrThrow({ where: { id: clientId } });
   const progress = await commissionProgress(clientId);
+  const unearned = await explainUnearnedPayments(clientId);
   const executives = await db.executive.findMany({ where: { active: true }, orderBy: { name: "asc" } });
   const current = progress.split.map((s) => ({ executiveId: executives.find((e) => e.name === s.executiveName)?.id ?? "", ratePercent: s.ratePercent }));
   return (
@@ -30,6 +34,18 @@ export async function CommissionSection({ clientId, formKey, role }: { clientId:
             </li>
           ))}
         </ul>
+      )}
+      {unearned.length > 0 && (
+        <div className="notice">
+          <strong>Paid, but no commission yet</strong>
+          <ul className="plain">
+            {unearned.map((u) => (
+              <li key={u.invoiceId}>
+                {formatUsd(u.amountCents)} paid {fmtDate(u.paidAt)}: {u.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {can(role, "commissions.markPaid") &&
         (executives.length === 0 ? (

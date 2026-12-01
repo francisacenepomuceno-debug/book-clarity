@@ -326,3 +326,7 @@ pre.contract { background: rgba(255, 255, 255, .7); }
 .plan-new { align-items: center; justify-content: center; min-height: 220px; border: 2px dashed rgba(31, 35, 134, .25); background: rgba(255, 255, 255, .4); color: var(--brand); text-decoration: none; font-weight: 600; font-size: 15px; }
 .plan-new span { font-size: 30px; line-height: 1; }
 .warn-text { color: var(--warn); }
+
+/* A short explanation box (e.g. why a paid bill earned no commission). */
+.notice { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: 8px; font-size: 14px; }
+.notice ul { margin: 6px 0 0; }

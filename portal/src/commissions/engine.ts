@@ -127,6 +127,54 @@ export async function recordPaymentCommission(invoiceRowId: string): Promise<num
   });
 }
 
+export type UnearnedPayment = { invoiceId: string; stripeInvoiceId: string; paidAt: Date; amountCents: number; reason: string };
+
+/**
+ * Explains why recent paid subscription bills haven't earned commission: the same checks recordPaymentCommission makes,
+ * in the same order, but reporting the first one that stops it. Read-only.
+ */
+export async function explainUnearnedPayments(clientId: string, limit = 6): Promise<UnearnedPayment[]> {
+  const client = await db.client.findUnique({ where: { id: clientId } });
+  if (!client) return [];
+  const [invoices, shares, entries] = await Promise.all([
+    db.invoice.findMany({ where: { clientId, kind: "SUBSCRIPTION", status: "paid", paidAt: { not: null } }, orderBy: { paidAt: "desc" }, take: limit }),
+    db.commissionShare.findMany({ where: { clientId } }),
+    db.commissionEntry.findMany({ where: { clientId, kind: "EARNED" }, select: { invoiceId: true } }),
+  ]);
+  const earned = new Set(entries.map((e) => e.invoiceId));
+  const day = (d: Date) => d.toLocaleDateString("en-US", { timeZone: tz(), month: "short", day: "numeric", year: "numeric" });
+  const out: UnearnedPayment[] = [];
+  for (const inv of invoices) {
+    if (earned.has(inv.id)) continue;
+    const paidAt = inv.paidAt!;
+    let reason: string | null = null;
+    if (inv.backfilled) {
+      reason = "Counted as history (copied in from before the portal), so it earns no commission. Those months are covered by “months already earned”.";
+    } else if (packagePaidCents(inv) <= 0) {
+      reason = "The package amount is $0 once the card fee, onboarding fee and tax are taken out.";
+    } else if (shares.length === 0) {
+      reason = "No commission owner is set for this client.";
+    } else if (splitAt(shares, paidAt).length === 0) {
+      const first = new Date(Math.min(...shares.map((x) => x.effectiveFrom.getTime())));
+      reason = `The commission owner starts ${day(first)}, after this payment (${day(paidAt)}). Change the start date to include it.`;
+    } else {
+      const pkgRow = inv.stripeSubscriptionId && inv.stripeSubscriptionId !== client.stripeSubscriptionId
+        ? await db.clientSubscription.findUnique({ where: { stripeSubscriptionId: inv.stripeSubscriptionId }, select: { commissionMonthsBeforePortal: true } })
+        : null;
+      const group = commissionGroup(client, inv.stripeSubscriptionId, pkgRow?.commissionMonthsBeforePortal ?? 0);
+      const groupIds = (await db.invoice.findMany({ where: { clientId, ...group.invoiceWhere }, select: { id: true } })).map((i) => i.id);
+      const done = new Set(
+        (await db.commissionEntry.findMany({ where: { clientId, kind: "EARNED", invoiceId: { in: groupIds } }, select: { invoiceId: true } })).map((e) => e.invoiceId),
+      ).size;
+      reason = group.monthsBefore + done >= group.windowMonths
+        ? `All ${group.windowMonths} commission months are already earned.`
+        : "Nothing is blocking it. It will post the next time the portal re-checks Stripe (daily).";
+    }
+    out.push({ invoiceId: inv.id, stripeInvoiceId: inv.stripeInvoiceId, paidAt, amountCents: inv.amountPaidCents, reason });
+  }
+  return out;
+}
+
 /** Claws back commission for a refund on an invoice, proportionally and at most what was earned. */
 export async function recordRefundClawback(
   invoiceRowId: string,
