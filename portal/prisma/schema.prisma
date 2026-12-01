@@ -463,3 +463,15 @@ model Onboarding {
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 }
+
+/// A free-text note about a client (agreed pricing, promises, anything the team should remember).
+model ClientNote {
+  id         String   @id @default(cuid())
+  clientId   String
+  authorId   String?
+  authorName String
+  body       String
+  createdAt  DateTime @default(now())
+
+  @@index([clientId, createdAt])
+}

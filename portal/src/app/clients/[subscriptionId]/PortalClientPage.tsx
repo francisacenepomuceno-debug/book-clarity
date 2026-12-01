@@ -8,6 +8,7 @@ import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
 import { CommissionSection } from "./CommissionSection";
+import { NotesSection } from "./NotesSection";
 import { LinkPackageForm } from "./PriceSection";
 import { OnboardingSection } from "./OnboardingSection";
 import { SuspensionSection } from "./SuspensionSection";
@@ -64,6 +65,7 @@ export async function PortalClientPage({ clientId, viewer }: { clientId: string;
         )}
         <SuspensionSection clientId={client.id} role={viewer.role} />
         <OnboardingSection clientId={client.id} role={viewer.role} />
+        <NotesSection clientId={client.id} role={viewer.role} />
         <CommissionSection clientId={client.id} formKey={client.id} role={viewer.role} />
       </main>
     </>
