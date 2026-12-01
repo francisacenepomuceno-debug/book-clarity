@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { parsePeriod } from "@/domain/periods";
-import { activeAndMrr, aceContinuation, commissionsReport, discountsGiven, endedClients, expectedVsCollected, newClients, revenue, withPrevious } from "@/reports/queries";
+import { activeAndMrr, aceContinuation, commissionsReport, discountsGiven, belowListPrice, endedClients, expectedVsCollected, newClients, revenue, withPrevious } from "@/reports/queries";
 import { resetDb } from "../helpers/db";
 
 const TZ = "America/New_York";
@@ -117,6 +117,18 @@ describe("discounts and commissions", () => {
     await inv(a.id, { discountCents: 6500, amountPaidCents: 58500, totalCents: 58500, paidAt: d("2026-11-10T12:00:00Z") });
     await inv(a.id, { status: "open", discountCents: 6500 });
     expect(await discountsGiven(nov)).toEqual({ totalCents: 6500, byClient: [{ name: "A", cents: 6500 }] });
+  });
+
+  it("clients paying below list price without a Stripe discount", async () => {
+    const ess = await db.package.create({ data: { name: "Essentials", monthlyPriceCents: 35000, onboardingFeeCents: 0 } });
+    const low = await db.client.create({ data: { name: "Simone", companyName: "Idril JV LLC", packageId: ess.id } });
+    const full = await db.client.create({ data: { name: "Full", packageId: ess.id } });
+    const disc = await db.client.create({ data: { name: "Disc", packageId: ess.id } });
+    await inv(low.id, { subtotalCents: 24500, totalCents: 24500, amountPaidCents: 24500, paidAt: d("2026-11-13T12:00:00Z") });
+    await inv(full.id, { subtotalCents: 35000, totalCents: 35000, amountPaidCents: 35000, paidAt: d("2026-11-14T12:00:00Z") });
+    await inv(disc.id, { subtotalCents: 35000, discountCents: 10500, totalCents: 24500, amountPaidCents: 24500, paidAt: d("2026-11-15T12:00:00Z") });
+    expect(await belowListPrice(nov)).toEqual([{ name: "Idril JV LLC", packageName: "Essentials", listCents: 35000, paidCents: 24500, belowCents: 10500 }]);
+    expect(await belowListPrice(oct)).toEqual([]);
   });
 
   it("commissions per executive with paid vs unpaid", async () => {
