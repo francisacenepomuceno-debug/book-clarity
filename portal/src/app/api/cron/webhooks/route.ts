@@ -1,8 +1,9 @@
 import { retryUndeliveredEvents } from "@/stripe/webhookRetry";
 import { syncOpenInvoices } from "@/billing/invoiceSync";
+import { syncSubscriptionsAndCustomers } from "@/stripe/accountSync";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 /** Three times a day: resends Stripe events that were never delivered, then re-checks bills against Stripe (Vercel Cron sends `Authorization: Bearer $CRON_SECRET`). */
 export async function GET(req: Request): Promise<Response> {
@@ -21,5 +22,6 @@ export async function GET(req: Request): Promise<Response> {
   const webhooks = await run("retry", () => retryUndeliveredEvents());
   // Safety net for anything a resend can't fix (e.g. an event older than a week): bills are re-read from Stripe itself.
   const invoiceSync = await run("invoiceSync", () => syncOpenInvoices());
-  return Response.json({ webhooks, invoiceSync });
+  const accountSync = await run("accountSync", () => syncSubscriptionsAndCustomers());
+  return Response.json({ webhooks, invoiceSync, accountSync });
 }
