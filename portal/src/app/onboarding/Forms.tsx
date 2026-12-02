@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { startOnboardingAction, waiveFeeAction, type StartFormResult } from "./actions";
+import { startOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction } from "./actions";
 
 export function NewClientForm(p: { packages: { id: string; name: string; isCustom: boolean }[]; canSetPrices: boolean }) {
   const [s, action, pending] = useActionState<StartFormResult, FormData>(startOnboardingAction, {});
@@ -43,6 +43,18 @@ export function WaiveFeeButton({ onboardingId }: { onboardingId: string }) {
     <form action={action} style={{ display: "inline" }} onSubmit={(e) => { if (!confirm("Waive this client's onboarding fee? They'll still add a payment method for monthly autopay.")) e.preventDefault(); }}>
       <input type="hidden" name="onboardingId" value={onboardingId} />
       <button className="secondary" disabled={pending} style={{ padding: "2px 8px" }}>Waive fee</button>
+      {s.error && <span className="form-error"> {s.error}</span>}
+    </form>
+  );
+}
+
+export function ResendLinkButton({ onboardingId }: { onboardingId: string }) {
+  const [s, action, pending] = useActionState<StartFormResult & { sentTo?: string }, FormData>(resendLinkAction, {});
+  return (
+    <form action={action} style={{ display: "block", marginTop: 4 }}>
+      <input type="hidden" name="onboardingId" value={onboardingId} />
+      <button className="secondary" disabled={pending} style={{ padding: "2px 8px" }}>{pending ? "Sending…" : "Resend link"}</button>
+      {s.ok && <span className="form-ok"> Sent{s.sentTo ? ` to ${s.sentTo}` : ""}.</span>}
       {s.error && <span className="form-error"> {s.error}</span>}
     </form>
   );
