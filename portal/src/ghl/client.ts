@@ -90,3 +90,35 @@ export async function ghlSendMessage(
   const r = await call<{ messageId: string }>("/conversations/messages", body, f);
   return r.messageId;
 }
+
+/** Free slots (start times, ISO strings in the given timezone) on a calendar between two times, earliest first. */
+export async function ghlFreeSlots(calendarId: string, from: Date, to: Date, timezone: string, f: typeof fetch = fetch): Promise<string[]> {
+  const q = new URLSearchParams({ startDate: String(from.getTime()), endDate: String(to.getTime()), timezone });
+  const r = await get<Record<string, unknown>>(`/calendars/${calendarId}/free-slots?${q}`, f);
+  const out: string[] = [];
+  for (const v of Object.values(r)) {
+    const slots = (v as { slots?: unknown } | null)?.slots;
+    if (Array.isArray(slots)) for (const s of slots) if (typeof s === "string") out.push(s);
+  }
+  return out.sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+}
+
+/** Books an appointment for a contact on a calendar (needs calendars/events.write). Returns the appointment id. */
+export async function ghlCreateAppointment(
+  i: { calendarId: string; contactId: string; startTime: string; assignedUserId?: string; title?: string; notify?: boolean },
+  f: typeof fetch = fetch,
+): Promise<string> {
+  const body: Record<string, unknown> = {
+    calendarId: i.calendarId,
+    locationId: process.env.GHL_LOCATION_ID!,
+    contactId: i.contactId,
+    startTime: i.startTime,
+    appointmentStatus: "confirmed",
+    toNotify: i.notify ?? false,
+    ignoreDateRange: true,
+  };
+  if (i.assignedUserId) body.assignedUserId = i.assignedUserId;
+  if (i.title) body.title = i.title;
+  const r = await call<{ id: string }>("/calendars/events/appointments", body, f);
+  return r.id;
+}
