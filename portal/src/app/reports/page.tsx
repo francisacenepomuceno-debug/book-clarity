@@ -85,8 +85,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             {REPORT_ABOUT[s.key] && <p className="report-about">{REPORT_ABOUT[s.key]}</p>}
             {s.key === "active-mrr" && (
               <div className="two-col">
-                <BarTrend title="Active clients" points={trend.map((t) => ({ label: t.label, short: shortLabel(t.period), value: t.active, display: String(t.active), partial: t.partial }))} />
-                <BarTrend title="Monthly recurring revenue" points={trend.map((t) => ({ label: t.label, short: shortLabel(t.period), value: t.mrrCents, display: formatUsd(t.mrrCents), compact: compactUsd(t.mrrCents), partial: t.partial }))} />
+                <BarTrend title="Active clients" points={trend.map((t) => ({ label: t.label, short: shortLabel(t.period), value: t.active, display: String(t.active), partial: t.partial, live: t.live }))} />
+                <BarTrend title="Monthly recurring revenue" points={trend.map((t) => ({ label: t.label, short: shortLabel(t.period), value: t.mrrCents, display: formatUsd(t.mrrCents), compact: compactUsd(t.mrrCents), partial: t.partial, live: t.live }))} />
               </div>
             )}
             {s.tables.map((t) => (

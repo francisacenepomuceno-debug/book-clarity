@@ -1,5 +1,5 @@
 /** Single-series bar trend (inline SVG). One hue, thin rounded bars on a baseline, native hover tooltips, last value labelled. */
-export function BarTrend(p: { title: string; points: { label: string; short: string; value: number; display: string; compact?: string; partial?: boolean }[] }) {
+export function BarTrend(p: { title: string; points: { label: string; short: string; value: number; display: string; compact?: string; partial?: boolean; live?: boolean }[] }) {
   const W = 640, H = 190, L = 8, R = 8, T = 30, B = 26;
   const max = Math.max(1, ...p.points.map((x) => x.value));
   const n = p.points.length;
@@ -26,9 +26,10 @@ export function BarTrend(p: { title: string; points: { label: string; short: str
             </g>
           );
         })}
-        {last && <text x={W - R} y={12} textAnchor="end" className="trend-value">{`${last.short}${last.partial ? " (so far)" : ""}: ${last.display}`}</text>}
+        {last && <text x={W - R} y={12} textAnchor="end" className="trend-value">{`${last.short}${last.live ? " (right now)" : last.partial ? " (so far)" : ""}: ${last.display}`}</text>}
       </svg>
-      {last?.partial && <p className="trend-note">The last bar (striped) is this month so far. It is still filling up and will grow as more clients are billed, so it looks small next to the finished months.</p>}
+      {last?.live && <p className="trend-note">The last bar (striped) is this month, right now: everyone who is active today and the monthly package money they pay today. It changes as clients join, pause or leave. The other bars are finished months, counted by the bills sent in them.</p>}
+      {last?.partial && !last.live && <p className="trend-note">The last bar (striped) is this month so far. It is still filling up and will grow as more clients are billed, so it looks small next to the finished months.</p>}
     </figure>
   );
 }
