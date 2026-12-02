@@ -33,11 +33,12 @@ describe("firstSlotWithin", () => {
 
 describe("syncMeetingSeries", () => {
   const NOW = new Date("2026-12-02T12:00:00Z");
-  const first = { id: "evt_first", contactId: "c1", startTime: "2026-12-08T10:00:00-05:00", appointmentStatus: "confirmed" };
-  let events: typeof first[];
+  type Ev = { id: string; contactId: string; startTime: string; appointmentStatus: string; address?: string };
+  const first: Ev = { id: "evt_first", contactId: "c1", startTime: "2026-12-08T10:00:00-05:00", appointmentStatus: "confirmed", address: "https://zoom.example/j/first" };
+  let events: Ev[];
   const slots = vi.fn();
   const create = vi.fn();
-  const send = vi.fn(async () => "m1");
+  const send = vi.fn(async (_i: { contactId: string; type: "Email" | "SMS"; subject?: string; html?: string; message?: string }) => "m1");
   const MONTHLY = "Fy4Z1nfdADxyF2g7Brng";
   const deps = () => ({ events: async (cal: string) => (cal === MONTHLY ? events : []), slots, create, send });
 
@@ -45,12 +46,13 @@ describe("syncMeetingSeries", () => {
     await resetDb();
     process.env.GHL_API_TOKEN = "t";
     process.env.GHL_LOCATION_ID = "l";
+    process.env.PORTAL_BASE_URL = "https://portal.example";
     events = [first];
     slots.mockReset();
     create.mockReset();
     send.mockClear();
     let n = 0;
-    create.mockImplementation(async () => `evt_${++n}`);
+    create.mockImplementation(async () => ({ id: `evt_${++n}`, address: `https://zoom.example/j/${n}` }));
     // Every target slot is free except the Feb 9 one (busy → the next day).
     slots.mockImplementation(async (_cal: string, from: Date) => {
       const iso = from.toISOString().slice(0, 10) === "2027-02-09" ? "2027-02-10T10:00:00-05:00" : from.toISOString();
@@ -66,6 +68,13 @@ describe("syncMeetingSeries", () => {
     expect(items[0].bookedStart?.toISOString()).toBe("2027-01-12T15:00:00.000Z"); // 2nd Tuesday of January, same time
     expect(items[1].bookedStart?.toISOString()).toBe("2027-02-10T15:00:00.000Z"); // Feb 9 was busy: next free slot, still in February
     expect(send).toHaveBeenCalledTimes(1);
+    const sent = { html: send.mock.calls[0][0].html ?? "" };
+    const series = await db.meetingSeries.findFirstOrThrow();
+    expect(sent.html).toContain("https://zoom.example/j/first");
+    expect(sent.html).toContain(`/api/meetings/calendar/${series.icsToken}`);
+    expect(sent.html).toContain("Add all 12 meetings");
+    expect((sent.html.match(/<li>/g) ?? []).length).toBe(12);
+    expect((await db.meetingSeriesItem.findFirstOrThrow({ where: { sequence: 1 } })).address).toMatch(/^https:\/\/zoom\.example\/j\//);
     // Nothing is booked twice on a later run, and no second email goes out.
     events = [first, ...create.mock.results.map((_, i) => ({ id: `evt_${i + 1}`, contactId: "c1", startTime: "2027-01-01T10:00:00-05:00", appointmentStatus: "confirmed" }))];
     const again = await syncMeetingSeries({ now: NOW }, deps());
@@ -94,5 +103,15 @@ describe("syncMeetingSeries", () => {
     const b = await syncMeetingSeries({ now: new Date(NOW.getTime() + 10 * 60_000) }, deps());
     expect(create).toHaveBeenCalledTimes(1);
     expect(b.booked).toBe(1);
+  });
+
+  it("books the series but sends no dates email while client notices are off, and never sends it later", async () => {
+    await db.setting.update({ where: { key: "launch" }, data: { value: { noticesOn: false, checks: {} } } });
+    const r = await syncMeetingSeries({ now: NOW }, deps());
+    expect(r.booked).toBe(11);
+    expect(send).not.toHaveBeenCalled();
+    await db.setting.update({ where: { key: "launch" }, data: { value: { noticesOn: true, checks: {} } } });
+    await syncMeetingSeries({ now: new Date(NOW.getTime() + 600_000) }, deps());
+    expect(send).not.toHaveBeenCalled();
   });
 });

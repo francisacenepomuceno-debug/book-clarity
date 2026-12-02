@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { noticesOn } from "@/settings/launch";
 import { redactGhl, ghlCalendarEvents, ghlConfigured, ghlCreateAppointment, ghlFreeSlots, ghlSendMessage, type GhlCalendarEvent } from "@/ghl/client";
 
 const DAY = 86400_000;
@@ -14,6 +15,8 @@ export type SeriesPlan = {
   total: number;
   /** The GHL user the appointments are assigned to (the calendar's primary member). */
   assignedUserId: string;
+  /** Length of each meeting, for the calendar file. Default 60. */
+  durationMinutes?: number;
 };
 export type MeetingSeriesSettings = { timezone: string; plans: SeriesPlan[] };
 
@@ -21,8 +24,8 @@ export type MeetingSeriesSettings = { timezone: string; plans: SeriesPlan[] };
 export const DEFAULT_MEETING_SERIES: MeetingSeriesSettings = {
   timezone: "America/New_York",
   plans: [
-    { calendarId: "Fy4Z1nfdADxyF2g7Brng", label: "monthly", everyMonths: 1, total: 12, assignedUserId: "APQgPxB1Lby7enKRnP33" },
-    { calendarId: "bLCQqNi5fMd2olLcQcRU", label: "quarterly", everyMonths: 3, total: 4, assignedUserId: "APQgPxB1Lby7enKRnP33" },
+    { calendarId: "Fy4Z1nfdADxyF2g7Brng", label: "monthly", everyMonths: 1, total: 12, assignedUserId: "APQgPxB1Lby7enKRnP33", durationMinutes: 60 },
+    { calendarId: "bLCQqNi5fMd2olLcQcRU", label: "quarterly", everyMonths: 3, total: 4, assignedUserId: "APQgPxB1Lby7enKRnP33", durationMinutes: 60 },
   ],
 };
 
@@ -78,6 +81,16 @@ export function firstSlotWithin(slots: string[], from: Date, until: Date): strin
     if (!Number.isNaN(t) && t >= from.getTime() && t <= until.getTime()) return s;
   }
   return null;
+}
+
+/** The one email a client gets about a series: every date and time, a Zoom link for each, and one calendar file. */
+export function datesEmailHtml(o: { label: string; timezone: string; meetings: { start: Date; zoom: string | null }[]; missed: number; calendarUrl: string | null }): string {
+  const items = o.meetings
+    .map((m) => `<li><strong>${fmt(m.start, o.timezone)}</strong>${m.zoom ? ` &ndash; <a href="${m.zoom}">Join on Zoom</a>` : ""}</li>`)
+    .join("");
+  const cal = o.calendarUrl ? `<p><a href="${o.calendarUrl}">Add all ${o.meetings.length} meetings to your calendar</a> (one file: open it and your calendar adds every meeting).</p>` : "";
+  const miss = o.missed ? `<p>We couldn't find a time for ${o.missed} more; we'll be in touch to schedule ${o.missed === 1 ? "it" : "those"}.</p>` : "";
+  return `<p>Your ${o.label} strategy sessions with Jose and Alex are booked. Here is every date and time:</p><ul>${items}</ul>${cal}${miss}<p>This is the only email you'll get about these meetings. If you need to change a date, just reply to this email.</p>`;
 }
 
 type Deps = {
@@ -139,7 +152,7 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
         return { sequence: k + 1, targetStart: target, periodEnd };
       });
       try {
-        await db.meetingSeries.create({ data: { calendarId: plan.calendarId, contactId, firstEventId: e.id, firstStartsAt: start, everyMonths: plan.everyMonths, total: plan.total, items: { create: items } } });
+        await db.meetingSeries.create({ data: { calendarId: plan.calendarId, contactId, firstEventId: e.id, firstStartsAt: start, firstAddress: e.address ?? null, everyMonths: plan.everyMonths, total: plan.total, items: { create: items } } });
         result.newSeries++;
       } catch (err) {
         // Another run created it a moment ago (firstEventId is unique).
@@ -179,8 +192,8 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
           result.stillPending++;
           continue;
         }
-        const eventId = await create({ calendarId: series.calendarId, contactId: series.contactId, startTime: slot, assignedUserId: plan.assignedUserId, title: `Book Clarity ${plan.label} meeting` });
-        await db.meetingSeriesItem.update({ where: { id: item.id }, data: { status: "booked", eventId, bookedStart: new Date(slot), attempts: { increment: 1 }, note: null, claimedAt: null } });
+        const made = await create({ calendarId: series.calendarId, contactId: series.contactId, startTime: slot, assignedUserId: plan.assignedUserId, title: `Book Clarity ${plan.label} meeting` });
+        await db.meetingSeriesItem.update({ where: { id: item.id }, data: { status: "booked", eventId: made.id, address: made.address, bookedStart: new Date(slot), attempts: { increment: 1 }, note: null, claimedAt: null } });
         result.booked++;
       } catch (e) {
         result.failed++;
@@ -198,16 +211,26 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
     const booked = series.items.filter((i) => i.status === "booked" && i.bookedStart);
     const missed = series.items.filter((i) => i.status === "missed");
     if (!plan || (!booked.length && !missed.length)) continue;
-    const lines = [`<li>${fmt(series.firstStartsAt, settings.timezone)}</li>`, ...booked.map((i) => `<li>${fmt(i.bookedStart as Date, settings.timezone)}</li>`)].join("");
-    const miss = missed.length ? `<p>We couldn't find a time for ${missed.length} of them; we'll be in touch to schedule ${missed.length === 1 ? "it" : "those"}.</p>` : "";
+    const html = datesEmailHtml({
+      label: plan.label,
+      timezone: settings.timezone,
+      meetings: [{ start: series.firstStartsAt, zoom: series.firstAddress }, ...booked.map((i) => ({ start: i.bookedStart as Date, zoom: i.address }))],
+      missed: missed.length,
+      calendarUrl: process.env.PORTAL_BASE_URL ? `${process.env.PORTAL_BASE_URL.trim().replace(/\/$/, "")}/api/meetings/calendar/${series.icsToken}` : null,
+    });
     const mine = await db.meetingSeries.updateMany({ where: { id: series.id, summarySentAt: null }, data: { summarySentAt: now } });
     if (mine.count === 0) continue; // another run is sending it
+    // Same rule as every other client notice: while the Launch switch is off nothing is sent, and it isn't sent later.
+    if (!(await noticesOn())) {
+      console.warn(`[meeting-series] dates email for series ${series.id} not sent: client notices are off`);
+      continue;
+    }
     try {
       await send({
         contactId: series.contactId,
         type: "Email",
         subject: `Your ${plan.label} meetings with Book Clarity`,
-        html: `<p>Your ${plan.label} meetings with Jose and Alex are on the calendar:</p><ul>${lines}</ul>${miss}<p>You can reschedule any of them from your calendar invite.</p>`,
+        html,
       });
     } catch (e) {
       await db.meetingSeries.update({ where: { id: series.id }, data: { summarySentAt: null } });
