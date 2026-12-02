@@ -1,0 +1,2 @@
+ALTER TABLE "Client" ADD COLUMN "pausedAt" TIMESTAMP(3);
+ALTER TABLE "Client" ADD COLUMN "pausedNote" TEXT;

@@ -158,6 +158,9 @@ model Client {
   clientAnsweredAt             DateTime?
   aceSetupSessionId            String?
   suspendedAt                  DateTime?
+  /// An Owner paused this client by hand (billing stops, no commission expected). Separate from non-payment suspension.
+  pausedAt                     DateTime?
+  pausedNote                   String?
   suspensionWaivedAt           DateTime?
   /**
    * When the client started with Book Clarity (Stripe subscription start), for reports.
