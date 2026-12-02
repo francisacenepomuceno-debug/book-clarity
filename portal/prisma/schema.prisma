@@ -475,3 +475,41 @@ model ClientNote {
 
   @@index([clientId, createdAt])
 }
+
+/// A client's repeating meetings on one of Book Clarity's collective GHL calendars: the first one the client booked,
+/// then the portal books the rest (see src/meetings/series.ts).
+model MeetingSeries {
+  id            String              @id @default(cuid())
+  calendarId    String
+  contactId     String
+  firstEventId  String              @unique
+  firstStartsAt DateTime
+  everyMonths   Int
+  /// Meetings in the whole series, the client's first one included.
+  total         Int
+  summarySentAt DateTime?
+  createdAt     DateTime            @default(now())
+  items         MeetingSeriesItem[]
+
+  @@index([calendarId, contactId])
+}
+
+model MeetingSeriesItem {
+  id          String        @id @default(cuid())
+  seriesId    String
+  series      MeetingSeries @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  /// 1 = the first meeting after the client's own.
+  sequence    Int
+  /// The recurring slot (same weekday of the month and time as the first meeting).
+  targetStart DateTime
+  /// The last moment a slot may be taken for this meeting (end of the target month).
+  periodEnd   DateTime
+  /// pending | booked | missed
+  status      String        @default("pending")
+  eventId     String?
+  bookedStart DateTime?
+  attempts    Int           @default(0)
+  note        String?
+
+  @@unique([seriesId, sequence])
+}

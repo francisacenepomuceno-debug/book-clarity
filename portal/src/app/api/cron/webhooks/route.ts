@@ -1,6 +1,7 @@
 import { retryUndeliveredEvents } from "@/stripe/webhookRetry";
 import { syncOpenInvoices } from "@/billing/invoiceSync";
 import { syncSubscriptionsAndCustomers } from "@/stripe/accountSync";
+import { syncMeetingSeries } from "@/meetings/series";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -23,5 +24,6 @@ export async function GET(req: Request): Promise<Response> {
   // Safety net for anything a resend can't fix (e.g. an event older than a week): bills are re-read from Stripe itself.
   const invoiceSync = await run("invoiceSync", () => syncOpenInvoices());
   const accountSync = await run("accountSync", () => syncSubscriptionsAndCustomers());
-  return Response.json({ webhooks, invoiceSync, accountSync });
+  const meetingSeries = await run("meetingSeries", () => syncMeetingSeries());
+  return Response.json({ webhooks, invoiceSync, accountSync, meetingSeries });
 }
