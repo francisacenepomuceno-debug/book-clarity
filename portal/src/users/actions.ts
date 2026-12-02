@@ -51,9 +51,10 @@ export async function resetUserAction(_: CreateUserState, form: FormData): Promi
     if (e instanceof ForbiddenError) return { error: "You don't have permission to do that." };
     throw e;
   }
-  const u = await db.user.findUnique({ where: { id: String(form.get("userId") ?? "") } });
+  const id = String(form.get("userId") ?? "");
+  if (id === actor.id) return { error: "You can't reset your own sign-in here." };
+  const u = await db.user.findUnique({ where: { id } });
   if (!u) return { error: "User not found." };
-  if (u.id === actor.id) return { error: "You can't reset your own sign-in here." };
   try {
     const created = await provisionUser({ email: u.email, name: u.name, role: u.role }, { reset: true, actorId: actor.id });
     revalidatePath("/settings/users");
