@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { ghlCalendarEvents, ghlConfigured, ghlCreateAppointment, ghlFreeSlots, ghlSendMessage, type GhlCalendarEvent } from "@/ghl/client";
+import { redactGhl, ghlCalendarEvents, ghlConfigured, ghlCreateAppointment, ghlFreeSlots, ghlSendMessage, type GhlCalendarEvent } from "@/ghl/client";
 
 const DAY = 86400_000;
 const CANCELLED = new Set(["cancelled", "canceled", "invalid"]);
@@ -122,7 +122,7 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
       for (let from = now.getTime() - 30 * DAY; from < now.getTime() + 420 * DAY; from += 180 * DAY) events = events.concat(await fetchEvents(plan.calendarId, new Date(from), new Date(from + 180 * DAY)));
     } catch (e) {
       result.failed++;
-      console.error(`[meeting-series] reading ${plan.label} calendar:`, (e as Error).message);
+      console.error(`[meeting-series] reading ${plan.label} calendar:`, redactGhl((e as Error).message));
       continue;
     }
     const fresh = events
@@ -186,7 +186,7 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
         result.failed++;
         result.stillPending++;
         await db.meetingSeriesItem.update({ where: { id: item.id }, data: { attempts: { increment: 1 }, note: (e as Error).message.slice(0, 200) } });
-        console.error(`[meeting-series] ${series.id} #${item.sequence}:`, (e as Error).message);
+        console.error(`[meeting-series] ${series.id} #${item.sequence}:`, redactGhl((e as Error).message));
       }
     }
   }
@@ -211,7 +211,7 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
       });
     } catch (e) {
       await db.meetingSeries.update({ where: { id: series.id }, data: { summarySentAt: null } });
-      console.error(`[meeting-series] summary email ${series.id}:`, (e as Error).message);
+      console.error(`[meeting-series] summary email ${series.id}:`, redactGhl((e as Error).message));
     }
   }
   return result;
