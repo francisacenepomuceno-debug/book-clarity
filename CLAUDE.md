@@ -1,0 +1,25 @@
+# Book Clarity LLC: project notes for Claude
+
+The client portal lives in `portal/` (Next.js 15, Prisma/Postgres, Stripe, GoHighLevel (GHL), Vitest). Live at
+book-clarity-portal.vercel.app, deployed from branch `claude/wizardly-euler-r5nznu`.
+
+## People
+- The user is the **Super Admin**. **Jose (Cortes)** and **Albert (Assad)** are **Owners**. "Alex" is Alexander Perez (a GHL user).
+
+## Workflow rules
+- Build on a new branch from `origin/claude/wizardly-euler-r5nznu`, commit, push, open a **draft** PR, then subscribe to its activity.
+- **Merge only when the user says "merge it."** Never merge on your own.
+- GitHub: only `gh api` REST works (no `gh pr`, no GraphQL). PR bodies end with the "Generated with Claude Code" line and session link.
+- Run `npx tsc --noEmit` and the full `npx vitest run` before pushing. Tests need a local Postgres and `DATABASE_URL` / `TEST_DATABASE_URL`.
+- Never print or repeat tokens or secrets (a GHL token was exposed once and rotated). Don't put the user's personal email in outside services; use company-inbox aliases for test contacts.
+
+## Parked (do not build unless asked)
+- Executive approval step; Stripe Connect payouts.
+
+## Things that are easy to get wrong
+- **Notices** (`src/notify/send.ts`): each notice `key` is sent at most once, including ones recorded as SKIPPED. A resend needs a new unique key. Notices only send when "Client notices" is ON (Launch page) and GHL is configured.
+- **Stripe is the source of truth for client contact details** (name, email, phone). Edit them through `updateClientDetails` (`src/clients/details.ts`) so Stripe is updated first, or the next sync reverts the change. One Stripe customer can be shared by several Client records (companies).
+- **Reports** count money on the cleared (paid) date.
+- **Commission:** `monthsBeforePortal` of 12 means the commission window is full. Paused clients are excluded from expected commission.
+- **Pause** uses Stripe `pause_collection` (void) plus `bc_paused` metadata; only Super Admin and Owners can pause or resume.
+- Cron jobs (`vercel.json`): daily 13:00 UTC, webhook retry and Stripe sync 01/09/17 UTC, meeting series every 5 minutes.
