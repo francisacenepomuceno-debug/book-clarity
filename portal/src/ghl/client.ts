@@ -11,15 +11,25 @@ export class GhlError extends Error {
   }
 }
 
+/** The token from the environment, forgiving of stray spaces or line breaks (or a token pasted more than once). */
+export function ghlToken(): string {
+  return (process.env.GHL_API_TOKEN ?? "").trim().split(/\s+/)[0] ?? "";
+}
+
+/** Error text that is safe to log: anything shaped like a GHL token or an Authorization header is hidden. */
+export function redactGhl(message: string): string {
+  return message.replace(/Bearer\s+\S+(?:\s+pit-\S+)*/g, "Bearer [hidden]").replace(/pit-[A-Za-z0-9-]+/g, "[hidden]");
+}
+
 export function ghlConfigured(): boolean {
-  return Boolean(process.env.GHL_API_TOKEN && process.env.GHL_LOCATION_ID);
+  return Boolean(ghlToken() && process.env.GHL_LOCATION_ID?.trim());
 }
 
 async function call<T>(path: string, body: unknown, f: typeof fetch): Promise<T> {
   const res = await f(`${BASE}${path}`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${process.env.GHL_API_TOKEN}`,
+      Authorization: `Bearer ${ghlToken()}`,
       Version: VERSION,
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -36,7 +46,7 @@ async function call<T>(path: string, body: unknown, f: typeof fetch): Promise<T>
 
 async function get<T>(path: string, f: typeof fetch): Promise<T> {
   const res = await f(`${BASE}${path}`, {
-    headers: { Authorization: `Bearer ${process.env.GHL_API_TOKEN}`, Version: VERSION, Accept: "application/json" },
+    headers: { Authorization: `Bearer ${ghlToken()}`, Version: VERSION, Accept: "application/json" },
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
@@ -57,7 +67,7 @@ export type GhlCalendarEvent = {
 
 /** Appointments on one of Book Clarity's calendars between two times (needs calendars/events.readonly). */
 export async function ghlCalendarEvents(calendarId: string, from: Date, to: Date, f: typeof fetch = fetch): Promise<GhlCalendarEvent[]> {
-  const q = new URLSearchParams({ locationId: process.env.GHL_LOCATION_ID!, calendarId, startTime: String(from.getTime()), endTime: String(to.getTime()) });
+  const q = new URLSearchParams({ locationId: process.env.GHL_LOCATION_ID!.trim(), calendarId, startTime: String(from.getTime()), endTime: String(to.getTime()) });
   const r = await get<{ events?: GhlCalendarEvent[] }>(`/calendars/events?${q}`, f);
   return r.events ?? [];
 }
@@ -67,7 +77,7 @@ export async function ghlUpsertContact(
   i: { name?: string | null; email?: string | null; phone?: string | null },
   f: typeof fetch = fetch,
 ): Promise<string> {
-  const body: Record<string, string> = { locationId: process.env.GHL_LOCATION_ID! };
+  const body: Record<string, string> = { locationId: process.env.GHL_LOCATION_ID!.trim() };
   if (i.name) body.name = i.name;
   if (i.email) body.email = i.email;
   if (i.phone) body.phone = i.phone;
@@ -110,7 +120,7 @@ export async function ghlCreateAppointment(
 ): Promise<string> {
   const body: Record<string, unknown> = {
     calendarId: i.calendarId,
-    locationId: process.env.GHL_LOCATION_ID!,
+    locationId: process.env.GHL_LOCATION_ID!.trim(),
     contactId: i.contactId,
     startTime: i.startTime,
     appointmentStatus: "confirmed",
