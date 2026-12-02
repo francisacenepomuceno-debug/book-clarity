@@ -1,0 +1,40 @@
+import { db } from "@/lib/db";
+import { requireSignedIn } from "@/users/account";
+import { PortalHeader } from "@/app/PortalHeader";
+import { DetailsForm, PasswordForm } from "./AccountForms";
+
+export const dynamic = "force-dynamic";
+const ROLE_LABEL = { SUPER_ADMIN: "Super Admin", OWNER: "Owner", ADMIN: "Admin" } as const;
+
+export default async function AccountPage() {
+  const me = await requireSignedIn();
+  const u = await db.user.findUniqueOrThrow({ where: { id: me.id }, select: { totpSecret: true, totpEnabled: true } });
+  return (
+    <>
+      <PortalHeader role={me.role} viewerName={me.name} />
+      <main>
+        <p><a href="/">← All clients</a></p>
+        <h2>My account</h2>
+        <p className="muted">Signed in as {me.email} · {ROLE_LABEL[me.role]}</p>
+        <section className="panel pad">
+          <h3>My details</h3>
+          <DetailsForm name={me.name} email={me.email} />
+        </section>
+        <section className="panel pad">
+          <h3>Password</h3>
+          <PasswordForm />
+        </section>
+        <section className="panel pad">
+          <h3>Authenticator app</h3>
+          {!u.totpSecret ? (
+            <p className="muted">Your role doesn&apos;t need an authenticator app.</p>
+          ) : u.totpEnabled ? (
+            <p className="muted">In use. Its key can&apos;t be shown again. If you lose your phone or need a new setup, ask the Super Admin to press &ldquo;New password&rdquo; next to your name.</p>
+          ) : (
+            <p className="muted">Not used yet. If you can&apos;t find your setup key and QR code, ask the Super Admin to show them again.</p>
+          )}
+        </section>
+      </main>
+    </>
+  );
+}

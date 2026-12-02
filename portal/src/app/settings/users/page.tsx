@@ -5,6 +5,7 @@ import { fmtDate } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
 import { NewUserForm } from "./NewUserForm";
 import { ResetUserButton } from "./ResetUserButton";
+import { ShowSetupButton } from "./ShowSetupButton";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,7 @@ export default async function UsersPage() {
                   <td>{u.role.replace("_", " ").toLowerCase()}</td>
                   <td>{u.role === "ADMIN" ? "not needed" : u.totpEnabled ? "in use" : "not used yet"}</td>
                   <td>{fmtDate(u.createdAt)}</td>
-                  <td>{u.id !== viewer.id && <ResetUserButton userId={u.id} name={u.name} loginUrl={loginUrl} />}</td>
+                  <td>{u.id !== viewer.id && <ResetUserButton userId={u.id} name={u.name} loginUrl={loginUrl} />}{u.role !== "ADMIN" && !u.totpEnabled && u.id !== viewer.id && <ShowSetupButton userId={u.id} />}</td>
                 </tr>
               ))}
             </tbody>

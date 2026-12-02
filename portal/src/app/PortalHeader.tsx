@@ -69,7 +69,7 @@ export async function PortalHeader(p: { viewerName: string; role: Role; livemode
               {p.refreshHref && <> · <a href={p.refreshHref}>Refresh</a></>}
             </p>
           )}
-          <p className="side-user">{p.viewerName}</p>
+          <p className="side-user"><a href="/account">{p.viewerName}</a> <small>· My account</small></p>
           <form action={logoutAction}>
             <button className="linklike">Sign out</button>
           </form>
@@ -83,7 +83,7 @@ export async function PortalHeader(p: { viewerName: string; role: Role; livemode
       </form>
       <div className="who">
         <span className="avatar" aria-hidden="true">{initials}</span>
-        <span className="who-text"><strong>{p.viewerName}</strong><small>{ROLE_LABEL[p.role]}</small></span>
+        <a href="/account" className="who-text" style={{ textDecoration: "none", color: "inherit" }}><strong>{p.viewerName}</strong><small>{ROLE_LABEL[p.role]}</small></a>
       </div>
     </div>
     </>
