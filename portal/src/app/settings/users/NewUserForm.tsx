@@ -11,6 +11,7 @@ export function NewUserForm({ loginUrl }: { loginUrl: string }) {
       <form action={action} className="inline-form">
         <label>Email<input name="email" type="email" required /></label>
         <label>Name<input name="name" required /></label>
+        <label>Mobile <span className="muted" style={{ fontWeight: 400 }}>(for text codes)</span><input name="phone" type="tel" placeholder="optional" /></label>
         <label>
           Role
           <select name="role" defaultValue="ADMIN">

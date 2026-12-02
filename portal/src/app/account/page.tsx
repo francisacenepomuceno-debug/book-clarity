@@ -8,7 +8,7 @@ const ROLE_LABEL = { SUPER_ADMIN: "Super Admin", OWNER: "Owner", ADMIN: "Admin" 
 
 export default async function AccountPage() {
   const me = await requireSignedIn();
-  const u = await db.user.findUniqueOrThrow({ where: { id: me.id }, select: { totpSecret: true, totpEnabled: true } });
+  const u = await db.user.findUniqueOrThrow({ where: { id: me.id }, select: { totpSecret: true, totpEnabled: true, phone: true } });
   return (
     <>
       <PortalHeader role={me.role} viewerName={me.name} />
@@ -18,7 +18,7 @@ export default async function AccountPage() {
         <p className="muted">Signed in as {me.email} · {ROLE_LABEL[me.role]}</p>
         <section className="panel pad">
           <h3>My details</h3>
-          <DetailsForm name={me.name} email={me.email} />
+          <DetailsForm name={me.name} email={me.email} phone={u.phone ?? ""} canText={me.role !== "ADMIN"} />
         </section>
         <section className="panel pad">
           <h3>Password</h3>
@@ -31,7 +31,7 @@ export default async function AccountPage() {
           ) : u.totpEnabled ? (
             <p className="muted">In use. Its key can&apos;t be shown again. If you lose your phone or need a new setup, ask the Super Admin to press &ldquo;New password&rdquo; next to your name.</p>
           ) : (
-            <p className="muted">Not used yet. If you can&apos;t find your setup key and QR code, ask the Super Admin to show them again.</p>
+            <p className="muted">Not used yet. If you can&apos;t find your setup key and QR code, ask the Super Admin to show them again. If your mobile number is saved above, you can also get a text code at sign-in.</p>
           )}
         </section>
       </main>

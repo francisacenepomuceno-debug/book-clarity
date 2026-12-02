@@ -30,6 +30,13 @@ describe("my account", () => {
     expect(await db.auditLog.count({ where: { action: "account_details_changed" } })).toBe(2);
   });
 
+  it("saves my mobile number for text codes, needing my current password and a real number", async () => {
+    expect((await updateOwnDetails({ name: "Jose", email: "jose@x.co", phone: "(305) 555-0123", currentPassword: "wrong" })).ok).toBe(false);
+    expect((await updateOwnDetails({ name: "Jose", email: "jose@x.co", phone: "123", currentPassword: "old-password-123" })).ok).toBe(false);
+    expect(await updateOwnDetails({ name: "Jose", email: "jose@x.co", phone: "(305) 555-0123", currentPassword: "old-password-123" })).toEqual({ ok: true });
+    expect((await db.user.findUniqueOrThrow({ where: { id: meId } })).phone).toBe("+13055550123");
+  });
+
   it("changes my password only with the right current one, 12+ characters, typed twice", async () => {
     expect((await changeOwnPassword({ currentPassword: "old-password-123", newPassword: "short", confirm: "short" })).ok).toBe(false);
     expect((await changeOwnPassword({ currentPassword: "old-password-123", newPassword: "a-new-password-1", confirm: "different-pass-1" })).ok).toBe(false);

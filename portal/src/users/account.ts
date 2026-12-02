@@ -4,6 +4,7 @@ import { hashPassword, verifyPassword } from "@/auth/password";
 import { ForbiddenError, requirePermission, requiresTwoFactor, type SessionUser } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
 import { redirect } from "next/navigation";
+import { normalizePhone } from "@/auth/smsCode";
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -31,21 +32,28 @@ async function confirmPassword(userId: string, password: string): Promise<string
 }
 
 /** Your own name, and your sign-in email (changing the email needs your current password). */
-export async function updateOwnDetails(i: { name: string; email: string; currentPassword: string }): Promise<Result> {
+export async function updateOwnDetails(i: { name: string; email: string; phone?: string; currentPassword: string }): Promise<Result> {
   const me = await requireSignedIn();
   const name = i.name.trim().replace(/\s+/g, " ");
   const email = i.email.trim().toLowerCase();
   if (!name) return { ok: false, error: "Enter your name." };
   if (!EMAIL.test(email)) return { ok: false, error: "Enter a valid email address." };
   const emailChanged = email !== me.email;
-  if (emailChanged) {
+  const cur = await db.user.findUniqueOrThrow({ where: { id: me.id }, select: { phone: true } });
+  let phone = cur.phone;
+  if (i.phone !== undefined) {
+    phone = i.phone.trim() ? normalizePhone(i.phone) : null;
+    if (i.phone.trim() && !phone) return { ok: false, error: "Enter a valid mobile number, e.g. (305) 555-0123." };
+  }
+  const phoneChanged = phone !== cur.phone;
+  if (emailChanged || phoneChanged) {
     const bad = await confirmPassword(me.id, i.currentPassword);
     if (bad) return { ok: false, error: bad };
-    if (await db.user.findUnique({ where: { email } })) return { ok: false, error: "Another user already has that email." };
+    if (emailChanged && (await db.user.findUnique({ where: { email } }))) return { ok: false, error: "Another user already has that email." };
   }
-  if (!emailChanged && name === me.name) return { ok: true };
-  await db.user.update({ where: { id: me.id }, data: { name, email } });
-  await writeAudit({ actorId: me.id, action: "account_details_changed", entity: "User", entityId: me.id, before: { name: me.name, email: me.email }, after: { name, email } });
+  if (!emailChanged && !phoneChanged && name === me.name) return { ok: true };
+  await db.user.update({ where: { id: me.id }, data: { name, email, phone } });
+  await writeAudit({ actorId: me.id, action: "account_details_changed", entity: "User", entityId: me.id, before: { name: me.name, email: me.email, phone: cur.phone }, after: { name, email, phone } });
   return { ok: true };
 }
 
@@ -80,4 +88,22 @@ export async function showAuthenticatorSetup(userId: string): Promise<Result<{ e
   const { authenticator } = await import("otplib");
   await writeAudit({ actorId: actor.id, action: "authenticator_setup_shown", entity: "User", entityId: u.id });
   return { ok: true, email: u.email, name: u.name, totpSecret: u.totpSecret, otpauthUrl: authenticator.keyuri(u.email, "Book Clarity Portal", u.totpSecret) };
+}
+
+/** Super Admin: saves (or clears) the mobile number a person's sign-in codes are texted to. */
+export async function setUserPhone(userId: string, raw: string): Promise<Result<{ phone: string | null }>> {
+  let actor;
+  try {
+    actor = await requirePermission("users.manage");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false, error: "You don't have permission to do that." };
+    throw e;
+  }
+  const u = await db.user.findUnique({ where: { id: userId } });
+  if (!u) return { ok: false, error: "User not found." };
+  const phone = raw.trim() ? normalizePhone(raw) : null;
+  if (raw.trim() && !phone) return { ok: false, error: "Enter a valid mobile number, e.g. (305) 555-0123." };
+  await db.user.update({ where: { id: u.id }, data: { phone } });
+  await writeAudit({ actorId: actor.id, action: "user_phone_set", entity: "User", entityId: u.id, before: { phone: u.phone }, after: { phone } });
+  return { ok: true, phone };
 }
