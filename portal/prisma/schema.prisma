@@ -510,6 +510,8 @@ model MeetingSeriesItem {
   bookedStart DateTime?
   attempts    Int           @default(0)
   note        String?
+  /// Set while a run is booking this meeting, so two overlapping runs never book it twice.
+  claimedAt   DateTime?
 
   @@unique([seriesId, sequence])
 }
