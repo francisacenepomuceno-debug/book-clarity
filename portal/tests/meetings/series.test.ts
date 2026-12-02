@@ -72,8 +72,11 @@ describe("syncMeetingSeries", () => {
     const series = await db.meetingSeries.findFirstOrThrow();
     expect(sent.html).toContain("https://zoom.example/j/first");
     expect(sent.html).toContain(`/api/meetings/calendar/${series.icsToken}`);
-    expect(sent.html).toContain("Add all 12 meetings");
-    expect((sent.html.match(/<li>/g) ?? []).length).toBe(12);
+    expect(sent.html).toContain("Add all 12 meetings to your calendar with one click");
+    expect(sent.html).toContain("webcal://portal.example/api/meetings/calendar/");
+    expect(sent.html).toContain("https://calendar.google.com/calendar/r?cid=");
+    expect(sent.html).toContain("https://outlook.live.com/calendar/0/addfromweb?url=");
+    expect((sent.html.match(/<li><strong>/g) ?? []).length).toBe(12);
     expect((await db.meetingSeriesItem.findFirstOrThrow({ where: { sequence: 1 } })).address).toMatch(/^https:\/\/zoom\.example\/j\//);
     // Nothing is booked twice on a later run, and no second email goes out.
     events = [first, ...create.mock.results.map((_, i) => ({ id: `evt_${i + 1}`, contactId: "c1", startTime: "2027-01-01T10:00:00-05:00", appointmentStatus: "confirmed" }))];

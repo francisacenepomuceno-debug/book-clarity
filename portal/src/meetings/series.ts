@@ -83,12 +83,29 @@ export function firstSlotWithin(slots: string[], from: Date, until: Date): strin
   return null;
 }
 
+/**
+ * One tap puts every meeting in the client's calendar: the links open their calendar app and subscribe to the meetings
+ * (no file to download). Each calendar app has its own link format, so there is one link per app.
+ */
+export function calendarLinksHtml(httpsUrl: string, count: number): string {
+  const webcal = httpsUrl.replace(/^https?:\/\//, "webcal://");
+  const google = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`;
+  const outlook = `https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(httpsUrl)}&name=${encodeURIComponent("Book Clarity meetings")}`;
+  return (
+    `<p><strong>Add all ${count} meetings to your calendar with one click:</strong></p>` +
+    `<ul><li><a href="${google}">Google Calendar</a></li>` +
+    `<li><a href="${webcal}">Apple Calendar, or Outlook on your computer or phone</a></li>` +
+    `<li><a href="${outlook}">Outlook.com</a></li></ul>` +
+    `<p>They appear in a calendar called &ldquo;Book Clarity meetings&rdquo;.</p>`
+  );
+}
+
 /** The one email a client gets about a series: every date and time, a Zoom link for each, and one calendar file. */
 export function datesEmailHtml(o: { label: string; timezone: string; meetings: { start: Date; zoom: string | null }[]; missed: number; calendarUrl: string | null }): string {
   const items = o.meetings
     .map((m) => `<li><strong>${fmt(m.start, o.timezone)}</strong>${m.zoom ? ` &ndash; <a href="${m.zoom}">Join on Zoom</a>` : ""}</li>`)
     .join("");
-  const cal = o.calendarUrl ? `<p><a href="${o.calendarUrl}">Add all ${o.meetings.length} meetings to your calendar</a> (one file: open it and your calendar adds every meeting).</p>` : "";
+  const cal = o.calendarUrl ? calendarLinksHtml(o.calendarUrl, o.meetings.length) : "";
   const miss = o.missed ? `<p>We couldn't find a time for ${o.missed} more; we'll be in touch to schedule ${o.missed === 1 ? "it" : "those"}.</p>` : "";
   return `<p>Your ${o.label} strategy sessions with Jose and Alex are booked. Here is every date and time:</p><ul>${items}</ul>${cal}${miss}<p>This is the only email you'll get about these meetings. If you need to change a date, just reply to this email.</p>`;
 }
@@ -216,7 +233,7 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
       timezone: settings.timezone,
       meetings: [{ start: series.firstStartsAt, zoom: series.firstAddress }, ...booked.map((i) => ({ start: i.bookedStart as Date, zoom: i.address }))],
       missed: missed.length,
-      calendarUrl: process.env.PORTAL_BASE_URL ? `${process.env.PORTAL_BASE_URL.trim().replace(/\/$/, "")}/api/meetings/calendar/${series.icsToken}` : null,
+      calendarUrl: process.env.PORTAL_BASE_URL ? `${process.env.PORTAL_BASE_URL.trim().replace(/\/$/, "")}/api/meetings/calendar/${series.icsToken}.ics` : null,
     });
     const mine = await db.meetingSeries.updateMany({ where: { id: series.id, summarySentAt: null }, data: { summarySentAt: now } });
     if (mine.count === 0) continue; // another run is sending it

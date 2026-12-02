@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
  * contains a random key that only that email has.
  */
 export async function GET(_req: Request, ctx: { params: Promise<{ token: string }> }): Promise<Response> {
-  const { token } = await ctx.params;
+  // Links end in ".ics" (calendar apps expect that); the random key is the part before it.
+  const token = (await ctx.params).token.replace(/\.ics$/i, "");
   const series = await db.meetingSeries.findUnique({ where: { icsToken: token }, include: { items: { where: { status: "booked" }, orderBy: { sequence: "asc" } } } });
   if (!series) return new Response("Not found", { status: 404 });
   const settings = await getMeetingSeriesSettings();
@@ -21,5 +22,5 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
     ...series.items.filter((i) => i.bookedStart).map((i) => ({ uid: `${i.id}@book-clarity`, start: i.bookedStart as Date, minutes, location: i.address })),
   ];
   const ics = buildSeriesIcs({ title: `Book Clarity ${label} strategy session`, description: "Your meeting with Jose and Alex from Book Clarity.", meetings });
-  return new Response(ics, { headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'attachment; filename="book-clarity-meetings.ics"', "Cache-Control": "no-store" } });
+  return new Response(ics, { headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'inline; filename="book-clarity-meetings.ics"', "Cache-Control": "no-store" } });
 }
