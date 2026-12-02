@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ghlCalendarEvents, ghlConfigured, ghlCreateAppointment, ghlFreeSlots, ghlSendMessage, type GhlCalendarEvent } from "@/ghl/client";
 
@@ -134,9 +135,14 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
         const { target, periodEnd } = recurringSlot(start, (k + 1) * plan.everyMonths, settings.timezone);
         return { sequence: k + 1, targetStart: target, periodEnd };
       });
-      await db.meetingSeries.create({ data: { calendarId: plan.calendarId, contactId, firstEventId: e.id, firstStartsAt: start, everyMonths: plan.everyMonths, total: plan.total, items: { create: items } } });
+      try {
+        await db.meetingSeries.create({ data: { calendarId: plan.calendarId, contactId, firstEventId: e.id, firstStartsAt: start, everyMonths: plan.everyMonths, total: plan.total, items: { create: items } } });
+        result.newSeries++;
+      } catch (err) {
+        // Another run created it a moment ago (firstEventId is unique).
+        if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+      }
       known.add(e.id);
-      result.newSeries++;
     }
   }
 
@@ -152,17 +158,26 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
         result.missed++;
         continue;
       }
+      // Claim it so an overlapping run skips it (a claim older than 5 minutes is assumed dead).
+      const claimed = await db.meetingSeriesItem.updateMany({
+        where: { id: item.id, status: "pending", OR: [{ claimedAt: null }, { claimedAt: { lt: new Date(now.getTime() - 5 * 60_000) } }] },
+        data: { claimedAt: now },
+      });
+      if (claimed.count === 0) {
+        result.stillPending++;
+        continue;
+      }
       try {
         const from = new Date(Math.max(item.targetStart.getTime(), now.getTime() + 3600_000));
         const slots = await freeSlots(series.calendarId, from, item.periodEnd, settings.timezone);
         const slot = firstSlotWithin(slots, from, item.periodEnd);
         if (!slot) {
-          await db.meetingSeriesItem.update({ where: { id: item.id }, data: { attempts: { increment: 1 }, note: "No free slot yet for that month." } });
+          await db.meetingSeriesItem.update({ where: { id: item.id }, data: { attempts: { increment: 1 }, note: "No free slot yet for that month.", claimedAt: null } });
           result.stillPending++;
           continue;
         }
         const eventId = await create({ calendarId: series.calendarId, contactId: series.contactId, startTime: slot, assignedUserId: plan.assignedUserId, title: `Book Clarity ${plan.label} meeting` });
-        await db.meetingSeriesItem.update({ where: { id: item.id }, data: { status: "booked", eventId, bookedStart: new Date(slot), attempts: { increment: 1 }, note: null } });
+        await db.meetingSeriesItem.update({ where: { id: item.id }, data: { status: "booked", eventId, bookedStart: new Date(slot), attempts: { increment: 1 }, note: null, claimedAt: null } });
         result.booked++;
       } catch (e) {
         result.failed++;
@@ -182,6 +197,8 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
     if (!plan || (!booked.length && !missed.length)) continue;
     const lines = [`<li>${fmt(series.firstStartsAt, settings.timezone)}</li>`, ...booked.map((i) => `<li>${fmt(i.bookedStart as Date, settings.timezone)}</li>`)].join("");
     const miss = missed.length ? `<p>We couldn't find a time for ${missed.length} of them; we'll be in touch to schedule ${missed.length === 1 ? "it" : "those"}.</p>` : "";
+    const mine = await db.meetingSeries.updateMany({ where: { id: series.id, summarySentAt: null }, data: { summarySentAt: now } });
+    if (mine.count === 0) continue; // another run is sending it
     try {
       await send({
         contactId: series.contactId,
@@ -189,8 +206,8 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
         subject: `Your ${plan.label} meetings with Book Clarity`,
         html: `<p>Your ${plan.label} meetings with Jose and Alex are on the calendar:</p><ul>${lines}</ul>${miss}<p>You can reschedule any of them from your calendar invite.</p>`,
       });
-      await db.meetingSeries.update({ where: { id: series.id }, data: { summarySentAt: now } });
     } catch (e) {
+      await db.meetingSeries.update({ where: { id: series.id }, data: { summarySentAt: null } });
       console.error(`[meeting-series] summary email ${series.id}:`, (e as Error).message);
     }
   }

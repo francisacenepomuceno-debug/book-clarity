@@ -83,4 +83,16 @@ describe("syncMeetingSeries", () => {
     expect(b.missed).toBe(1);
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("skips a meeting another run is booking right now, and picks it up again once that claim is stale", async () => {
+    await syncMeetingSeries({ now: NOW }, deps());
+    await db.meetingSeriesItem.updateMany({ where: { sequence: 3 }, data: { status: "pending", eventId: null, bookedStart: null, claimedAt: new Date(NOW.getTime() - 60_000) } });
+    create.mockClear();
+    const a = await syncMeetingSeries({ now: NOW }, deps());
+    expect(create).not.toHaveBeenCalled();
+    expect(a.stillPending).toBe(1);
+    const b = await syncMeetingSeries({ now: new Date(NOW.getTime() + 10 * 60_000) }, deps());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(b.booked).toBe(1);
+  });
 });
