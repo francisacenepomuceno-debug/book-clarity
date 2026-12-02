@@ -19,6 +19,8 @@ import { subscriptionRef, subscriptionsOf } from "@/clients/subscriptions";
 import { LinkPackageForm, MakeMainButton, RevertPriceButton } from "./PriceSection";
 import { PaysOutsideForm } from "@/app/payments/outside/Forms";
 import { RenameCompanyForm, SeparateCompanyForm } from "./CompanySection";
+import { ContactDetailsForm } from "./ContactSection";
+import { canEditDetails } from "@/clients/details";
 import { OUTSIDE_METHODS } from "@/billing/outsidePayments";
 
 export const dynamic = "force-dynamic";
@@ -86,6 +88,13 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
               <div className="kpi"><div className="label">Paying by</div><div className="value small">{r.paymentMethod}</div></div>
               <div className="kpi"><div className="label">Amount due</div><div className="value">{r.amountDueCents ? formatUsd(r.amountDueCents) : "—"}</div></div>
             </section>
+
+            {client && canEditDetails(viewer.role, client) && (
+              <section className="panel pad" id="contact">
+                <h3>Contact details</h3>
+                <ContactDetailsForm clientId={client.id} subscriptionId={subscriptionId} name={client.name} email={client.email ?? ""} phone={client.phone ?? ""} companyName={client.companyName ?? ""} sharedWith={sameAccount.length} inOnboarding={false} />
+              </section>
+            )}
 
             {canLink && client && (
               <section className="panel pad" id="company">

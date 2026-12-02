@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { startOnboarding, waiveOnboardingFee } from "@/onboarding/start";
+import { resendOnboardingLink, startOnboarding, waiveOnboardingFee } from "@/onboarding/start";
 
 export type StartFormResult = { ok?: boolean; error?: string; url?: string };
 const str = (v: FormDataEntryValue | null) => String(v ?? "").trim();
@@ -28,4 +28,11 @@ export async function waiveFeeAction(_: StartFormResult, f: FormData): Promise<S
   if (!r.ok) return { error: r.error };
   revalidatePath("/onboarding");
   return { ok: true };
+}
+
+export async function resendLinkAction(_: StartFormResult, f: FormData): Promise<StartFormResult & { sentTo?: string }> {
+  const r = await resendOnboardingLink(String(f.get("onboardingId") ?? ""));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/onboarding");
+  return { ok: true, sentTo: r.sentTo };
 }

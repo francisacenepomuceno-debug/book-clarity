@@ -6,6 +6,7 @@ import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
 import { baseUrl } from "@/notify/payments";
 import type { ActionResult } from "@/billing/discounts";
+import { randomUUID } from "node:crypto";
 
 const PURPOSE = "onboarding";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -100,4 +101,27 @@ export async function waiveOnboardingFee(onboardingId: string): Promise<ActionRe
   if (done.count !== 1) return { ok: false, error: "The fee can't be waived now: the client has already paid it or a payment is under way." };
   await writeAudit({ actorId: actor.id, action: "onboarding_fee_waived", entity: "Onboarding", entityId: onboardingId, after: { previousCents: o.onboardingFeeCents } });
   return { ok: true };
+}
+
+/**
+ * Staff: send a client their onboarding link again (to the email and phone on file, so fix those first if they were
+ * wrong). Each resend is its own notice, so it goes out even when the first invite was skipped or never arrived.
+ */
+export async function resendOnboardingLink(onboardingId: string): Promise<ActionResult<{ sentTo: string }>> {
+  const actor = await requirePermission("onboarding.view");
+  const o = await db.onboarding.findUnique({ where: { id: onboardingId }, include: { client: true } });
+  if (!o) return { ok: false, error: "Onboarding not found." };
+  if (o.completedAt) return { ok: false, error: "This client has already finished onboarding." };
+  const c = o.client;
+  if (!c.email && !c.phone) return { ok: false, error: "This client has no email or phone on file. Add one first." };
+  const t = templates.onboardingInvite({ name: c.name, url: onboardingLink(o.id) });
+  const key = `onboarding-invite:${o.id}:resend:${randomUUID()}`;
+  const r = await sendNotice({ key, kind: "onboarding-invite", clientId: c.id, to: { name: c.name, email: c.email, phone: c.phone, ghlContactId: c.ghlContactId }, email: t, sms: t.sms });
+  const row = await db.notification.findUnique({ where: { key } });
+  await writeAudit({ actorId: actor.id, action: "onboarding_link_resent", entity: "Onboarding", entityId: o.id, after: { result: r, to: row?.to ?? null } });
+  if (r !== "SENT") {
+    const why = row?.error ? ` (${row.error})` : "";
+    return { ok: false, error: r === "SKIPPED" ? `Not sent${why}.` : `Sending failed${why}. Try again in a minute.` };
+  }
+  return { ok: true, sentTo: row?.to ?? "" };
 }

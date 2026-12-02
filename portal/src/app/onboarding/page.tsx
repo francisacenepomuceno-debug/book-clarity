@@ -4,7 +4,7 @@ import { listPackages } from "@/packages/packages";
 import { stepLabel } from "@/domain/onboarding";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
-import { NewClientForm, WaiveFeeButton } from "./Forms";
+import { NewClientForm, ResendLinkButton, WaiveFeeButton } from "./Forms";
 import { formatUsd } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +40,7 @@ function Table({ rows, showStep, now, owner }: { rows: OnboardingRow[]; showStep
                 {r.feeWaivable && <WaiveFeeButton onboardingId={r.onboardingId} />}
               </td>
             )}
-            <td><input readOnly value={r.link} style={{ width: 140 }} /></td>
+            <td><input readOnly value={r.link} style={{ width: 140 }} />{r.step !== "done" && <ResendLinkButton onboardingId={r.onboardingId} />}</td>
           </tr>
         ))}
       </tbody>

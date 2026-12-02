@@ -13,6 +13,8 @@ import { LinkPackageForm } from "./PriceSection";
 import { OnboardingSection } from "./OnboardingSection";
 import { SuspensionSection } from "./SuspensionSection";
 import { PauseSection } from "./PauseSection";
+import { ContactDetailsForm } from "./ContactSection";
+import { canEditDetails } from "@/clients/details";
 import { refreshClientStatus } from "@/stripe/clientStatusSync";
 
 /** Page for a client that has no Stripe subscription yet (e.g. a new ACE client), addressed by portal id. */
@@ -38,6 +40,12 @@ export async function PortalClientPage({ clientId, viewer }: { clientId: string;
           {client.continuationDecision === "ENDING" && " · not continuing after month 6"}
           {client.email && can(viewer.role, "clients.viewFinancials") && <> · {client.email}</>}
         </p>
+        {canEditDetails(viewer.role, client) && (
+          <section className="panel pad" id="contact">
+            <h3>Contact details</h3>
+            <ContactDetailsForm clientId={client.id} subscriptionId={client.id} name={client.name} email={client.email ?? ""} phone={client.phone ?? ""} companyName={client.companyName ?? ""} sharedWith={0} inOnboarding={client.status === "ONBOARDING"} />
+          </section>
+        )}
         {ace && slot && <p><a href={`/ace/${slot.batchId}`}>Open the ACE batch</a></p>}
         {ace && client.type === "ACE" && !client.stripeSubscriptionId && client.acePrepaidUntil && client.status !== "ENDED" && (
           <section className="panel pad">
