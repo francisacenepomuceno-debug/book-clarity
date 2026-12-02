@@ -109,3 +109,15 @@ describe("export route", () => {
     expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
   });
 });
+
+describe("mrrTrend", () => {
+  it("flags the month that is still running as unfinished", async () => {
+    const { mrrTrend } = await import("@/reports/export");
+    const { periodOf } = await import("@/domain/periods");
+    const now = new Date("2026-12-02T12:00:00Z");
+    const rows = await mrrTrend(periodOf("month", now, "America/New_York"), now);
+    expect(rows).toHaveLength(12);
+    expect(rows[11].partial).toBe(true);
+    expect(rows.slice(0, 11).every((r) => !r.partial)).toBe(true);
+  });
+});

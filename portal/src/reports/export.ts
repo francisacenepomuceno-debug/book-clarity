@@ -175,6 +175,7 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
         "“Active clients” is how many clients were paying us, or were paid for by ACE, in that month.",
         "“MRR” means monthly recurring revenue: the regular monthly package money those clients brought in that month.",
         "This table always shows 12 months in a row, so you can see whether we are growing.",
+        "A month is counted by the bills sent in it. The month we are in now is not finished, so it looks small until all of its bills have gone out.",
       ])];
     }
     case "discounts": {
@@ -272,7 +273,7 @@ export async function mrrTrend(p: Period, now: Date) {
   const lastMonth = periodOf("month", new Date(Math.min(p.end.getTime() - 1, now.getTime())), p.tz);
   const rows = await activeAndMrr(lastMonth, 12);
   const months = bucketsBetween(lastMonth, 12);
-  return rows.map((r, i) => ({ ...r, label: periodLabel(months[i], now), period: months[i] }));
+  return rows.map((r, i) => ({ ...r, label: periodLabel(months[i], now), period: months[i], partial: months[i].end.getTime() > now.getTime() }));
 }
 
 export async function buildTables(key: ReportKey, p: Period, now: Date = new Date()): Promise<Table[]> {

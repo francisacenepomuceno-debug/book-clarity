@@ -13,6 +13,13 @@ const KINDS: { kind: PeriodKind; label: string }[] = [
   { kind: "year", label: "Year" },
 ];
 
+/** $12.3k style, for the small labels above each bar. */
+function compactUsd(cents: number): string {
+  const d = cents / 100;
+  if (d >= 1000) return `$${(d / 1000).toFixed(d >= 10000 ? 0 : 1)}k`;
+  return `$${Math.round(d)}`;
+}
+
 function shortLabel(p: Period) {
   if (p.kind === "year") return p.key;
   if (p.kind === "month") return p.start.toLocaleDateString("en-US", { timeZone: TZ, month: "short" });
@@ -78,8 +85,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             {REPORT_ABOUT[s.key] && <p className="report-about">{REPORT_ABOUT[s.key]}</p>}
             {s.key === "active-mrr" && (
               <div className="two-col">
-                <BarTrend title="Active clients" points={trend.map((t) => ({ label: t.label, short: shortLabel(t.period), value: t.active, display: String(t.active) }))} />
-                <BarTrend title="Monthly recurring revenue" points={trend.map((t) => ({ label: t.label, short: shortLabel(t.period), value: t.mrrCents, display: formatUsd(t.mrrCents) }))} />
+                <BarTrend title="Active clients" points={trend.map((t) => ({ label: t.label, short: shortLabel(t.period), value: t.active, display: String(t.active), partial: t.partial }))} />
+                <BarTrend title="Monthly recurring revenue" points={trend.map((t) => ({ label: t.label, short: shortLabel(t.period), value: t.mrrCents, display: formatUsd(t.mrrCents), compact: compactUsd(t.mrrCents), partial: t.partial }))} />
               </div>
             )}
             {s.tables.map((t) => (

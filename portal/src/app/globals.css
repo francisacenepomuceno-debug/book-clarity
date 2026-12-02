@@ -117,6 +117,10 @@ tr.total td { font-weight: 600; }
 .trend-mark { fill: #0969da; }
 .trend-bar:hover .trend-mark { fill: #0757b3; }
 .trend-tick { fill: var(--muted); font-size: 11px; }
+.trend-num { fill: var(--muted); font-size: 10px; }
+.trend-partial { fill: #9ec5f4; stroke: #0969da; stroke-width: 1; stroke-dasharray: 3 2; }
+.trend-bar:hover .trend-partial { fill: #7fb0ee; }
+.trend-note { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 .trend-value { fill: var(--text); font-size: 12px; font-weight: 600; }
 .owner-panels { margin: 0 0 16px; }
 .owner-panels h3 { margin: 0 0 8px; }
