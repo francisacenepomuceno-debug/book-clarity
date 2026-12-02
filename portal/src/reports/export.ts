@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { bucketsBetween, change, periodOf, type Period } from "@/domain/periods";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
+import { liveActiveAndMrr, type LiveRow } from "@/reports/live";
 import { activeAndMrr, aceContinuation, belowListPrice, commissionsReport, discountsGiven, endedClients, expectedVsCollected, newClients, revenue, withPrevious } from "@/reports/queries";
 
 /** `help` is plain, short sentences that explain the table to someone who has never seen it. */
@@ -175,7 +176,8 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
         "“Active clients” is how many clients were paying us, or were paid for by ACE, in that month.",
         "“MRR” means monthly recurring revenue: the regular monthly package money those clients brought in that month.",
         "This table always shows 12 months in a row, so you can see whether we are growing.",
-        "A month is counted by the bills sent in it. The month we are in now is not finished, so it looks small until all of its bills have gone out.",
+        "A finished month is counted by the bills sent in it.",
+        "The month we are in now is live: it shows everyone who is active right now and the monthly package money they pay today, so it changes as clients join, pause or leave.",
       ])];
     }
     case "discounts": {
@@ -269,11 +271,30 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
 }
 
 /** MRR is monthly by nature: the 12 months ending with the selected period (or today, if it's still running). */
-export async function mrrTrend(p: Period, now: Date) {
+export async function mrrTrend(p: Period, now: Date, liveRows: () => Promise<LiveRow[]> = defaultLiveRows) {
   const lastMonth = periodOf("month", new Date(Math.min(p.end.getTime() - 1, now.getTime())), p.tz);
   const rows = await activeAndMrr(lastMonth, 12);
   const months = bucketsBetween(lastMonth, 12);
-  return rows.map((r, i) => ({ ...r, label: periodLabel(months[i], now), period: months[i], partial: months[i].end.getTime() > now.getTime() }));
+  const out = rows.map((r, i) => ({ ...r, label: periodLabel(months[i], now), period: months[i], partial: months[i].end.getTime() > now.getTime(), live: false }));
+  // The month still running shows who is active right now and today's monthly money, not "billed so far".
+  const last = out[out.length - 1];
+  if (last?.partial) {
+    try {
+      const live = await liveActiveAndMrr(await liveRows(), now);
+      last.active = live.active;
+      last.mrrCents = live.mrrCents;
+      last.live = true;
+      last.label = `${months[months.length - 1].label} (right now)`;
+    } catch (e) {
+      console.error("[reports] live month unavailable, showing billed so far:", (e as Error).message);
+    }
+  }
+  return out;
+}
+
+async function defaultLiveRows(): Promise<LiveRow[]> {
+  const { getLiveSnapshot } = await import("@/stripe/liveSnapshot");
+  return (await getLiveSnapshot()).rows;
 }
 
 export async function buildTables(key: ReportKey, p: Period, now: Date = new Date()): Promise<Table[]> {

@@ -120,4 +120,40 @@ describe("mrrTrend", () => {
     expect(rows[11].partial).toBe(true);
     expect(rows.slice(0, 11).every((r) => !r.partial)).toBe(true);
   });
+
+  it("shows the running month as everyone active right now, with today's monthly money; paused and ended clients are left out", async () => {
+    const { mrrTrend } = await import("@/reports/export");
+    const { periodOf } = await import("@/domain/periods");
+    const { db } = await import("@/lib/db");
+    const now = new Date("2026-12-02T12:00:00Z");
+    const mk = (name: string, status: "CURRENT" | "PAST_DUE" | "PAUSED" | "ENDED" | "PREPAID_ACE", sub: string | null, extra = {}) =>
+      db.client.create({ data: { name, status, stripeSubscriptionId: sub, ...extra } });
+    const a = await mk("A", "CURRENT", "sub_a");
+    await mk("B", "PAST_DUE", "sub_b");
+    await mk("C", "PAUSED", "sub_c");
+    await mk("D", "ENDED", "sub_d");
+    await mk("E", "PREPAID_ACE", null);
+    await db.client.create({ data: { name: "F", status: "CURRENT", stripeSubscriptionId: "sub_f", pausedAt: now } });
+    await db.invoice.create({ data: { stripeInvoiceId: "in_a", clientId: a.id, stripeSubscriptionId: "sub_a", status: "paid", kind: "SUBSCRIPTION", subtotalCents: 50000, discountCents: 10000, totalCents: 40000, billedAt: new Date("2026-11-05T12:00:00Z"), periodStart: new Date("2026-11-05T12:00:00Z"), periodEnd: new Date("2026-12-05T12:00:00Z") } });
+    const live = async () => [
+      { subscriptionId: "sub_a", packageMonthlyCents: 50000, hasDiscount: true },
+      { subscriptionId: "sub_b", packageMonthlyCents: 35000, hasDiscount: false },
+      { subscriptionId: "sub_c", packageMonthlyCents: 99000, hasDiscount: false },
+      { subscriptionId: "sub_d", packageMonthlyCents: 99000, hasDiscount: false },
+      { subscriptionId: "sub_f", packageMonthlyCents: 99000, hasDiscount: false },
+    ];
+    const rows = await mrrTrend(periodOf("month", now, "America/New_York"), now, live);
+    const last = rows[11];
+    expect(last).toMatchObject({ live: true, active: 3, mrrCents: 40000 + 35000 });
+    expect(last.label).toContain("right now");
+    expect(rows.slice(0, 11).every((r) => !r.live)).toBe(true);
+  });
+
+  it("falls back to billed-so-far if the live data can't be loaded", async () => {
+    const { mrrTrend } = await import("@/reports/export");
+    const { periodOf } = await import("@/domain/periods");
+    const now = new Date("2026-12-02T12:00:00Z");
+    const rows = await mrrTrend(periodOf("month", now, "America/New_York"), now, async () => { throw new Error("Stripe down"); });
+    expect(rows[11]).toMatchObject({ live: false, partial: true });
+  });
 });
