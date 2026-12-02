@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { noticesOn } from "@/settings/launch";
 import { redactGhl, ghlCalendarEvents, ghlConfigured, ghlCreateAppointment, ghlFreeSlots, ghlSendMessage, type GhlCalendarEvent } from "@/ghl/client";
 
 const DAY = 86400_000;
@@ -202,6 +203,11 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
     const miss = missed.length ? `<p>We couldn't find a time for ${missed.length} of them; we'll be in touch to schedule ${missed.length === 1 ? "it" : "those"}.</p>` : "";
     const mine = await db.meetingSeries.updateMany({ where: { id: series.id, summarySentAt: null }, data: { summarySentAt: now } });
     if (mine.count === 0) continue; // another run is sending it
+    // Same rule as every other client notice: while the Launch switch is off nothing is sent, and it isn't sent later.
+    if (!(await noticesOn())) {
+      console.warn(`[meeting-series] dates email for series ${series.id} not sent: client notices are off`);
+      continue;
+    }
     try {
       await send({
         contactId: series.contactId,

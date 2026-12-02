@@ -95,4 +95,14 @@ describe("syncMeetingSeries", () => {
     expect(create).toHaveBeenCalledTimes(1);
     expect(b.booked).toBe(1);
   });
+
+  it("books the series but sends no dates email while client notices are off, and never sends it later", async () => {
+    await db.setting.update({ where: { key: "launch" }, data: { value: { noticesOn: false, checks: {} } } });
+    const r = await syncMeetingSeries({ now: NOW }, deps());
+    expect(r.booked).toBe(11);
+    expect(send).not.toHaveBeenCalled();
+    await db.setting.update({ where: { key: "launch" }, data: { value: { noticesOn: true, checks: {} } } });
+    await syncMeetingSeries({ now: new Date(NOW.getTime() + 600_000) }, deps());
+    expect(send).not.toHaveBeenCalled();
+  });
 });
