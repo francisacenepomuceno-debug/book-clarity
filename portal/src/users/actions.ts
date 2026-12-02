@@ -4,6 +4,7 @@ import type { Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { db } from "@/lib/db";
+import { changeOwnPassword, setUserPhone, showAuthenticatorSetup, updateOwnDetails } from "@/users/account";
 import { bootstrapSuperAdmin, provisionUser, type Provisioned } from "@/users/provision";
 
 export type CreateUserState = { error?: string; created?: Provisioned };
@@ -18,7 +19,7 @@ export async function createUserAction(_: CreateUserState, form: FormData): Prom
   }
   try {
     const created = await provisionUser(
-      { email: String(form.get("email") ?? ""), name: String(form.get("name") ?? ""), role: String(form.get("role") ?? "") as Role },
+      { email: String(form.get("email") ?? ""), name: String(form.get("name") ?? ""), role: String(form.get("role") ?? "") as Role, phone: String(form.get("phone") ?? "") },
       { actorId: actor.id },
     );
     revalidatePath("/settings/users");
@@ -62,4 +63,35 @@ export async function resetUserAction(_: CreateUserState, form: FormData): Promi
   } catch (e) {
     return { error: (e as Error).message };
   }
+}
+
+export type AccountState = { ok?: boolean; error?: string };
+const f = (form: FormData, k: string) => String(form.get(k) ?? "");
+
+export async function updateAccountAction(_: AccountState, form: FormData): Promise<AccountState> {
+  const r = await updateOwnDetails({ name: f(form, "name"), email: f(form, "email"), phone: f(form, "phone"), currentPassword: f(form, "currentPassword") });
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/account");
+  return { ok: true };
+}
+
+export async function changePasswordAction(_: AccountState, form: FormData): Promise<AccountState> {
+  const r = await changeOwnPassword({ currentPassword: f(form, "currentPassword"), newPassword: f(form, "newPassword"), confirm: f(form, "confirm") });
+  return r.ok ? { ok: true } : { error: r.error };
+}
+
+export type SetupState = { error?: string; setup?: { email: string; name: string; totpSecret: string; otpauthUrl: string } };
+
+export async function showSetupAction(_: SetupState, form: FormData): Promise<SetupState> {
+  const r = await showAuthenticatorSetup(f(form, "userId"));
+  if (!r.ok) return { error: r.error };
+  const { ok: _ok, ...setup } = r;
+  return { setup };
+}
+
+export async function setPhoneAction(_: AccountState, form: FormData): Promise<AccountState> {
+  const r = await setUserPhone(f(form, "userId"), f(form, "phone"));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/settings/users");
+  return { ok: true };
 }

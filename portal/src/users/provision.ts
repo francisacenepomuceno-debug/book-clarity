@@ -4,8 +4,9 @@ import { db } from "@/lib/db";
 import { hashPassword } from "@/auth/password";
 import { generateTotpSecret } from "@/auth/totp";
 import { writeAudit } from "@/audit/log";
+import { normalizePhone } from "@/auth/smsCode";
 
-export type NewUser = { email: string; name: string; role: Role };
+export type NewUser = { email: string; name: string; role: Role; /** Mobile number for text-message sign-in codes (optional). */ phone?: string | null };
 export type Provisioned = { email: string; name: string; role: Role; password: string; totpSecret: string | null; otpauthUrl: string | null };
 
 /**
@@ -18,13 +19,15 @@ export async function provisionUser(u: NewUser, opts: { reset?: boolean; actorId
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
   if (!name) throw new Error("Enter the person's name.");
   if (!["SUPER_ADMIN", "OWNER", "ADMIN"].includes(u.role)) throw new Error("Pick a role.");
+  const phone = u.phone?.trim() ? normalizePhone(u.phone) : null;
+  if (u.phone?.trim() && !phone) throw new Error("Enter a valid mobile number, e.g. (305) 555-0123.");
 
   if (!opts.reset && (await db.user.findUnique({ where: { email } }))) {
     throw new Error(`A user with ${email} already exists.`);
   }
   const password = randomBytes(12).toString("base64url");
   const totp = u.role === "ADMIN" ? null : generateTotpSecret(email);
-  const data = { name, role: u.role, passwordHash: await hashPassword(password), totpSecret: totp?.secret ?? null, totpEnabled: false, totpLastStep: null };
+  const data = { name, role: u.role, ...(u.phone !== undefined ? { phone } : {}), passwordHash: await hashPassword(password), totpSecret: totp?.secret ?? null, totpEnabled: false, totpLastStep: null };
   const user = await db.user.upsert({ where: { email }, update: data, create: { email, ...data } });
   await writeAudit({ actorId: opts.actorId ?? null, action: opts.reset ? "user_reset" : "user_created", entity: "User", entityId: user.id, after: { email, role: u.role } });
   return { email, name, role: u.role, password, totpSecret: totp?.secret ?? null, otpauthUrl: totp?.otpauthUrl ?? null };

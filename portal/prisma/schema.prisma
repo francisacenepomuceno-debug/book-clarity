@@ -55,7 +55,24 @@ model User {
   totpSecret   String?
   totpEnabled  Boolean  @default(false)
   totpLastStep Int?
+  /// Mobile number (E.164) for text-message sign-in codes. Set by the Super Admin, or by the person once signed in.
+  phone        String?
   createdAt    DateTime @default(now())
+  loginCodes   LoginCode[]
+}
+
+/// A one-time text-message sign-in code. Only a hash is kept; it expires, and works once.
+model LoginCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int       @default(0)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model Package {

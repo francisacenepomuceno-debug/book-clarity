@@ -5,6 +5,8 @@ import { fmtDate } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
 import { NewUserForm } from "./NewUserForm";
 import { ResetUserButton } from "./ResetUserButton";
+import { PhoneForm } from "./PhoneForm";
+import { ShowSetupButton } from "./ShowSetupButton";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +28,7 @@ export default async function UsersPage() {
         </section>
         <section className="panel">
           <table>
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Authenticator</th><th>Added</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Authenticator</th><th>Mobile (text codes)</th><th>Added</th><th></th></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id}>
@@ -34,8 +36,9 @@ export default async function UsersPage() {
                   <td>{u.email}</td>
                   <td>{u.role.replace("_", " ").toLowerCase()}</td>
                   <td>{u.role === "ADMIN" ? "not needed" : u.totpEnabled ? "in use" : "not used yet"}</td>
+                  <td>{u.role === "ADMIN" ? "not needed" : <PhoneForm userId={u.id} phone={u.phone ?? ""} />}</td>
                   <td>{fmtDate(u.createdAt)}</td>
-                  <td>{u.id !== viewer.id && <ResetUserButton userId={u.id} name={u.name} loginUrl={loginUrl} />}</td>
+                  <td>{u.id !== viewer.id && <ResetUserButton userId={u.id} name={u.name} loginUrl={loginUrl} />}{u.role !== "ADMIN" && !u.totpEnabled && u.id !== viewer.id && <ShowSetupButton userId={u.id} />}</td>
                 </tr>
               ))}
             </tbody>
