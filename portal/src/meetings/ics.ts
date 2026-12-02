@@ -21,7 +21,7 @@ function fold(line: string): string {
 
 export function buildSeriesIcs(opts: { title: string; description: string; meetings: IcsMeeting[]; now?: Date }): string {
   const stamp = utc(opts.now ?? new Date());
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Book Clarity//Meetings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${esc(opts.title)}`];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Book Clarity//Meetings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${esc(opts.title)}`, "REFRESH-INTERVAL;VALUE=DURATION:PT12H", "X-PUBLISHED-TTL:PT12H"];
   for (const m of opts.meetings) {
     const desc = [opts.description, m.location ? `Join on Zoom: ${m.location}` : ""].filter(Boolean).join("\n");
     lines.push(
