@@ -16,12 +16,12 @@ export type SeriesPlan = {
 };
 export type MeetingSeriesSettings = { timezone: string; plans: SeriesPlan[] };
 
-/** Jose and Alex's two collective calendars. Override with a "meetingSeries" row in Setting. */
+/** Jose and Alex's two collective calendars; Alex is the primary member, so meetings use his Zoom. Override with a "meetingSeries" row in Setting. */
 export const DEFAULT_MEETING_SERIES: MeetingSeriesSettings = {
   timezone: "America/New_York",
   plans: [
-    { calendarId: "Fy4Z1nfdADxyF2g7Brng", label: "monthly", everyMonths: 1, total: 12, assignedUserId: "2TUwWvsk7v5CGaMT2e0g" },
-    { calendarId: "bLCQqNi5fMd2olLcQcRU", label: "quarterly", everyMonths: 3, total: 4, assignedUserId: "2TUwWvsk7v5CGaMT2e0g" },
+    { calendarId: "Fy4Z1nfdADxyF2g7Brng", label: "monthly", everyMonths: 1, total: 12, assignedUserId: "APQgPxB1Lby7enKRnP33" },
+    { calendarId: "bLCQqNi5fMd2olLcQcRU", label: "quarterly", everyMonths: 3, total: 4, assignedUserId: "APQgPxB1Lby7enKRnP33" },
   ],
 };
 
