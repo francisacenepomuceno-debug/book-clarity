@@ -3,6 +3,7 @@
 import type { Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
+import { db } from "@/lib/db";
 import { bootstrapSuperAdmin, provisionUser, type Provisioned } from "@/users/provision";
 
 export type CreateUserState = { error?: string; created?: Provisioned };
@@ -35,4 +36,30 @@ export async function setupAction(_: CreateUserState, form: FormData): Promise<C
   if (!r.ok) return { error: r.error };
   const { ok: _ok, ...created } = r;
   return { created };
+}
+
+/**
+ * Super Admin: gives an existing user a new temporary password (and a new authenticator key, for Owners and Super
+ * Admins) when they never received their sign-in details or are locked out. Shown once, like a new user's.
+ * Not for your own account: that would sign you out of the only account that can fix it.
+ */
+export async function resetUserAction(_: CreateUserState, form: FormData): Promise<CreateUserState> {
+  let actor;
+  try {
+    actor = await requirePermission("users.manage");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { error: "You don't have permission to do that." };
+    throw e;
+  }
+  const id = String(form.get("userId") ?? "");
+  if (id === actor.id) return { error: "You can't reset your own sign-in here." };
+  const u = await db.user.findUnique({ where: { id } });
+  if (!u) return { error: "User not found." };
+  try {
+    const created = await provisionUser({ email: u.email, name: u.name, role: u.role }, { reset: true, actorId: actor.id });
+    revalidatePath("/settings/users");
+    return { created };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }

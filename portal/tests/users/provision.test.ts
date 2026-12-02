@@ -75,4 +75,23 @@ describe("createUserAction", () => {
     await createUserAction({}, form());
     expect((await createUserAction({}, form())).error).toMatch(/already exists/);
   });
+  it("the Super Admin can give someone a new password; the old one stops working; not for themselves; Owners can't", async () => {
+    const { createUserAction, resetUserAction } = await import("@/users/actions");
+    sessionRef.current = { user: { id: "s", email: "s@x.co", name: "S", role: "SUPER_ADMIN", totpEnabled: true }, twoFactorVerified: true };
+    const first = await createUserAction({}, form());
+    const u = await db.user.findUniqueOrThrow({ where: { email: "albert@bookclarity.com" } });
+    const f = new FormData();
+    f.set("userId", u.id);
+    const r = await resetUserAction({}, f);
+    expect(r.created?.password).toBeTruthy();
+    expect(r.created?.password).not.toBe(first.created?.password);
+    const after = await db.user.findUniqueOrThrow({ where: { id: u.id } });
+    expect(await verifyPassword(r.created!.password, after.passwordHash!)).toBe(true);
+    expect(await verifyPassword(first.created!.password, after.passwordHash!)).toBe(false);
+    const self = new FormData();
+    self.set("userId", "s");
+    expect((await resetUserAction({}, self)).error).toMatch(/own/);
+    sessionRef.current = { user: { id: "o", email: "o@x.co", name: "O", role: "OWNER", totpEnabled: true }, twoFactorVerified: true };
+    expect(await resetUserAction({}, f)).toEqual({ error: "You don't have permission to do that." });
+  });
 });
