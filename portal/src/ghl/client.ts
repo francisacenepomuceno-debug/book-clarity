@@ -63,6 +63,8 @@ export type GhlCalendarEvent = {
   startTime: string;
   appointmentStatus?: string | null;
   deleted?: boolean | null;
+  /** The meeting's location, e.g. its Zoom link. */
+  address?: string | null;
 };
 
 /** Appointments on one of Book Clarity's calendars between two times (needs calendars/events.readonly). */
@@ -117,7 +119,7 @@ export async function ghlFreeSlots(calendarId: string, from: Date, to: Date, tim
 export async function ghlCreateAppointment(
   i: { calendarId: string; contactId: string; startTime: string; assignedUserId?: string; title?: string; notify?: boolean },
   f: typeof fetch = fetch,
-): Promise<string> {
+): Promise<{ id: string; address: string | null }> {
   const body: Record<string, unknown> = {
     calendarId: i.calendarId,
     locationId: process.env.GHL_LOCATION_ID!.trim(),
@@ -129,6 +131,6 @@ export async function ghlCreateAppointment(
   };
   if (i.assignedUserId) body.assignedUserId = i.assignedUserId;
   if (i.title) body.title = i.title;
-  const r = await call<{ id: string }>("/calendars/events/appointments", body, f);
-  return r.id;
+  const r = await call<{ id: string; address?: string | null }>("/calendars/events/appointments", body, f);
+  return { id: r.id, address: r.address ?? null };
 }

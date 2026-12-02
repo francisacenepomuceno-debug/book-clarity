@@ -488,6 +488,10 @@ model MeetingSeries {
   /// Meetings in the whole series, the client's first one included.
   total         Int
   summarySentAt DateTime?
+  /// Zoom link of the client's own first meeting (the later ones are on each item).
+  firstAddress  String?
+  /// Unguessable key for the one calendar file that holds every meeting of this series.
+  icsToken      String              @unique @default(uuid())
   createdAt     DateTime            @default(now())
   items         MeetingSeriesItem[]
 
@@ -512,6 +516,8 @@ model MeetingSeriesItem {
   note        String?
   /// Set while a run is booking this meeting, so two overlapping runs never book it twice.
   claimedAt   DateTime?
+  /// The meeting's Zoom link, as GHL created it.
+  address     String?
 
   @@unique([seriesId, sequence])
 }
