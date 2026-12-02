@@ -101,7 +101,10 @@ const fmt = (d: Date, tz: string) =>
 export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = {}): Promise<SeriesResult> {
   const now = opts.now ?? new Date();
   const result: SeriesResult = { newSeries: 0, booked: 0, missed: 0, stillPending: 0, failed: 0 };
-  if (!ghlConfigured() && !(deps.events && deps.slots && deps.create)) return { ...result, skipped: "GHL not connected" };
+  if (!ghlConfigured() && !(deps.events && deps.slots && deps.create)) {
+    const missing = ["GHL_API_TOKEN", "GHL_LOCATION_ID"].filter((k) => !process.env[k]);
+    return { ...result, skipped: `GHL not connected: ${missing.join(" and ")} not set in this environment` };
+  }
   const settings = await getMeetingSeriesSettings();
   const fetchEvents = deps.events ?? ((id: string, from: Date, to: Date) => ghlCalendarEvents(id, from, to));
   const freeSlots = deps.slots ?? ghlFreeSlots;

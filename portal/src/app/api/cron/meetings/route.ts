@@ -10,7 +10,11 @@ export async function GET(req: Request): Promise<Response> {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
   try {
-    return Response.json(await syncMeetingSeries());
+    const r = await syncMeetingSeries();
+    // Quiet when there is nothing to do; otherwise say what happened, and why when the run was skipped.
+    if (r.skipped) console.warn(`[meetings-cron] skipped: ${r.skipped}`);
+    else if (r.newSeries || r.booked || r.missed || r.failed) console.log(`[meetings-cron] ${JSON.stringify(r)}`);
+    return Response.json(r);
   } catch (e) {
     console.error("[meetings-cron] failed:", (e as Error).message);
     return Response.json({ error: (e as Error).message }, { status: 500 });
