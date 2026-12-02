@@ -40,5 +40,12 @@ export async function onSubscriptionChanged(sub: Stripe.Subscription, deleted: b
     // A new package for a client whose earlier subscription had ended: they're a client again, on this one.
     await db.client.update({ where: { id: client.id }, data: { stripeSubscriptionId: sub.id, subscriptionStatus: sub.status, endedAt: null } });
   }
+  // A pause set in Stripe directly (not the portal's non-payment suspension) shows up here too, and so does its end.
+  if (isMain && !ended) {
+    const stripePaused = !!sub.pause_collection && sub.metadata?.bc_suspended !== "1";
+    const now = await db.client.findUnique({ where: { id: client.id }, select: { pausedAt: true, suspendedAt: true } });
+    if (stripePaused && !now?.pausedAt && !now?.suspendedAt) await db.client.update({ where: { id: client.id }, data: { pausedAt: new Date() } });
+    else if (!sub.pause_collection && now?.pausedAt) await db.client.update({ where: { id: client.id }, data: { pausedAt: null, pausedNote: null } });
+  }
   await refreshClientStatus(client.id);
 }

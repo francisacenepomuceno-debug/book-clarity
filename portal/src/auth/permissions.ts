@@ -12,6 +12,7 @@ export const ALL_PERMISSIONS = [
   "commissions.view",
   "commissions.markPaid",
   "ace.manage",
+  "clients.pause",
   "reports.view",
   "audit.view",
   "settings.manage",
