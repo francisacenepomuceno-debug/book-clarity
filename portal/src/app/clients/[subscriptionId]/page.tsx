@@ -14,6 +14,7 @@ import { OnboardingSection } from "./OnboardingSection";
 import { MergeSection } from "./MergeSection";
 import { SuspensionSection } from "./SuspensionSection";
 import { PauseSection } from "./PauseSection";
+import { CancelSection } from "./CancelSection";
 import { PortalClientPage } from "./PortalClientPage";
 import { DiscountForm } from "./DiscountForm";
 import { subscriptionRef, subscriptionsOf } from "@/clients/subscriptions";
@@ -195,6 +196,7 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
         )}
         {client && <SuspensionSection clientId={client.id} role={viewer.role} />}
         {client && <PauseSection clientId={client.id} role={viewer.role} />}
+        {client && <CancelSection clientId={client.id} role={viewer.role} />}
         {client && <OnboardingSection clientId={client.id} role={viewer.role} />}
         {client && <MergeSection clientId={client.id} role={viewer.role} />}
         {client && <NotesSection clientId={client.id} role={viewer.role} />}
