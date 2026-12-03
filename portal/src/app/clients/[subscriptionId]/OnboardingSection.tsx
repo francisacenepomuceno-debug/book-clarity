@@ -2,6 +2,7 @@ import type { Role } from "@prisma/client";
 import { can } from "@/auth/permissions";
 import { db } from "@/lib/db";
 import { nextStep, stepLabel } from "@/domain/onboarding";
+import { SendIntakeButton } from "./SendIntakeButton";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 
 /** Onboarding progress, agreement and questionnaire answers for staff. */
@@ -23,14 +24,15 @@ export async function OnboardingSection({ clientId, role }: { clientId: string; 
         {o.quickbooks && <> · QuickBooks: {o.quickbooks}</>}
       </p>
       {intake.length > 0 && (
-        <details>
-          <summary>Questionnaire answers ({fmtDate(o.intakeAt)})</summary>
+        <div>
+          <h4>Intake form answers{o.intakeAt ? ` (submitted ${fmtDate(o.intakeAt)})` : ""}</h4>
           <dl className="answers">
             {intake.map((a, i) => (
               <div key={i}><dt>{a.question}</dt><dd>{a.answer || <span className="muted">—</span>}</dd></div>
             ))}
           </dl>
-        </details>
+          <SendIntakeButton onboardingId={o.id} />
+        </div>
       )}
     </section>
   );

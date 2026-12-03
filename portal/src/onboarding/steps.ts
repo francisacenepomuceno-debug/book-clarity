@@ -1,5 +1,7 @@
 import type { Client, Onboarding, Package } from "@prisma/client";
 import { db } from "@/lib/db";
+import { requirePermission } from "@/auth/permissions";
+import { randomUUID } from "node:crypto";
 import { nextStep, type OnboardingStep } from "@/domain/onboarding";
 import { aceTemplate, renderContract, sha256, waivedFeeTemplate } from "@/domain/contract";
 import { contractFor } from "@/packages/contracts";
@@ -193,17 +195,31 @@ export async function saveIntake(token: string, answers: Record<string, string>,
 }
 
 /** Tells the office inbox the intake is done, with every answer. Never blocks the client's submission. */
-async function emailIntakeToOffice(onboardingId: string, answers: { question: string; answer: string }[]): Promise<void> {
+async function emailIntakeToOffice(onboardingId: string, answers: { question: string; answer: string }[], resend = false): Promise<boolean> {
   try {
     const to = (await getOnboardingSettings()).contractCopyEmail;
-    if (!to) return;
+    if (!to) return false;
     const o = await db.onboarding.findUnique({ where: { id: onboardingId }, include: { client: true } });
-    if (!o) return;
+    if (!o) return false;
     const t = templates.intakeSubmittedStaff({ clientName: o.client.name, answers, url: `${baseUrl()}/clients/${o.client.stripeSubscriptionId ?? o.clientId}` });
-    await sendNotice({ key: `intake-submitted-staff:${o.id}`, kind: "intake-submitted-staff", clientId: o.clientId, to: { name: "Book Clarity", email: to }, email: t });
+    const key = resend ? `intake-submitted-staff:${o.id}:resend:${randomUUID()}` : `intake-submitted-staff:${o.id}`;
+    return (await sendNotice({ key, kind: "intake-submitted-staff", clientId: o.clientId, to: { name: "Book Clarity", email: to }, email: t })) === "SENT";
   } catch (e) {
     console.warn("[onboarding] intake office email failed", e);
+    return false;
   }
+}
+
+/** Staff: email the office inbox the answers a client already submitted (each send is its own notice). */
+export async function resendIntakeToOffice(onboardingId: string): Promise<ActionResult<{ sentTo: string }>> {
+  await requirePermission("onboarding.view");
+  const o = await db.onboarding.findUnique({ where: { id: onboardingId } });
+  const answers = (o?.intake ?? []) as { question: string; answer: string }[];
+  if (!o?.intakeAt || !answers.length) return { ok: false, error: "This client hasn't submitted the intake form yet." };
+  const to = (await getOnboardingSettings()).contractCopyEmail;
+  if (!to) return { ok: false, error: "No office email is set in Settings → Onboarding." };
+  const sent = await emailIntakeToOffice(onboardingId, answers, true);
+  return sent ? { ok: true, sentTo: to } : { ok: false, error: "The email wasn't sent. Check that Client notices is ON and GHL is connected (Launch page)." };
 }
 
 /**
