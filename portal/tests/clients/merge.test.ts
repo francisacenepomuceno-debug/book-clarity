@@ -33,11 +33,18 @@ describe("merge clients", () => {
     expect(await db.client.findUnique({ where: { id: direct } })).toBeNull();
     const k = await db.client.findUniqueOrThrow({ where: { id: ace }, include: { onboarding: true } });
     expect(k).toMatchObject({ name: "Deborah Yorke", companyName: "Juke N Jive Braselton", stripeSubscriptionId: "sub_J", stripeCustomerId: "cus_J", aceSlotId: "slot1", type: "ACE" });
+    expect(k.continuationDecision).toBe("CONTINUING");
     expect(await db.invoice.count({ where: { clientId: ace } })).toBe(1);
     expect(await db.clientNote.count({ where: { clientId: ace } })).toBe(1);
     expect((await db.clientSubscription.findUniqueOrThrow({ where: { stripeSubscriptionId: "sub_J" } })).clientId).toBe(ace);
     expect(await db.aceSlot.findUniqueOrThrow({ where: { id: "slot1" } })).toMatchObject({ clientId: ace });
     expect(await db.auditLog.count({ where: { action: "clients_merged" } })).toBe(1);
+  });
+
+  it("an ACE client marked ending becomes continuing, with no end date, when a live subscription is merged in", async () => {
+    await db.client.update({ where: { id: ace }, data: { continuationDecision: "ENDING", endedAt: new Date("2026-12-01") } });
+    await mergeClients(ace, direct);
+    expect(await db.client.findUniqueOrThrow({ where: { id: ace } })).toMatchObject({ continuationDecision: "CONTINUING", endedAt: null });
   });
 
   it("when both have a main package, the duplicate's becomes an extra package", async () => {
