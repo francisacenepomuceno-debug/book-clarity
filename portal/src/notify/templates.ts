@@ -254,6 +254,17 @@ export const templates = {
     };
   },
 
+  onboardingIntakeReminder(i: { name: string; url: string }): Message {
+    return {
+      subject: "Reminder: your Book Clarity intake form",
+      html: html(
+        [`Hi ${esc(firstName(i.name))},`, "A quick reminder that your intake form is still waiting. It only takes a few minutes, and our team needs it to get your books started. You can pick up right where you left off."],
+        { label: "Fill in the intake form", url: i.url },
+      ),
+      sms: sms(`Book Clarity: a quick reminder to fill in your intake form. It only takes a few minutes: ${i.url}`),
+    };
+  },
+
   onboardingNudge(i: { name: string; step: string; url: string }): Message {
     return {
       subject: "Finish setting up with Book Clarity",

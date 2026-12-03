@@ -89,7 +89,7 @@ describe("onboarding reminders", () => {
     const c3 = await db.client.create({ data: { name: "C", email: "c@x.co" } });
     await db.onboarding.create({ data: { clientId: c3.id, completedAt: now, lastProgressAt: new Date(now.getTime() - 9 * DAY) } });
     const r = await runDaily(now);
-    expect(r.onboarding).toEqual({ nudges: 0, countersignReminders: 0 });
+    expect(r.onboarding).toEqual({ nudges: 0, countersignReminders: 0, intakeReminders: 0 });
     expect(await db.notification.count()).toBe(0);
   });
 });
