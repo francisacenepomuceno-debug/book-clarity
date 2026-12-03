@@ -48,12 +48,12 @@ export function WaiveFeeButton({ onboardingId }: { onboardingId: string }) {
   );
 }
 
-export function ResendLinkButton({ onboardingId }: { onboardingId: string }) {
+export function ResendLinkButton({ onboardingId, label = "Resend link" }: { onboardingId: string; label?: string }) {
   const [s, action, pending] = useActionState<StartFormResult & { sentTo?: string }, FormData>(resendLinkAction, {});
   return (
     <form action={action} style={{ display: "block", marginTop: 4 }}>
       <input type="hidden" name="onboardingId" value={onboardingId} />
-      <button className="secondary" disabled={pending} style={{ padding: "2px 8px" }}>{pending ? "Sending…" : "Resend link"}</button>
+      <button className="secondary" disabled={pending} style={{ padding: "2px 8px" }}>{pending ? "Sending…" : label}</button>
       {s.ok && <span className="form-ok"> Sent{s.sentTo ? ` to ${s.sentTo}` : ""}.</span>}
       {s.error && <span className="form-error"> {s.error}</span>}
     </form>

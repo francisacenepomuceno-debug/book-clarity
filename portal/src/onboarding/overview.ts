@@ -19,6 +19,10 @@ export type OnboardingRow = {
   callStatus: string | null;
   signedAt: Date | null;
   countersignedAt: Date | null;
+  completedAt: Date | null;
+  feeInvoiceId: string | null;
+  /** When we last emailed them an onboarding notice (invite, nudge, reminder). */
+  lastNoticeAt: Date | null;
   link: string;
   /** Onboarding fee not yet paid or under way (an Owner can still waive it). */
   feeWaivable: boolean;
@@ -32,6 +36,13 @@ export async function listOnboardings(): Promise<OnboardingRow[]> {
     include: { client: { include: { package: true } } },
     orderBy: { createdAt: "desc" },
   });
+  const notices = await db.notification.findMany({
+    where: { clientId: { in: rows.map((o) => o.clientId) }, kind: { startsWith: "onboarding" }, NOT: { kind: { endsWith: "-staff" } }, status: "SENT" },
+    select: { clientId: true, sentAt: true },
+    orderBy: { sentAt: "desc" },
+  });
+  const lastNotice = new Map<string, Date>();
+  for (const n of notices) if (n.clientId && n.sentAt && !lastNotice.has(n.clientId)) lastNotice.set(n.clientId, n.sentAt);
   return rows.map((o) => ({
     onboardingId: o.id,
     clientId: o.clientId,
@@ -48,6 +59,9 @@ export async function listOnboardings(): Promise<OnboardingRow[]> {
     callStatus: o.callStatus,
     signedAt: o.signedAt,
     countersignedAt: o.countersignedAt,
+    completedAt: o.completedAt,
+    feeInvoiceId: o.feeInvoiceId,
+    lastNoticeAt: lastNotice.get(o.clientId) ?? null,
     link: onboardingLink(o.id),
     feeCents: o.onboardingFeeCents,
     feeWaivable: o.client.type === "DIRECT" && !o.feePaidAt && !o.feeSubmittedAt && !o.feeInvoiceId && !o.completedAt && (o.onboardingFeeCents ?? 1) > 0,
