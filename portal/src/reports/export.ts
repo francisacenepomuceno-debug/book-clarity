@@ -2,8 +2,9 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { bucketsBetween, change, periodOf, previous, type Period } from "@/domain/periods";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
+import { messageKindLabel } from "@/notify/log";
 import { liveActiveAndMrr, type LiveRow } from "@/reports/live";
-import { accounting, clientCounts, cohorts, funnel, mrrBridge, receivables, FUNNEL_STEPS } from "@/reports/more";
+import { accounting, clientCounts, cohorts, commissionLiability, funnel, lifetime, mrrBridge, noticeDelivery, onboardingFees, pauses, receivables, FUNNEL_STEPS } from "@/reports/more";
 import { AGING_BUCKETS, fmtPct } from "@/domain/finance";
 import { activeAndMrr, aceContinuation, belowListPrice, commissionsReport, discountsGiven, endedClients, expectedVsCollected, newClients, revenue, withPrevious } from "@/reports/queries";
 
@@ -30,7 +31,13 @@ export const REPORT_ABOUT: Record<string, string> = {
   discounts: "Every way a client paid less than the normal price.",
   commissions: "How much commission was earned, and how much has been paid out.",
   receivables: "Who owes us money right now, and how late it is.",
-  retention: "How many clients we keep and lose, and why monthly recurring revenue moved.",
+  retention: "How many clients we keep and lose.",
+  "mrr-movement": "Why monthly recurring revenue went up or down, one reason at a time.",
+  lifetime: "How long clients stay and how much each one is worth over time.",
+  pauses: "Who is paused, for how long, and how much monthly money is on hold.",
+  "onboarding-fees": "Start-up fees collected, waived and still owed.",
+  "commission-liability": "Commission we owe now and what we expect to owe in the next 12 months.",
+  notices: "Which emails and texts went out, and which did not.",
   funnel: "Of the clients we start onboarding, how many get to each step, and where they stop.",
   "month-end": "Everything the bookkeeper needs to close the month.",
   "year-end": "Everything the bookkeeper and tax preparer need for the year.",
@@ -48,8 +55,14 @@ export const REPORTS = [
   { key: "discounts", title: "Discounts given" },
   { key: "commissions", title: "Commissions" },
   { key: "receivables", title: "Money owed to us (aging)" },
-  { key: "retention", title: "Churn, retention and MRR movement" },
+  { key: "retention", title: "Churn and retention" },
+  { key: "mrr-movement", title: "MRR movement (the bridge)" },
+  { key: "lifetime", title: "Client lifetime value and tenure" },
+  { key: "pauses", title: "Paused clients" },
   { key: "funnel", title: "Onboarding funnel" },
+  { key: "onboarding-fees", title: "Onboarding fees" },
+  { key: "commission-liability", title: "Commission owed and forecast" },
+  { key: "notices", title: "Notice delivery" },
 ] as const;
 /** Accounting packs: one period each, not part of "Everything". */
 export const ACCOUNTING = [
@@ -304,7 +317,7 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
       ];
     }
     case "retention": {
-      const [cur, prev, co, bridge] = await Promise.all([clientCounts(p, now), clientCounts(previous(p), now), cohorts(p, now), mrrBridge(p, now)]);
+      const [cur, prev, co] = await Promise.all([clientCounts(p, now), clientCounts(previous(p), now), cohorts(p, now)]);
       const counts = compare("Clients", p, previous(p), [
         ["Clients at the start", cur.opening, prev.opening, false],
         ["New clients", cur.started, prev.started, false],
@@ -312,6 +325,19 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
         ["Clients at the end", cur.closing, prev.closing, false],
       ], now);
       counts.rows.push(["Churn rate (left ÷ at the start)", fmtPct(cur.churnPct), fmtPct(prev.churnPct), ""]);
+      return [
+        withHelp(counts, [
+          "“Clients at the start” and “at the end” are the clients we had on the first and last moment of this time.",
+          "“Churn rate” is the clients who left divided by the clients we had at the start. Lower is better.",
+        ]),
+        withHelp({ title: "Keeping clients, by the month they started", columns: ["Started in", "Clients", "Still with us", "Kept"], rows: co.map((c) => [c.label, String(c.started), String(c.stillHere), fmtPct(c.retentionPct)]) }, [
+          "For each of the last 12 months: how many clients started, and how many of them are still with us today.",
+          "Older months have had more time to lose clients, so compare months that are close in age.",
+        ]),
+      ];
+    }
+    case "mrr-movement": {
+      const bridge = await mrrBridge(p, now);
       const m = bridge.moves;
       const money = (n: number) => formatUsd(n);
       const signed = (n: number) => (n < 0 ? `−${formatUsd(-n)}` : formatUsd(n));
@@ -326,21 +352,112 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
         [`Monthly money in ${bridge.closingLabel}${bridge.closingPartial ? " (so far)" : ""}`, "", money(bridge.closingCents)],
       ];
       return [
-        withHelp(counts, [
-          "“Clients at the start” and “at the end” are the clients we had on the first and last moment of this time.",
-          "“Churn rate” is the clients who left divided by the clients we had at the start. Lower is better.",
-        ]),
         withHelp({ title: "Why monthly money (MRR) moved", columns: ["What happened", "Clients", "Amount"], rows: bridgeRows }, [
           "This explains the change in monthly recurring revenue, one kind of change per line, so the lines add up to the end number.",
           "For a week or a month it compares the month before with the month of the period. For a year it compares last December with the last month of the year.",
           "“Not billed yet or skipped a month” is a client who was billed last month but has no bill yet this month, and has not left or paused. Usually it is timing, so look at it before calling it a loss.",
           "Monthly money here is the package money on bills sent in that month, after discounts.",
         ]),
-        withHelp({ title: "What changed, client by client", columns: ["Client", "What happened", "Before", "After"], rows: bridge.clients.map((c) => [c.name, ({ new: "New or returning", expansion: "Pays more", contraction: "Pays less", cancelled: "Left", paused: "Paused", unbilled: "Not billed yet or skipped", flat: "" } as Record<string, string>)[c.move], money(c.fromCents), money(c.toCents)]) }, ["Biggest changes first."]),
-        withHelp({ title: "Keeping clients, by the month they started", columns: ["Started in", "Clients", "Still with us", "Kept"], rows: co.map((c) => [c.label, String(c.started), String(c.stillHere), fmtPct(c.retentionPct)]) }, [
-          "For each of the last 12 months: how many clients started, and how many of them are still with us today.",
-          "Older months have had more time to lose clients, so compare months that are close in age.",
+        withHelp({ title: "What changed, client by client", columns: ["Client", "What happened", "Before", "After"], rows: bridge.clients.map((c) => [c.name, ({ new: "New or returning", expansion: "Pays more", contraction: "Pays less", cancelled: "Left", paused: "Paused", unbilled: "Not billed yet or skipped", flat: "" } as Record<string, string>)[c.move], money(c.fromCents), money(c.toCents)]) }, ["Biggest changes first."])
+      ];
+    }
+    case "lifetime": {
+      const r = await lifetime(now);
+      const mo = (n: number | null) => (n === null ? "-" : (Math.round(n * 10) / 10).toString());
+      const usd = (n: number | null) => (n === null ? "-" : formatUsd(Math.round(n)));
+      const row = (l: string, x: Awaited<ReturnType<typeof lifetime>>["all"]) => [l, String(x.clients), String(x.active), mo(x.avgTenure), mo(x.avgTenureLeft), usd(x.avgPaidCents), usd(x.perMonthCents)];
+      return [
+        withHelp({
+          title: "Tenure and lifetime value, by client type and package",
+          columns: ["Group", "Clients", "Still with us", "Average months with us", "Average months (clients who left)", "Average paid per client", "Average paid per month"],
+          rows: [...r.groups.map((g) => row(g.group, g)), row("Total, all clients", r.all)],
+        }, [
+          "This looks at every client from the day they started until today (or the day they left). It does not change with the time you picked.",
+          "“Average paid per client” is everything a client has paid us so far, after refunds and without sales tax. It is a good guide to what a client is worth.",
+          "“Average paid per month” is total paid divided by total months. Multiply it by how long you expect a client to stay to estimate lifetime value.",
+          "ACE prepaid money is paid by ACE in batches, not by each client, so ACE clients only show what they paid themselves.",
         ]),
+        withHelp({ title: "Top clients by money paid", columns: ["Client", "Group", "Months with us", "Paid so far", "Status"], rows: r.top.map((c) => [c.name, c.group, mo(c.months), formatUsd(c.paidCents), c.active ? "Active" : "Left"]) }, ["The 15 clients who have paid us the most."]),
+      ];
+    }
+    case "pauses": {
+      const r = await pauses(p, now);
+      return [
+        withHelp({
+          title: "Paused clients right now",
+          columns: ["Client", "Paused since", "Days paused", "Monthly money on hold", "Reason"],
+          rows: [...r.lines.map((l) => [l.name, fmtDate(l.since), String(l.days), formatUsd(l.mrrCents), l.note || "-"]), ...(r.lines.length ? [["Total", "", r.avgDays === null ? "" : `${r.avgDays} on average`, formatUsd(r.mrrOnHoldCents), ""]] : [])],
+        }, [
+          "A paused client is not billed and earns no commission until an Owner resumes them.",
+          "“Monthly money on hold” is what their latest bill was, or the package price if they have no bill yet.",
+          "This list is as of today.",
+        ]),
+        {
+          title: `Pauses and resumes in ${p.label}`,
+          columns: ["Line", "Number"],
+          rows: [["Clients paused", String(r.pausedInPeriod)], ["Clients resumed", String(r.resumedInPeriod)]],
+          help: ["Counted from the activity log on the day the pause or resume happened."],
+        },
+      ];
+    }
+    case "onboarding-fees": {
+      const [cur, prev] = [await onboardingFees(p, now), await onboardingFees(previous(p), now)];
+      return [
+        withHelp(compare("Onboarding fees", p, previous(p), [
+          ["Fees collected", cur.collectedCents, prev.collectedCents, true],
+          ["Clients who paid the fee", cur.collectedCount, prev.collectedCount, false],
+          ["Fees waived (list price)", cur.waivedCents, prev.waivedCents, true],
+          ["Clients with the fee waived", cur.waivedCount, prev.waivedCount, false],
+        ], now), [
+          "“Fees collected” is start-up fee money that arrived in this time.",
+          "“Waived” counts Direct clients who started in this time with no fee. The amount is the package's normal fee, so it shows what we gave up.",
+        ]),
+        withHelp({ title: "Fees still owed (as of today)", columns: ["Client", "Fee", "Started", "Days since start", "Where it is"], rows: [...cur.outstanding.map((o) => [o.client, formatUsd(o.cents), fmtDate(o.startedAt), String(o.days), o.state]), ...(cur.outstanding.length ? [["Total", formatUsd(cur.outstanding.reduce((n, o) => n + o.cents, 0)), "", "", ""]] : [])] }, [
+          "Direct clients whose fee has not been paid yet, longest wait first. “Payment clearing” means a bank payment is on its way.",
+        ]),
+        withHelp({ title: `Fees collected in ${p.label}`, columns: ["Client", "Paid on", "Fee"], rows: cur.collected.map((c) => [c.client, fmtDate(c.paidAt), formatUsd(c.cents)]) }, ["Each start-up fee that arrived in this time, and the day it arrived."]),
+        withHelp({ title: `Fees waived for clients who started in ${p.label}`, columns: ["Client", "Started", "Normal fee"], rows: cur.waived.map((w) => [w.client, fmtDate(w.startedAt), w.listCents === null ? "-" : formatUsd(w.listCents)]) }, ["Direct clients who started in this time with no start-up fee, and what the fee normally is."]),
+      ];
+    }
+    case "commission-liability": {
+      const r = await commissionLiability(p, now);
+      return [
+        withHelp({
+          title: "Commission we owe right now",
+          columns: ["Executive", "Owed", "Oldest unpaid month"],
+          rows: [...r.owedRows.map((o) => [o.name, formatUsd(o.cents), o.oldest]), ...(r.owedRows.length ? [["Total owed", formatUsd(r.owedCents), ""]] : [])],
+        }, [
+          "This is commission that was earned but is on a statement we have not marked paid. It is as of today.",
+          "A minus number means clawbacks are larger than earnings for that executive.",
+        ]),
+        withHelp({
+          title: "Commission we expect to owe in the next 12 months",
+          columns: ["Month", "Expected commission", "Already earned this month"],
+          rows: [...r.forecast.map((f) => [f.month, formatUsd(f.cents), f.earnedSoFarCents ? formatUsd(f.earnedSoFarCents) : "-"]), ["Total", formatUsd(r.forecastCents), ""]],
+        }, [
+          "This follows each client who still has paid months left in the commission window, at the amount of their latest bill.",
+          "It assumes every active client keeps paying and nobody new joins, so it will go down over time. New clients and price changes are not in it.",
+          "Paused clients and clients who have left are not counted.",
+        ]),
+      ];
+    }
+    case "notices": {
+      const [cur, prev] = [await noticeDelivery(p), await noticeDelivery(previous(p))];
+      const label = (k: string) => messageKindLabel(k);
+      const t = compare("Notices", p, previous(p), [
+        ["Sent", cur.totals.sent, prev.totals.sent, false],
+        ["Not sent (skipped)", cur.totals.skipped, prev.totals.skipped, false],
+        ["Failed", cur.totals.failed, prev.totals.failed, false],
+      ], now);
+      return [
+        withHelp(t, [
+          "A notice is an email or text the portal sends for you, like an onboarding link or a payment reminder.",
+          "“Not sent (skipped)” means the portal chose not to send it, for example because Client notices were switched off or the client has no email.",
+          "“Failed” means we tried and the message provider refused it.",
+        ]),
+        withHelp({ title: "By type of notice", columns: ["Notice", "Sent", "Skipped", "Failed"], rows: cur.byKind.map((k) => [label(k.kind), String(k.sent), String(k.skipped), String(k.failed)]) }, ["How many of each kind of notice went out, were skipped or failed in this time."]),
+        withHelp({ title: "Notices that did not go out", columns: ["Date", "Notice", "Client", "Status", "To", "Why"], rows: cur.problems.map((n) => [fmtDate(n.at), label(n.kind), n.client, n.status === "FAILED" ? "Failed" : "Skipped", n.to || "-", n.why || "-"]) }, ["Each one needs a look. A client who never got their link will not move forward."]),
+        withHelp({ title: "Clients who started onboarding but never got their link", columns: ["Client", "Started", "Email"], rows: cur.noInvite.map((o) => [o.client, fmtDate(o.startedAt), o.email || "-"]) }, ["Clients started in this time with no sent onboarding invite. Use “Resend link” on the Onboarding page."]),
       ];
     }
     case "funnel": {

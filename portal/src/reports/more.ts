@@ -192,3 +192,139 @@ export async function accounting(p: Period) {
     ledger: lines,
   };
 }
+
+/* ---------- Notice delivery ---------- */
+
+export async function noticeDelivery(p: Period) {
+  const [notes, onboardings] = await Promise.all([
+    db.notification.findMany({ where: { createdAt: inPeriod(p) }, orderBy: { createdAt: "desc" } }),
+    db.onboarding.findMany({ where: { createdAt: inPeriod(p) }, include: { client: true } }),
+  ]);
+  const byKind = new Map<string, { sent: number; skipped: number; failed: number; pending: number }>();
+  for (const n of notes) {
+    const r = byKind.get(n.kind) ?? { sent: 0, skipped: 0, failed: 0, pending: 0 };
+    if (n.status === "SENT") r.sent++; else if (n.status === "SKIPPED") r.skipped++; else if (n.status === "FAILED") r.failed++; else r.pending++;
+    byKind.set(n.kind, r);
+  }
+  const totals = { sent: 0, skipped: 0, failed: 0, pending: 0 };
+  for (const r of byKind.values()) { totals.sent += r.sent; totals.skipped += r.skipped; totals.failed += r.failed; totals.pending += r.pending; }
+  const problems = notes.filter((n) => n.status === "FAILED" || n.status === "SKIPPED");
+  const clients = await db.client.findMany({ where: { id: { in: [...new Set(problems.flatMap((n) => (n.clientId ? [n.clientId] : [])))] } } });
+  const nameOf = new Map(clients.map((c) => [c.id, c.companyName || c.name]));
+  const invites = await db.notification.findMany({ where: { kind: "onboarding-invite", status: "SENT", clientId: { in: onboardings.map((o) => o.clientId) } }, select: { clientId: true } });
+  const invited = new Set(invites.map((i) => i.clientId));
+  return {
+    byKind: [...byKind].map(([kind, v]) => ({ kind, ...v })).sort((a, b) => a.kind.localeCompare(b.kind)),
+    totals,
+    problems: problems.map((n) => ({ at: n.createdAt, kind: n.kind, client: n.clientId ? nameOf.get(n.clientId) ?? "Unknown client" : "-", status: n.status, why: n.error ?? "", to: n.to ?? "" })),
+    noInvite: onboardings.filter((o) => !invited.has(o.clientId)).map((o) => ({ client: o.client.companyName || o.client.name, startedAt: o.createdAt, email: o.client.email ?? "" })),
+  };
+}
+
+/* ---------- Client lifetime value and tenure ---------- */
+
+const MONTH_MS = 30.44 * DAY;
+
+export async function lifetime(now: Date) {
+  const [starts, invoices, clients] = await Promise.all([
+    clientStarts(),
+    db.invoice.findMany({ where: { status: "paid", kind: { not: "ACE_BATCH" }, clientId: { not: null } }, select: { clientId: true, amountPaidCents: true, refundedCents: true, taxCents: true } }),
+    db.client.findMany({ select: { id: true, companyName: true, name: true } }),
+  ]);
+  const paid = new Map<string, number>();
+  for (const i of invoices) add(paid, i.clientId!, i.amountPaidCents - i.refundedCents - i.taxCents);
+  const nameOf = new Map(clients.map((c) => [c.id, c.companyName || c.name]));
+  const rows = starts.map((c) => {
+    const end = c.endedAt ?? now;
+    const months = Math.max(0, (end.getTime() - c.date.getTime()) / MONTH_MS);
+    return { id: c.id, name: nameOf.get(c.id) ?? c.name, group: `${c.type === "ACE" ? "ACE" : "Direct"}: ${c.packageName}`, active: !c.endedAt, months, paidCents: paid.get(c.id) ?? 0 };
+  });
+  const summarize = (list: typeof rows) => {
+    const left = list.filter((r) => !r.active);
+    const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+    const totalMonths = list.reduce((n, r) => n + r.months, 0);
+    return {
+      clients: list.length,
+      active: list.length - left.length,
+      avgTenure: avg(list.map((r) => r.months)),
+      avgTenureLeft: avg(left.map((r) => r.months)),
+      avgPaidCents: avg(list.map((r) => r.paidCents)),
+      perMonthCents: totalMonths > 0 ? list.reduce((n, r) => n + r.paidCents, 0) / totalMonths : null,
+    };
+  };
+  const groups = [...new Set(rows.map((r) => r.group))].sort().map((g) => ({ group: g, ...summarize(rows.filter((r) => r.group === g)) }));
+  return { all: summarize(rows), groups, top: [...rows].sort((a, b) => b.paidCents - a.paidCents).slice(0, 15) };
+}
+
+/* ---------- Pauses ---------- */
+
+export async function pauses(p: Period, now: Date) {
+  const [paused, logs] = await Promise.all([
+    db.client.findMany({ where: { pausedAt: { not: null }, endedAt: null }, include: { package: true }, orderBy: { pausedAt: "asc" } }),
+    db.auditLog.findMany({ where: { action: { in: ["client_paused", "client_unpaused"] }, at: inPeriod(p) } }),
+  ]);
+  const last = await db.invoice.findMany({ where: { clientId: { in: paused.map((c) => c.id) }, kind: "SUBSCRIPTION", status: { notIn: ["void", "draft"] } }, orderBy: { billedAt: "desc" } });
+  const lines = paused.map((c) => {
+    const inv = last.find((i) => i.clientId === c.id);
+    const mrr = inv ? inv.subtotalCents - inv.discountCents - inv.cardFeeCents - inv.onboardingCents : c.package?.monthlyPriceCents ?? 0;
+    return { name: c.companyName || c.name, since: c.pausedAt!, days: Math.floor((now.getTime() - c.pausedAt!.getTime()) / DAY), note: c.pausedNote ?? "", mrrCents: mrr };
+  });
+  return {
+    lines,
+    mrrOnHoldCents: lines.reduce((n, l) => n + l.mrrCents, 0),
+    avgDays: lines.length ? Math.round(lines.reduce((n, l) => n + l.days, 0) / lines.length) : null,
+    pausedInPeriod: logs.filter((l) => l.action === "client_paused").length,
+    resumedInPeriod: logs.filter((l) => l.action === "client_unpaused").length,
+  };
+}
+
+/* ---------- Onboarding fees ---------- */
+
+export async function onboardingFees(p: Period, now: Date) {
+  const [paidInvoices, started, open] = await Promise.all([
+    db.invoice.findMany({ where: { status: "paid", paidAt: inPeriod(p), onboardingCents: { gt: 0 } }, include: { client: true } }),
+    db.onboarding.findMany({ where: { createdAt: inPeriod(p), client: { type: "DIRECT" } }, include: { client: { include: { package: true } } } }),
+    db.onboarding.findMany({ where: { client: { type: "DIRECT", endedAt: null }, feePaidAt: null, onboardingFeeCents: { gt: 0 } }, include: { client: true } }),
+  ]);
+  const waived = started.filter((o) => o.onboardingFeeCents === 0);
+  return {
+    collectedCents: paidInvoices.reduce((n, i) => n + i.onboardingCents, 0),
+    collectedCount: paidInvoices.length,
+    collected: paidInvoices.map((i) => ({ client: i.client ? i.client.companyName || i.client.name : "Unknown client", paidAt: i.paidAt!, cents: i.onboardingCents })),
+    waivedCount: waived.length,
+    waivedCents: waived.reduce((n, o) => n + (o.client.package?.onboardingFeeCents ?? 0), 0),
+    waived: waived.map((o) => ({ client: o.client.companyName || o.client.name, startedAt: o.createdAt, listCents: o.client.package?.onboardingFeeCents ?? null })),
+    outstanding: open.map((o) => ({
+      client: o.client.companyName || o.client.name, cents: o.onboardingFeeCents ?? 0, startedAt: o.createdAt, days: Math.floor((now.getTime() - o.createdAt.getTime()) / DAY),
+      state: o.feeSubmittedAt ? "payment clearing" : o.feeInvoiceId ? "invoice emailed, unpaid" : "not paid yet",
+    })).sort((a, b) => b.days - a.days),
+  };
+}
+
+/* ---------- Commission liability and forecast ---------- */
+
+export async function commissionLiability(p: Period, now: Date) {
+  const { monthlyBreakdown, addMonths } = await import("@/commissions/breakdown");
+  const [entries, statements, execs] = await Promise.all([db.commissionEntry.findMany(), db.commissionStatement.findMany({ where: { status: "PAID" } }), db.executive.findMany()]);
+  const paid = new Set(statements.map((s) => `${s.executiveId}:${s.month}`));
+  const names = new Map(execs.map((e) => [e.id, e.name]));
+  const owed = new Map<string, { cents: number; oldest: string }>();
+  for (const e of entries) {
+    if (paid.has(`${e.executiveId}:${e.month}`)) continue;
+    const r = owed.get(e.executiveId) ?? { cents: 0, oldest: e.month };
+    r.cents += e.amountCents;
+    if (e.month < r.oldest) r.oldest = e.month;
+    owed.set(e.executiveId, r);
+  }
+  const owedRows = [...owed].map(([id, v]) => ({ name: names.get(id) ?? "Unknown", ...v })).filter((r) => r.cents !== 0).sort((a, b) => a.name.localeCompare(b.name));
+  const cur = periodOf("month", now, p.tz).key;
+  const breakdown = await monthlyBreakdown(cur, now);
+  const rows = breakdown.flatMap((b) => b.groups.flatMap((g) => g.rows.map((r) => ({ exec: b.executiveName, cents: r.commissionCents, finalMonth: r.finalMonth, expected: r.expected }))));
+  const months = Array.from({ length: 12 }, (_, k) => addMonths(cur, k));
+  const forecast = months.map((m, k) => {
+    const live = rows.filter((r) => r.finalMonth && r.finalMonth >= m);
+    const sum = (l: typeof live) => l.reduce((n, r) => n + r.cents, 0);
+    return { month: m, cents: sum(live), earnedSoFarCents: k === 0 ? sum(live.filter((r) => !r.expected)) : 0 };
+  });
+  return { owedRows, owedCents: owedRows.reduce((n, r) => n + r.cents, 0), forecast, forecastCents: forecast.reduce((n, f) => n + f.cents, 0) };
+}

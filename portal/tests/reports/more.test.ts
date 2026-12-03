@@ -1,10 +1,15 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { parsePeriod } from "@/domain/periods";
 import { agingBucket, classifyMrrMove } from "@/domain/finance";
 import { ACCOUNTING, buildTables, toCsv, toPdf } from "@/reports/export";
 import { receivables, mrrBridge, funnel, clientCounts } from "@/reports/more";
 import { resetDb } from "../helpers/db";
+
+const sessionRef: { current: unknown } = { current: null };
+vi.mock("@/auth/current", () => ({ getCurrentSession: async () => sessionRef.current }));
+vi.mock("next/navigation", () => ({ redirect: (u: string) => { throw new Error(`REDIRECT:${u}`); } }));
+const as = (role: string) => (sessionRef.current = { user: { id: "u", email: "u@x.co", name: "U", role, totpEnabled: true }, twoFactorVerified: true });
 
 const nov = parsePeriod("month", "2026-11", "America/New_York");
 const year = parsePeriod("year", "2026", "America/New_York");
@@ -14,7 +19,7 @@ let n = 0;
 const inv = (clientId: string, o: Record<string, unknown> = {}) =>
   db.invoice.create({ data: { stripeInvoiceId: `in_${++n}`, clientId, status: "paid", kind: "SUBSCRIPTION", subtotalCents: 50000, totalCents: 50000, amountPaidCents: 50000, periodStart: d("2026-11-01T12:00:00Z"), periodEnd: d("2026-12-01T12:00:00Z"), billedAt: d("2026-11-05T12:00:00Z"), paidAt: d("2026-11-06T12:00:00Z"), ...o } as never });
 
-beforeEach(async () => { await resetDb(); n = 0; });
+beforeEach(async () => { await resetDb(); n = 0; as("OWNER"); });
 
 describe("finance helpers", () => {
   it("buckets days late", () => {
@@ -111,5 +116,70 @@ describe("accounting packs", () => {
   it("'all' leaves out the accounting packs", async () => {
     const all = await buildTables("all", nov, now);
     expect(all.some((t) => t.title.startsWith("Month-end"))).toBe(false);
+  });
+});
+
+describe("second batch of reports", () => {
+  it("notice delivery counts statuses and finds clients with no invite", async () => {
+    const a = await db.client.create({ data: { name: "A", email: "a@x.co" } });
+    const b = await db.client.create({ data: { name: "B", email: "b@x.co" } });
+    const mk = (cid: string) => db.onboarding.create({ data: { clientId: cid, createdAt: d("2026-11-03T12:00:00Z") } });
+    await mk(a.id); await mk(b.id);
+    await db.notification.create({ data: { key: "k1", kind: "onboarding-invite", clientId: a.id, status: "SENT", createdAt: d("2026-11-03T12:00:00Z"), sentAt: d("2026-11-03T12:00:00Z") } });
+    await db.notification.create({ data: { key: "k2", kind: "onboarding-invite", clientId: b.id, status: "SKIPPED", error: "Client notices are off", createdAt: d("2026-11-03T12:00:00Z") } });
+    const t = await buildTables("notices", nov, now);
+    expect(t[0].rows[0].slice(0, 2)).toEqual(["Sent", "1"]);
+    expect(t[0].rows[1].slice(0, 2)).toEqual(["Not sent (skipped)", "1"]);
+    expect(t[2].rows[0][5]).toBe("Client notices are off");
+    expect(t[3].rows).toEqual([["B", expect.any(String), "b@x.co"]]);
+  });
+
+  it("lifetime value and tenure, pauses, onboarding fees", async () => {
+    const pkg = await db.package.create({ data: { name: "Growth", monthlyPriceCents: 50000, onboardingFeeCents: 25000 } as never });
+    const a = await db.client.create({ data: { name: "Stays", packageId: pkg.id, startedAt: d("2026-06-01T12:00:00Z") } });
+    const b = await db.client.create({ data: { name: "Leaves", packageId: pkg.id, startedAt: d("2026-06-01T12:00:00Z"), endedAt: d("2026-09-01T12:00:00Z") } });
+    await inv(a.id, { subtotalCents: 50000, totalCents: 53000, amountPaidCents: 53000, taxCents: 3000, paidAt: d("2026-07-01T12:00:00Z") });
+    await inv(b.id, { paidAt: d("2026-07-01T12:00:00Z") });
+    const l = await buildTables("lifetime", nov, now);
+    const g = l[0].rows.find((r) => r[0] === "Direct: Growth")!;
+    expect(g.slice(1, 3)).toEqual(["2", "1"]);
+    expect(g[5]).toBe("$500.00");
+    expect(l[1].rows[0][0]).toMatch(/Stays|Leaves/);
+
+    await db.client.update({ where: { id: a.id }, data: { pausedAt: d("2026-11-25T12:00:00Z"), pausedNote: "Seasonal" } });
+    await db.auditLog.create({ data: { action: "client_paused", entity: "Client", entityId: a.id, at: d("2026-11-25T12:00:00Z") } });
+    const p = await buildTables("pauses", nov, now);
+    expect(p[0].rows[0].slice(0, 5)).toEqual(["Stays", expect.any(String), "15", "$500.00", "Seasonal"]);
+    expect(p[1].rows[0]).toEqual(["Clients paused", "1"]);
+
+    const c = await db.client.create({ data: { name: "Owes", packageId: pkg.id } });
+    const w = await db.client.create({ data: { name: "Waived", packageId: pkg.id } });
+    await db.onboarding.create({ data: { clientId: c.id, createdAt: d("2026-11-03T12:00:00Z"), onboardingFeeCents: 25000 } });
+    await db.onboarding.create({ data: { clientId: w.id, createdAt: d("2026-11-04T12:00:00Z"), onboardingFeeCents: 0 } });
+    await inv(a.id, { kind: "ONBOARDING", onboardingCents: 25000, subtotalCents: 25000, totalCents: 25000, amountPaidCents: 25000, paidAt: d("2026-11-08T12:00:00Z") });
+    const f = await buildTables("onboarding-fees", nov, now);
+    expect(f[0].rows.find((r) => r[0] === "Fees collected")![1]).toBe("$250.00");
+    expect(f[0].rows.find((r) => r[0] === "Fees waived (list price)")![1]).toBe("$250.00");
+    expect(f[1].rows[0].slice(0, 2)).toEqual(["Owes", "$250.00"]);
+  });
+
+  it("commission owed counts unpaid statements; forecast builds 12 months", async () => {
+    const ex = await db.executive.create({ data: { name: "Jose" } });
+    const c = await db.client.create({ data: { name: "Acme" } });
+    const i = await inv(c.id);
+    const e = (month: string, invoiceId: string, cents: number) => db.commissionEntry.create({ data: { executiveId: ex.id, clientId: c.id, invoiceId, kind: "EARNED", windowIndex: 1, baseCents: 50000, rateBp: 1000, amountCents: cents, occurredAt: d("2026-10-10T12:00:00Z"), month } });
+    const j = await inv(c.id);
+    await e("2026-10", i.id, 5000); await e("2026-11", j.id, 5000);
+    await db.commissionStatement.create({ data: { executiveId: ex.id, month: "2026-10", status: "PAID" } });
+    const t = await buildTables("commission-liability", nov, now);
+    expect(t[0].rows[0]).toEqual(["Jose", "$50.00", "2026-11"]);
+    expect(t[1].rows).toHaveLength(13);
+  });
+
+  it("MRR movement has its own report and retention no longer repeats it", async () => {
+    const mv = await buildTables("mrr-movement", nov, now);
+    expect(mv[0].title).toBe("Why monthly money (MRR) moved");
+    const ret = await buildTables("retention", nov, now);
+    expect(ret.some((t) => t.title.startsWith("Why monthly money"))).toBe(false);
   });
 });
