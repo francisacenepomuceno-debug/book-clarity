@@ -149,7 +149,9 @@ export async function funnel(p: Period) {
 const methodLabel = (i: { paidOutsideAt: Date | null; outsideMethod: string | null; paymentMethodType: string | null }) =>
   i.paidOutsideAt ? `Outside Stripe${i.outsideMethod ? ` (${i.outsideMethod})` : ""}` : i.paymentMethodType === "card" ? "Card" : i.paymentMethodType === "us_bank_account" ? "Bank transfer (ACH)" : i.paymentMethodType ?? "Other";
 
-export type LedgerLine = { paidAt: Date; client: string; what: string; method: string; billedCents: number; discountCents: number; cardFeeCents: number; taxCents: number; refundedCents: number; receivedCents: number };
+export type LedgerLine = { paidAt: Date; client: string; what: string; method: string; billedCents: number; discountCents: number; cardFeeCents: number; taxCents: number; refundedCents: number; receivedCents: number;
+  /** What Stripe charged us to process it; null when not read from Stripe yet; 0 for payments that never went through Stripe. */
+  stripeFeeCents: number | null };
 
 /** Everything received in the period, one line per payment, for the bookkeeper. */
 export async function ledger(p: Period): Promise<LedgerLine[]> {
@@ -162,10 +164,12 @@ export async function ledger(p: Period): Promise<LedgerLine[]> {
     what: i.kind === "SUBSCRIPTION" ? "Monthly package" : i.kind === "ONBOARDING" ? "Onboarding fee" : "Other invoice",
     method: methodLabel(i), billedCents: i.subtotalCents, discountCents: i.discountCents, cardFeeCents: i.cardFeeCents, taxCents: i.taxCents,
     refundedCents: i.refundedCents, receivedCents: i.amountPaidCents - i.refundedCents,
+    stripeFeeCents: i.paidOutsideAt || i.paymentMethodType === "outside" ? 0 : i.stripeFeeCents,
   }));
   for (const b of batches) out.push({
     paidAt: b.paidAt!, client: "ACE", what: `ACE batch${b.note ? `: ${b.note}` : ""}`, method: b.paymentMethod ?? b.paidVia ?? "ACE",
     billedCents: b.totalCents, discountCents: 0, cardFeeCents: b.cardFeeCents, taxCents: 0, refundedCents: 0, receivedCents: b.totalCents + b.cardFeeCents,
+    stripeFeeCents: b.paidVia === "STRIPE" ? b.stripeFeeCents : 0,
   });
   return out.sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime());
 }
@@ -188,6 +192,12 @@ export async function accounting(p: Period) {
     methods: [...methods].map(([name, cents]) => ({ name, cents })).sort((a, b) => b.cents - a.cents),
     taxByState: [...byState].map(([name, cents]) => ({ name, cents })).sort((a, b) => a.name.localeCompare(b.name)),
     byClient: [...byClient].map(([name, cents]) => ({ name, cents })).sort((a, b) => b.cents - a.cents),
+    stripeFees: {
+      cents: lines.reduce((n, l) => n + (l.stripeFeeCents ?? 0), 0),
+      /** Stripe payments whose fee has not been read yet. */
+      missing: lines.filter((l) => l.stripeFeeCents === null).length,
+      byMethod: [...lines.reduce((m, l) => (l.stripeFeeCents ? add(m, l.method, l.stripeFeeCents) : m), new Map<string, number>())].map(([name, cents]) => ({ name, cents })).sort((a, b) => b.cents - a.cents),
+    },
     billed: { count: billed.length, subtotalCents: billed.reduce((n, i) => n + i.subtotalCents, 0), discountCents: billed.reduce((n, i) => n + i.discountCents, 0), totalCents: billed.reduce((n, i) => n + i.totalCents, 0) },
     ledger: lines,
   };

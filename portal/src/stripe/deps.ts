@@ -9,7 +9,9 @@ import { db } from "@/lib/db";
 function methodFromCharge(ch: Stripe.Charge | null | undefined): PaidMethod | null {
   const d = ch?.payment_method_details;
   if (!ch || !d) return null;
-  return { type: d.type, funding: d.type === "card" ? d.card?.funding ?? "unknown" : null, chargeId: ch.id };
+  const bt = ch.balance_transaction;
+  const feeCents = bt && typeof bt === "object" ? bt.fee : null;
+  return { type: d.type, funding: d.type === "card" ? d.card?.funding ?? "unknown" : null, chargeId: ch.id, feeCents };
 }
 
 /** Finds the successful charge behind a paid invoice (invoice payments → payment intent → latest charge). */
@@ -17,7 +19,7 @@ export async function getPaidMethod(inv: Stripe.Invoice, stripe: Stripe = getStr
   const payments = await stripe.invoicePayments.list({
     invoice: inv.id!,
     status: "paid",
-    expand: ["data.payment.payment_intent.latest_charge", "data.payment.charge"],
+    expand: ["data.payment.payment_intent.latest_charge.balance_transaction", "data.payment.charge.balance_transaction"],
   });
   for (const p of payments.data) {
     const pi = p.payment.payment_intent;

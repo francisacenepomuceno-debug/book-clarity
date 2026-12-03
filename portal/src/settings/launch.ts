@@ -157,6 +157,9 @@ export async function loadInvoiceHistory(since: string, deps: { stripe?: import(
   const r = await backfillInvoices(stripe, new Date(since));
   // Clients with several packages: record which subscription each copied invoice billed.
   await fillInvoiceSubscriptions(2000, stripe);
+  // What Stripe charged to process each payment, for the month-end and year-end summaries.
+  const { fillStripeFees } = await import("@/stripe/fees");
+  await fillStripeFees(2000, stripe);
   const summary = `${r.stored} invoices copied since ${since} (${r.seen} seen; ${r.skipped} skipped: ACE, one-off or not a client yet); ${r.clientsAdded} former clients added.`;
   const v = await read();
   v.checks.historyLoaded = { done: true, by: actor.id, byName: actor.name, at: new Date().toISOString() };

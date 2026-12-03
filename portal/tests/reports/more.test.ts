@@ -119,6 +119,26 @@ describe("accounting packs", () => {
   });
 });
 
+describe("month-end Stripe fees", () => {
+  it("subtracts Stripe fees, groups them by method and flags payments with no fee yet", async () => {
+    const c = await db.client.create({ data: { name: "Acme" } });
+    await inv(c.id, { paymentMethodType: "card", stripeFeeCents: 1650 });
+    await inv(c.id, { paymentMethodType: "us_bank_account", stripeFeeCents: 400 });
+    await inv(c.id, { paymentMethodType: "card" }); // fee not read yet
+    await inv(c.id, { paymentMethodType: "outside", paidOutsideAt: d("2026-11-06T12:00:00Z") });
+    const t = await buildTables("month-end", nov, now);
+    const sum = t[0].rows;
+    expect(sum.find((r) => r[0] === "Stripe processing fees")![1]).toBe("-$20.50");
+    expect(sum.find((r) => r[0] === "Revenue after tax and Stripe fees")![1]).toBe("$1,979.50");
+    expect(t[0].help!.join(" ")).toMatch(/1 payment in this time has no fee yet/);
+    const by = t.find((x) => x.title.startsWith("Stripe processing fees"))!;
+    expect(by.rows).toEqual([["Card", "$16.50"], ["Bank transfer (ACH)", "$4.00"], ["Total Stripe fees", "$20.50"]]);
+    const ledger = t.at(-1)!;
+    expect(ledger.columns.at(-1)).toBe("Stripe fee");
+    expect(ledger.rows.map((r) => r.at(-1)).sort()).toEqual(["$0.00", "$16.50", "$4.00", "not read yet"].sort());
+  });
+});
+
 describe("second batch of reports", () => {
   it("notice delivery counts statuses and finds clients with no invite", async () => {
     const a = await db.client.create({ data: { name: "A", email: "a@x.co" } });

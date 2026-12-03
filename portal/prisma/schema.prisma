@@ -221,6 +221,8 @@ model Invoice {
   paidAt               DateTime?
   paymentMethodType    String?
   cardFunding          String?
+  /// What Stripe charged us to process this payment (the charge's balance transaction fee). Null until read from Stripe.
+  stripeFeeCents       Int?
   firstFailedAt        DateTime?
   periodStart          DateTime
   periodEnd            DateTime
@@ -385,6 +387,8 @@ model AceBatch {
    * 3% fee ACE paid on top when paying a batch by credit card.
    */
   cardFeeCents     Int         @default(0)
+  /// What Stripe charged us to process the payment (Stripe-paid batches only). Null until read from Stripe.
+  stripeFeeCents   Int?
   /**
    * Entered at migration: bought before the portal, commission already settled outside it.
    */

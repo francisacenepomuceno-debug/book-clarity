@@ -501,6 +501,8 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
           ["Refunds", formatUsd(t.refundsCents)],
           ["Total received", formatUsd(t.totalCents)],
           ["Revenue before tax (total less sales tax)", formatUsd(t.totalCents - t.taxCents)],
+          ["Stripe processing fees", formatUsd(-a.stripeFees.cents)],
+          ["Revenue after tax and Stripe fees", formatUsd(t.totalCents - t.taxCents - a.stripeFees.cents)],
           ["Commission earned (net of clawbacks)", formatUsd(comm.totals.netCents)],
           ["Discounts given", formatUsd(disc.totalCents)],
         ],
@@ -508,13 +510,20 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
         "All money is counted on the day it arrived in our account.",
         "“Sales tax collected” belongs to the government, so it is not our revenue. “Revenue before tax” takes it out.",
         "“Card fees collected” is the 3% surcharge clients pay for using a card. It is money we received.",
-        "Stripe's own processing fees and payouts are not kept in the portal. To reconcile with the bank, compare “Total received” with Stripe's balance report for the same dates.",
+        "“Stripe processing fees” is what Stripe charged us to take these payments. It is a cost, so it shows as a minus. It is read from Stripe for each payment.",
+        ...(a.stripeFees.missing > 0 ? [`${a.stripeFees.missing} payment${a.stripeFees.missing === 1 ? "" : "s"} in this time ${a.stripeFees.missing === 1 ? "has" : "have"} no fee yet (a bank payment can take a few days to settle). The portal fills them in each day, so the number can still grow. Payments made outside Stripe have no Stripe fee.`] : []),
+        "Stripe does not give fees back on refunds, so fees on refunded payments stay in the number. To reconcile with the bank, compare “Total received” less “Stripe processing fees” with Stripe's payouts for the same dates.",
       ]));
       tables.push(withHelp({
         title: "Money received, by how it was paid",
         columns: ["Payment method", "Amount"],
         rows: [...a.methods.map((m) => [m.name, formatUsd(m.cents)]), ["Total received", formatUsd(a.methods.reduce((n, m) => n + m.cents, 0))]],
       }, ["Refunds are already taken out of each line."]));
+      tables.push(withHelp({
+        title: "Stripe processing fees, by how it was paid",
+        columns: ["Payment method", "Stripe fee"],
+        rows: [...a.stripeFees.byMethod.map((m) => [m.name, formatUsd(m.cents)]), ["Total Stripe fees", formatUsd(a.stripeFees.cents)]],
+      }, ["What Stripe charged us, grouped the same way as the money received. Cards usually cost more than bank transfers."]));
       tables.push(withHelp({
         title: "Bills sent in this time",
         columns: ["Line", "Amount"],
@@ -561,9 +570,9 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
       }
       tables.push(withHelp({
         title: "Every payment received",
-        columns: ["Date", "Client", "What", "How paid", "Before discount", "Discount", "Card fee", "Tax", "Refunded", "Received"],
-        rows: a.ledger.map((l) => [fmtDate(l.paidAt), l.client, l.what, l.method, formatUsd(l.billedCents), formatUsd(l.discountCents), formatUsd(l.cardFeeCents), formatUsd(l.taxCents), formatUsd(l.refundedCents), formatUsd(l.receivedCents)]),
-      }, ["One row for each payment, in date order, so the bookkeeper can match each one to the bank. “Received” is after refunds."]));
+        columns: ["Date", "Client", "What", "How paid", "Before discount", "Discount", "Card fee", "Tax", "Refunded", "Received", "Stripe fee"],
+        rows: a.ledger.map((l) => [fmtDate(l.paidAt), l.client, l.what, l.method, formatUsd(l.billedCents), formatUsd(l.discountCents), formatUsd(l.cardFeeCents), formatUsd(l.taxCents), formatUsd(l.refundedCents), formatUsd(l.receivedCents), l.stripeFeeCents === null ? "not read yet" : formatUsd(l.stripeFeeCents)]),
+      }, ["One row for each payment, in date order, so the bookkeeper can match each one to the bank. “Received” is after refunds. “Stripe fee” is what Stripe charged us for that payment."]));
       return tables;
     }
   }
