@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authenticator } from "otplib";
 import { db } from "@/lib/db";
-import { checkSmsCode, maskPhone, normalizePhone, sendSmsCode } from "@/auth/smsCode";
+import { checkSmsCode, maskPhone, normalizePhone, sendLoginCode, sendSmsCode } from "@/auth/smsCode";
 import { sendTextCodeAction, verifyTotpAction } from "@/auth/actions";
 import { setUserPhone } from "@/users/account";
 import { resetDb } from "../helpers/db";
@@ -98,5 +98,20 @@ describe("text-message sign-in code", () => {
     expect((await setUserPhone(uid, "nope")).ok).toBe(false);
     sessionRef.current = { user: { id: uid, email: "jose@x.co", name: "Jose", role: "OWNER", totpEnabled: true }, twoFactorVerified: true };
     expect(await setUserPhone(uid, "(786) 555-0199")).toEqual({ ok: false, error: "You don't have permission to do that." });
+  });
+});
+
+describe("emailed sign-in code", () => {
+  it("sends the code to the account's email, masked on screen, and it works once", async () => {
+    const emailed: string[] = [];
+    const r = await sendLoginCode(uid, "email", async (i) => { emailed.push(`${i.channel}:${i.email}:${i.code}`); });
+    expect(r.ok && r.to.includes("•••@")).toBe(true);
+    expect(emailed[0]).toMatch(/^email:.+:\d{6}$/);
+    expect(await checkSmsCode(uid, emailed[0].split(":").pop()!)).toBe(true);
+    expect(await checkSmsCode(uid, emailed[0].split(":").pop()!)).toBe(false);
+  });
+
+  it("accepts Philippine local numbers", () => {
+    expect(normalizePhone("0917 123 4567")).toBe("+639171234567");
   });
 });

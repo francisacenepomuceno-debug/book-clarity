@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/auth/password";
 import { totpStep } from "@/auth/totp";
-import { checkSmsCode, sendSmsCode } from "@/auth/smsCode";
+import { checkSmsCode, sendLoginCode } from "@/auth/smsCode";
 import { clearSessionCookie, getCurrentSession, setSessionCookie } from "@/auth/current";
 import { requiresTwoFactor } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
@@ -48,9 +48,6 @@ export async function verifyTotpAction(_: FormState, form: FormData): Promise<Fo
   const s = await getCurrentSession();
   if (!s) redirect("/login");
   const user = await db.user.findUniqueOrThrow({ where: { id: s.user.id } });
-  if (!user.totpSecret && !user.phone) {
-    return { error: "Your sign-in isn't set up yet. Ask the Super Admin to set it up for you." };
-  }
   if ((await recentFailures("login_2fa_failed", user.id)) >= MAX_FAILURES) return { error: LOCKED };
 
   const code = String(form.get("code") ?? "");
@@ -62,10 +59,10 @@ export async function verifyTotpAction(_: FormState, form: FormData): Promise<Fo
     await db.user.update({ where: { id: user.id }, data: { totpLastStep: step, totpEnabled: true } });
     await writeAudit({ actorId: user.id, action: "login_2fa_ok", entity: "User", entityId: user.id, after: { method: "authenticator" } });
   } else if (await checkSmsCode(user.id, code)) {
-    await writeAudit({ actorId: user.id, action: "login_2fa_ok", entity: "User", entityId: user.id, after: { method: "text message" } });
+    await writeAudit({ actorId: user.id, action: "login_2fa_ok", entity: "User", entityId: user.id, after: { method: "texted or emailed code" } });
   } else {
     await writeAudit({ actorId: user.id, action: "login_2fa_failed", entity: "User", entityId: user.id });
-    return { error: "That code didn't match. Try the newest code from your app or text." };
+    return { error: "That code didn't match. Try the newest code from your app, text or email." };
   }
   await setSessionCookie({ userId: user.id, twoFactorVerified: true });
   redirect("/");
@@ -77,7 +74,15 @@ export type TextState = { error?: string; sentTo?: string };
 export async function sendTextCodeAction(): Promise<TextState> {
   const s = await getCurrentSession();
   if (!s) redirect("/login");
-  const r = await sendSmsCode(s.user.id);
+  const r = await sendLoginCode(s.user.id, "sms");
+  return r.ok ? { sentTo: r.to } : { error: r.error };
+}
+
+/** Emails a sign-in code to the address on the account (for phones that can't receive texts, e.g. outside the US). */
+export async function sendEmailCodeAction(): Promise<TextState> {
+  const s = await getCurrentSession();
+  if (!s) redirect("/login");
+  const r = await sendLoginCode(s.user.id, "email");
   return r.ok ? { sentTo: r.to } : { error: r.error };
 }
 

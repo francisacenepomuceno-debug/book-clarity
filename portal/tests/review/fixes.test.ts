@@ -102,13 +102,13 @@ describe("I6: sign-in throttling and TOTP replay", () => {
 });
 
 describe("I7: an authenticator can't be set up with just a password", () => {
-  it("no secret is generated for a user without one; they are told to ask the Super Admin", async () => {
+  it("no secret is generated for a user without one, and a guessed code never signs them in", async () => {
     const { verifyTotpAction, startTotpEnrolment } = await import("@/auth/actions" as string) as Record<string, unknown> & typeof import("@/auth/actions");
     expect(startTotpEnrolment).toBeUndefined();
     const u = await db.user.create({ data: { email: "new@bc.test", name: "New", role: "OWNER" } });
     sessionRef.current = { user: { ...u }, twoFactorVerified: false };
     const f = new FormData(); f.set("code", "123456");
-    expect((await verifyTotpAction({}, f)).error).toMatch(/Super Admin/);
+    expect((await verifyTotpAction({}, f)).error).toMatch(/didn.t match/);
     expect((await db.user.findUniqueOrThrow({ where: { id: u.id } })).totpSecret).toBeNull();
   });
 });
