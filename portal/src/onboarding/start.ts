@@ -7,6 +7,7 @@ import { templates } from "@/notify/templates";
 import { baseUrl } from "@/notify/payments";
 import type { ActionResult } from "@/billing/discounts";
 import { randomUUID } from "node:crypto";
+import { nextStep } from "@/domain/onboarding";
 
 const PURPOSE = "onboarding";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -114,9 +115,12 @@ export async function resendOnboardingLink(onboardingId: string): Promise<Action
   if (o.completedAt) return { ok: false, error: "This client has already finished onboarding." };
   const c = o.client;
   if (!c.email && !c.phone) return { ok: false, error: "This client has no email or phone on file. Add one first." };
-  const t = templates.onboardingInvite({ name: c.name, url: onboardingLink(o.id) });
-  const key = `onboarding-invite:${o.id}:resend:${randomUUID()}`;
-  const r = await sendNotice({ key, kind: "onboarding-invite", clientId: c.id, to: { name: c.name, email: c.email, phone: c.phone, ghlContactId: c.ghlContactId }, email: t, sms: t.sms });
+  // A client who is already on the intake form gets the intake wording; anyone earlier gets the welcome email again.
+  const atIntake = nextStep(o, c.type) === "intake";
+  const t = atIntake ? templates.onboardingIntake({ name: c.name, url: onboardingLink(o.id) }) : templates.onboardingInvite({ name: c.name, url: onboardingLink(o.id) });
+  const kind = atIntake ? "onboarding-intake" : "onboarding-invite";
+  const key = `${kind}:${o.id}:resend:${randomUUID()}`;
+  const r = await sendNotice({ key, kind, clientId: c.id, to: { name: c.name, email: c.email, phone: c.phone, ghlContactId: c.ghlContactId }, email: t, sms: t.sms });
   const row = await db.notification.findUnique({ where: { key } });
   await writeAudit({ actorId: actor.id, action: "onboarding_link_resent", entity: "Onboarding", entityId: o.id, after: { result: r, to: row?.to ?? null } });
   if (r !== "SENT") {
