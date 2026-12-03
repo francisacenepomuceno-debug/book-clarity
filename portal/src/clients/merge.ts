@@ -85,8 +85,10 @@ export async function mergeClients(keepId: string, duplicateId: string): Promise
               packageId: dup.packageId ?? keep.packageId,
               commissionMonthsBeforePortal: dup.commissionMonthsBeforePortal,
               defaultPaymentFunding: dup.defaultPaymentFunding ?? keep.defaultPaymentFunding,
-              // A live subscription means the business is still with us.
+              // A live subscription means the business is still with us: an ACE client who was undecided or marked
+              // ending is now continuing.
               endedAt: dup.endedAt,
+              ...(keep.type === "ACE" && !dup.endedAt ? { continuationDecision: "CONTINUING", continuationBy: keep.continuationBy ?? "OWNER" } : {}),
             }
           : { stripeCustomerId: keep.stripeCustomerId ?? dup.stripeCustomerId, packageId: keep.packageId ?? dup.packageId }),
         paysOutsideStripe: keep.paysOutsideStripe || dup.paysOutsideStripe,
