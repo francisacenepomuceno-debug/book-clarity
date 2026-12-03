@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { loadInvoiceHistory, setCardFee, setManualCheck, setNoticesOn, type CheckKey } from "@/settings/launch";
+import { loadInvoiceHistory, matchMissingPackages, type PackageMatchRow, setCardFee, setManualCheck, setNoticesOn, type CheckKey } from "@/settings/launch";
 
 export type LaunchResult = { ok?: boolean; error?: string };
 const done = (r: { ok: boolean; error?: string }): LaunchResult => {
@@ -29,4 +29,12 @@ export async function historyAction(_: HistoryResult, f: FormData): Promise<Hist
   const r = await loadInvoiceHistory(String(f.get("since") ?? ""));
   revalidatePath("/settings/launch");
   return r.ok ? { ok: true, summary: r.summary } : { error: r.error };
+}
+
+export type PackageMatchResult = { error?: string; rows?: PackageMatchRow[]; applied?: number; mode?: "check" | "apply" };
+export async function packageMatchAction(_: PackageMatchResult, f: FormData): Promise<PackageMatchResult> {
+  const mode = f.get("intent") === "apply" ? "apply" : "check";
+  const r = await matchMissingPackages(mode);
+  revalidatePath("/settings/launch");
+  return r.ok ? { rows: r.rows, applied: r.applied, mode } : { error: r.error };
 }

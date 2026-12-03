@@ -2,7 +2,7 @@ import { requirePermission } from "@/auth/permissions";
 import { launchStatus } from "@/settings/launch";
 import { fmtDate } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
-import { CardFeeForm, CheckToggle, HistoryForm, NoticesSwitch } from "./Forms";
+import { CardFeeForm, CheckToggle, HistoryForm, NoticesSwitch, PackageMatchForm } from "./Forms";
 
 export const dynamic = "force-dynamic";
 // Loading invoice history can take a few minutes on Vercel.
@@ -38,6 +38,12 @@ export default async function LaunchPage() {
           <h3>Invoice history</h3>
           <p className="muted">Copies your past Stripe invoices into the portal so Reports and "collected" totals have history. It only reads from Stripe, never changes it, and is safe to run again. Copied invoices never trigger reminders or suspension, and never earn commission (months already paid are set by the commission import).</p>
           <HistoryForm />
+        </section>
+
+        <section className="panel pad">
+          <h3>Clients with no package</h3>
+          <p className="muted">Former clients copied from Stripe have no package, so Reports group them under "Package not set". This looks at the Stripe subscription each one had and finds the matching package. Press the first button to see the list without changing anything; press the second to set the packages that matched. Anything that doesn't match is left for you to set by hand.</p>
+          <PackageMatchForm />
         </section>
 
         <section className="panel pad">
