@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { cardFeeAction, checkAction, historyAction, noticesAction, type HistoryResult, type LaunchResult } from "./actions";
+import { cardFeeAction, checkAction, historyAction, noticesAction, packageMatchAction, type HistoryResult, type LaunchResult, type PackageMatchResult } from "./actions";
 
 const Msg = ({ s }: { s: LaunchResult }) => (s.error ? <p className="form-error">{s.error}</p> : null);
 
@@ -49,6 +49,30 @@ export function HistoryForm() {
       <button disabled={pending}>{pending ? "Loading… (up to a few minutes)" : "Load invoice history"}</button>
       {s.error && <p className="form-error">{s.error}</p>}
       {s.ok && <p className="form-ok">{s.summary}</p>}
+    </form>
+  );
+}
+
+export function PackageMatchForm() {
+  const [s, action, pending] = useActionState<PackageMatchResult, FormData>(packageMatchAction, {});
+  return (
+    <form action={action}>
+      <p>
+        <button name="intent" value="check" disabled={pending}>{pending ? "Checking…" : "Check which packages they had"}</button>{" "}
+        <button name="intent" value="apply" className="secondary" disabled={pending} onClick={(e) => { if (!confirm("Set the package on every client listed below as \"will be set\"? Clients with no match are left alone.")) e.preventDefault(); }}>Set the matched packages</button>
+      </p>
+      {s.error && <p className="form-error">{s.error}</p>}
+      {s.mode === "apply" && <p className="form-ok">{s.applied} client{s.applied === 1 ? "" : "s"} updated.</p>}
+      {s.rows && (s.rows.length === 0 ? <p className="muted">Every client already has a package.</p> : (
+        <table>
+          <thead><tr><th>Client</th><th>Status</th><th>Stripe product</th><th>Package</th><th>Note</th></tr></thead>
+          <tbody>
+            {s.rows.map((r, i) => (
+              <tr key={i}><td>{r.name}</td><td>{r.ended ? "Left" : "Active"}</td><td>{r.products || "-"}</td><td>{r.packageName ? (s.mode === "apply" ? r.packageName : `${r.packageName} (will be set)`) : "-"}</td><td>{r.note || ""}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      ))}
     </form>
   );
 }

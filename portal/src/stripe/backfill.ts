@@ -4,6 +4,7 @@ import { upsertInvoiceFromStripe } from "@/stripe/handlers/invoice";
 import { getPaidMethod } from "@/stripe/deps";
 import { idOf } from "@/stripe/lines";
 import { getAceCustomerId } from "@/ace/batches";
+import { matchPackage } from "@/domain/packageMatch";
 
 const fromTs = (t: number | null | undefined) => (t ? new Date(t * 1000) : null);
 
@@ -35,7 +36,7 @@ export async function backfillInvoices(stripe: Stripe, since: Date): Promise<{ s
   async function ensureClient(customer: string): Promise<boolean> {
     if (known.has(customer)) return true;
     if (rejected.has(customer)) return false;
-    const subs = (await stripe.subscriptions.list({ customer, status: "all", limit: 100 })).data;
+    const subs = (await stripe.subscriptions.list({ customer, status: "all", limit: 100, expand: ["data.items.data.price.product"] })).data;
     const allEnded = subs.length > 0 && subs.every((s) => s.status === "canceled" || s.status === "incomplete_expired");
     if (!allEnded) {
       rejected.add(customer); // ACE, one-off invoices, or a live subscription the client sync will pick up
@@ -47,8 +48,13 @@ export async function backfillInvoices(stripe: Stripe, since: Date): Promise<{ s
       known.add(customer);
       return true;
     }
+    const packageId = matchPackage(
+      [...subs].sort((a, b) => (b.ended_at ?? 0) - (a.ended_at ?? 0)).flatMap((s) => (s.items?.data ?? []).map((i) => ({ priceId: i.price.id, productName: typeof i.price.product === "object" && i.price.product && "name" in i.price.product ? (i.price.product as Stripe.Product).name : "" }))),
+      await db.package.findMany({ where: { isCustom: false } }),
+    );
     await db.client.create({
       data: {
+        ...(packageId ? { packageId } : {}),
         name: cus.name || cus.email || customer,
         email: cus.email ?? null,
         stripeCustomerId: customer,

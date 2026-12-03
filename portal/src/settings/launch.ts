@@ -143,6 +143,26 @@ export async function setCardFee(i: { ratePercent: number; excludedStates: strin
   return { ok: true };
 }
 
+export type PackageMatchRow = { name: string; ended: boolean; products: string; packageName: string | null; note: string };
+
+/**
+ * Super Admin: clients with no package get the package of the Stripe subscription they had. "check" only lists what
+ * would be set; "apply" sets the packages that matched (anything unmatched is left for hand-setting). Audited.
+ */
+export async function matchMissingPackages(mode: "check" | "apply", deps: { stripe?: import("stripe").default } = {}): Promise<ActionResult<{ rows: PackageMatchRow[]; applied: number }>> {
+  const actor = await superAdmin();
+  if (!actor) return FORBIDDEN;
+  const { proposePackages, applyPackages } = await import("@/stripe/endedPackages");
+  const stripe = deps.stripe ?? (await import("@/stripe/client")).getStripe();
+  const proposals = await proposePackages(stripe);
+  let applied = 0;
+  if (mode === "apply") {
+    applied = await applyPackages(proposals);
+    await writeAudit({ actorId: actor.id, action: "client_packages_matched", entity: "Client", entityId: "bulk", after: { applied, clients: proposals.filter((p) => p.packageId).map((p) => ({ id: p.clientId, package: p.packageName })) } });
+  }
+  return { ok: true, applied, rows: proposals.map((p) => ({ name: p.name, ended: p.ended, products: p.products.join(", "), packageName: p.packageName, note: p.note })) };
+}
+
 /**
  * Super Admin: copies past Stripe invoices into the portal (read-only in Stripe; safe to run again), so Reports
  * have history. Same as scripts/backfill-invoices.ts, without needing a terminal. Ticks the checklist item.
