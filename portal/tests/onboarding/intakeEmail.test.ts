@@ -25,12 +25,9 @@ describe("intake form email", () => {
     expect(n[0].to).toContain("a@acme.co");
   });
 
-  it("waits for the fee on a Direct client, then sends once it is submitted", async () => {
+  it("goes out on a Direct client as soon as they have signed, before the fee", async () => {
     const id = await make("DIRECT", { signedAt: new Date() });
     await db.onboarding.update({ where: { id }, data: { packageId: (await db.package.create({ data: { name: "G", monthlyPriceCents: 1, onboardingFeeCents: 1, stripePriceId: "p" } })).id } });
-    await sendIntakeEmailIfNext(id);
-    expect(await rows()).toHaveLength(0);
-    await db.onboarding.update({ where: { id }, data: { feeSubmittedAt: new Date() } });
     await sendIntakeEmailIfNext(id);
     expect(await rows()).toHaveLength(1);
   });

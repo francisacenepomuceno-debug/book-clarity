@@ -19,9 +19,9 @@ describe("nextStep", () => {
     expect(nextStep(base, "DIRECT")).toBe("package");
     expect(nextStep({ ...base, packageId: "p" }, "DIRECT")).toBe("details");
     expect(nextStep({ ...base, packageId: "p", details: {} }, "DIRECT")).toBe("contract");
-    expect(nextStep({ ...base, packageId: "p", details: {}, signedAt: d }, "DIRECT")).toBe("payment");
-    expect(nextStep({ ...base, packageId: "p", details: {}, signedAt: d, feePaidAt: d }, "DIRECT")).toBe("intake");
-    expect(nextStep({ ...base, packageId: "p", details: {}, signedAt: d, feePaidAt: d, intakeAt: d }, "DIRECT")).toBe("call");
+    expect(nextStep({ ...base, packageId: "p", details: {}, signedAt: d }, "DIRECT")).toBe("intake");
+    expect(nextStep({ ...base, packageId: "p", details: {}, signedAt: d, intakeAt: d }, "DIRECT")).toBe("payment");
+    expect(nextStep({ ...base, packageId: "p", details: {}, signedAt: d, intakeAt: d, feePaidAt: d }, "DIRECT")).toBe("call");
     expect(nextStep({ ...base, packageId: "p", details: {}, signedAt: d, feePaidAt: d, intakeAt: d, callBookedAt: d }, "DIRECT")).toBe("done");
   });
   it("ACE clients skip the package and payment", () => {

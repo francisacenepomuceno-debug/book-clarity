@@ -51,13 +51,14 @@ describe("client onboarding steps", () => {
     expect((await db.notification.findMany()).map((n) => n.key)).toContain(`countersign-request:${id}`);
     expect(await db.client.findUniqueOrThrow({ where: { id: o.clientId } })).toMatchObject({ companyName: "Acme LLC", name: "Jane Doe" });
 
-    // payment comes next; a later step can't be done first
-    expect((await loadOnboarding(token)).step).toBe("payment");
-    expect((await saveIntake(token, { q0: "x" }, now)).ok).toBe(false);
-    await db.onboarding.update({ where: { id }, data: { feePaidAt: now } });
+    // the intake form comes right after signing, then payment; a later step can't be done first
+    expect((await loadOnboarding(token)).step).toBe("intake");
+    expect((await confirmCallBooked(token, now)).ok).toBe(false);
     await db.setting.create({ data: { key: "onboarding", value: { intakeQuestions: "Industry | text | required\nWebsite? | yesno\nURL | text | required | if: Website? = YES" } } });
     expect((await saveIntake(token, { q0: "", q1: "NO" }, now)).ok).toBe(false); // required
     expect(await saveIntake(token, { q0: "Retail", q1: "NO", q2: "hidden.example" }, now)).toEqual({ ok: true });
+    expect((await loadOnboarding(token)).step).toBe("payment");
+    await db.onboarding.update({ where: { id }, data: { feePaidAt: now } });
     expect((await db.onboarding.findUniqueOrThrow({ where: { id } })).intake).toEqual([
       { question: "Industry", answer: "Retail" },
       { question: "Website?", answer: "NO" },
