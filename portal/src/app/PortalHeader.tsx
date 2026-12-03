@@ -2,6 +2,7 @@ import type { Role } from "@prisma/client";
 import { logoutAction } from "@/auth/actions";
 import { can } from "@/auth/permissions";
 import { outsideDueCount } from "@/billing/outsideDue";
+import { TopSearch } from "@/app/TopSearch";
 import { ThemeToggle } from "@/app/ThemeToggle";
 import { SideNavLinks, type NavGroup } from "@/app/SideNavLinks";
 
@@ -78,10 +79,7 @@ export async function PortalHeader(p: { viewerName: string; role: Role; livemode
       </div>
     </header>
     <div className="topbar">
-      <form action="/search" method="get" className="topsearch" role="search">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
-        <input name="q" type="search" placeholder="Search clients by company, contact or email…" aria-label="Search clients" autoComplete="off" />
-      </form>
+      <TopSearch />
       <div className="who">
         <ThemeToggle />
         <span className="avatar" aria-hidden="true">{initials}</span>
