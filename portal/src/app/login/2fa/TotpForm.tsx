@@ -1,11 +1,12 @@
 "use client";
 
 import { useActionState } from "react";
-import { sendTextCodeAction, verifyTotpAction, type FormState, type TextState } from "@/auth/actions";
+import { sendEmailCodeAction, sendTextCodeAction, verifyTotpAction, type FormState, type TextState } from "@/auth/actions";
 
 export function TotpForm({ canText, hasApp }: { canText: boolean; hasApp: boolean }) {
   const [state, action, pending] = useActionState<FormState, FormData>(verifyTotpAction, {});
   const [text, sendText, sending] = useActionState<TextState, FormData>(async () => sendTextCodeAction(), {});
+  const [mail, sendMail, mailing] = useActionState<TextState, FormData>(async () => sendEmailCodeAction(), {});
   return (
     <>
       <form action={action}>
@@ -23,6 +24,11 @@ export function TotpForm({ canText, hasApp }: { canText: boolean; hasApp: boolea
           {text.error && <p className="form-error">{text.error}</p>}
         </form>
       )}
+      <form action={sendMail} style={{ marginTop: 12 }}>
+        <button type="submit" className="secondary" disabled={mailing}>{mailing ? "Sending…" : "Email me a code"}</button>
+        {mail.sentTo && <p className="form-ok">Code emailed to {mail.sentTo}. It works for 10 minutes.</p>}
+        {mail.error && <p className="form-error">{mail.error}</p>}
+      </form>
     </>
   );
 }

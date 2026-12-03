@@ -15,21 +15,14 @@ export default async function TwoFactorPage() {
     <main className="auth">
       <div className="card">
         <h1>Two-step sign-in</h1>
-        {user.totpSecret || user.phone ? (
-          <>
-            <p>
-              {user.totpSecret && user.phone
-                ? "Enter the 6-digit code from your authenticator app, or have a code texted to your phone."
-                : user.totpSecret
-                  ? "Enter the 6-digit code from your authenticator app."
-                  : "Have a code texted to your phone, then enter it here."}
-            </p>
-            {user.totpSecret && !user.totpEnabled && user.phone && <p className="muted">First time? Either works. Your authenticator key and QR code come from the Super Admin.</p>}
-            <TotpForm canText={Boolean(user.phone)} hasApp={Boolean(user.totpSecret)} />
-          </>
-        ) : (
-          <p>Your sign-in isn&apos;t set up yet. Ask the Super Admin to set it up for you.</p>
-        )}
+        <p>
+          {user.totpSecret
+            ? "Enter the 6-digit code from your authenticator app, or have a code emailed"
+            : "Have a code emailed"}
+          {user.phone ? " or texted to your phone." : " to you."}
+        </p>
+        {user.totpSecret && !user.totpEnabled && user.phone && <p className="muted">First time? Any of these works. Your authenticator key and QR code come from the Super Admin.</p>}
+        <TotpForm canText={Boolean(user.phone)} hasApp={Boolean(user.totpSecret)} />
       </div>
     </main>
   );
