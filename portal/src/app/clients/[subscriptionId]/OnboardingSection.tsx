@@ -26,11 +26,18 @@ export async function OnboardingSection({ clientId, role }: { clientId: string; 
       {intake.length > 0 && (
         <div>
           <h4>Intake form answers{o.intakeAt ? ` (submitted ${fmtDate(o.intakeAt)})` : ""}</h4>
-          <dl className="answers">
-            {intake.map((a, i) => (
-              <div key={i}><dt>{a.question}</dt><dd>{a.answer || <span className="muted">—</span>}</dd></div>
+          <div className="answers-tables">
+            {[intake.slice(0, Math.ceil(intake.length / 2)), intake.slice(Math.ceil(intake.length / 2))].map((part, n) => (
+              <table key={n} className="wrap answers-table">
+                <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+                <tbody>
+                  {part.map((a, i) => (
+                    <tr key={i}><td>{a.question}</td><td>{a.answer || <span className="muted">—</span>}</td></tr>
+                  ))}
+                </tbody>
+              </table>
             ))}
-          </dl>
+          </div>
           <SendIntakeButton onboardingId={o.id} />
         </div>
       )}
