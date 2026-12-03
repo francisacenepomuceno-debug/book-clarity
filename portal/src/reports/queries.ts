@@ -80,10 +80,10 @@ export async function expectedVsCollected(p: Period, now: Date = new Date()) {
   };
 }
 
-type ClientLine = { id: string; name: string; type: "DIRECT" | "ACE"; packageName: string; date: Date };
+export type ClientLine = { id: string; name: string; type: "DIRECT" | "ACE"; packageName: string; date: Date; endedAt?: Date | null };
 
 /** When each client started: onboarding fee paid, else ACE slot start, else their Stripe subscription start, else first paid monthly invoice. */
-async function clientStarts(): Promise<ClientLine[]> {
+export async function clientStarts(): Promise<ClientLine[]> {
   const [clients, slots, firsts] = await Promise.all([
     db.client.findMany({ include: { package: true, onboarding: true } }),
     db.aceSlot.findMany({ where: { clientId: { not: null } } }),
@@ -94,7 +94,7 @@ async function clientStarts(): Promise<ClientLine[]> {
   const out: ClientLine[] = [];
   for (const c of clients) {
     const date = c.onboarding?.feePaidAt ?? slotStart.get(c.id) ?? c.startedAt ?? firstPaid.get(c.id) ?? null;
-    if (date) out.push({ id: c.id, name: c.name, type: c.type, packageName: c.package?.name ?? "Package not set", date });
+    if (date) out.push({ id: c.id, name: c.name, type: c.type, packageName: c.package?.name ?? "Package not set", date, endedAt: c.endedAt });
   }
   return out;
 }

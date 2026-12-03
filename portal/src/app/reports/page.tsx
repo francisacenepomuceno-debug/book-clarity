@@ -1,6 +1,7 @@
+import { Fragment } from "react";
 import { requirePermission } from "@/auth/permissions";
 import { parsePeriod, periodOf, previous, type Period, type PeriodKind } from "@/domain/periods";
-import { READING_GUIDE, REPORTS, REPORT_ABOUT, buildTables, mrrTrend } from "@/reports/export";
+import { ACCOUNTING, READING_GUIDE, REPORTS, REPORT_ABOUT, buildTables, mrrTrend } from "@/reports/export";
 import { formatUsd } from "@/lib/money";
 import { PortalHeader } from "@/app/PortalHeader";
 import { BarTrend } from "./BarTrend";
@@ -43,7 +44,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const dl = (report: string, format: "csv" | "pdf") => `/api/reports/${report}?period=${period.kind}&key=${period.key}&format=${format}`;
 
   const [sections, trend] = await Promise.all([
-    Promise.all(REPORTS.map(async (r) => ({ ...r, tables: await buildTables(r.key, period, now) }))),
+    Promise.all([...REPORTS, ...ACCOUNTING].map(async (r) => ({ ...r, tables: await buildTables(r.key, period, now) }))),
     mrrTrend(period, now),
   ]);
 
@@ -77,7 +78,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </section>
 
         {sections.map((s) => (
-          <section className="panel pad" key={s.key} id={s.key}>
+          <Fragment key={s.key}>
+          {s.key === ACCOUNTING[0].key && <h2 id="accounting">Accounting</h2>}
+          <section className="panel pad" id={s.key}>
             <div className="section-head">
               <h3>{s.title}</h3>
               <span className="downloads"><a href={dl(s.key, "csv")}>CSV</a> · <a href={dl(s.key, "pdf")}>PDF</a></span>
@@ -98,7 +101,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                   </ul>
                 )}
                 {t.rows.length === 0 ? (
-                  <p className="muted">None in this period.</p>
+                  <p className="muted">Nothing to show.</p>
                 ) : (
                   <table>
                     <thead><tr>{t.columns.map((c, j) => <th key={c} className={j > 0 ? "num" : ""}>{c}</th>)}</tr></thead>
@@ -112,6 +115,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
               </div>
             ))}
           </section>
+          </Fragment>
         ))}
       </main>
     </>

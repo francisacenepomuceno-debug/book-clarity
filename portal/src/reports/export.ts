@@ -1,8 +1,10 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
-import { bucketsBetween, change, periodOf, type Period } from "@/domain/periods";
+import { bucketsBetween, change, periodOf, previous, type Period } from "@/domain/periods";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
 import { liveActiveAndMrr, type LiveRow } from "@/reports/live";
+import { accounting, clientCounts, cohorts, funnel, mrrBridge, receivables, FUNNEL_STEPS } from "@/reports/more";
+import { AGING_BUCKETS, fmtPct } from "@/domain/finance";
 import { activeAndMrr, aceContinuation, belowListPrice, commissionsReport, discountsGiven, endedClients, expectedVsCollected, newClients, revenue, withPrevious } from "@/reports/queries";
 
 /** `help` is plain, short sentences that explain the table to someone who has never seen it. */
@@ -27,6 +29,11 @@ export const REPORT_ABOUT: Record<string, string> = {
   "active-mrr": "How many clients we have, and how much regular monthly money they bring in, month by month.",
   discounts: "Every way a client paid less than the normal price.",
   commissions: "How much commission was earned, and how much has been paid out.",
+  receivables: "Who owes us money right now, and how late it is.",
+  retention: "How many clients we keep and lose, and why monthly recurring revenue moved.",
+  funnel: "Of the clients we start onboarding, how many get to each step, and where they stop.",
+  "month-end": "Everything the bookkeeper needs to close the month.",
+  "year-end": "Everything the bookkeeper and tax preparer need for the year.",
 };
 
 const shortDay = (d: Date, tz: string) => d.toLocaleDateString("en-US", { timeZone: tz, month: "short", day: "numeric" });
@@ -40,9 +47,18 @@ export const REPORTS = [
   { key: "active-mrr", title: "Active clients and MRR" },
   { key: "discounts", title: "Discounts given" },
   { key: "commissions", title: "Commissions" },
+  { key: "receivables", title: "Money owed to us (aging)" },
+  { key: "retention", title: "Churn, retention and MRR movement" },
+  { key: "funnel", title: "Onboarding funnel" },
 ] as const;
-export type ReportKey = (typeof REPORTS)[number]["key"] | "all";
-export const isReportKey = (k: string): k is ReportKey => k === "all" || REPORTS.some((r) => r.key === k);
+/** Accounting packs: one period each, not part of "Everything". */
+export const ACCOUNTING = [
+  { key: "month-end", title: "Month-end summary" },
+  { key: "year-end", title: "Year-end summary" },
+] as const;
+export type ReportKey = (typeof REPORTS)[number]["key"] | (typeof ACCOUNTING)[number]["key"] | "all";
+export const isReportKey = (k: string): k is ReportKey => k === "all" || REPORTS.some((r) => r.key === k) || ACCOUNTING.some((r) => r.key === k);
+export const reportTitle = (k: string) => [...REPORTS, ...ACCOUNTING].find((r) => r.key === k)?.title ?? "Reports";
 
 /** "+$50.00 (+12.5%)", "new" when there was nothing before, "—" when both are zero. */
 export function fmtChange(cur: number, prev: number, money: boolean): string {
@@ -266,6 +282,172 @@ async function tablesFor(key: Exclude<ReportKey, "all">, p: Period, now: Date): 
           "“Paid” is commission we have already paid out to them. “Unpaid” is commission we still owe them.",
         ]),
       ];
+    }
+    case "receivables": {
+      const r = await receivables(now);
+      const agoLabel = (n: number) => (n <= 0 ? "not yet due" : `${n} day${n === 1 ? "" : "s"} late`);
+      return [
+        withHelp({
+          title: "Money owed to us, by how late it is (as of today)",
+          columns: ["How late", "Bills", "Owed"],
+          rows: [...r.buckets.map((b) => [b.label, String(b.count), formatUsd(b.cents)]), ["Total owed", String(r.lines.length), formatUsd(r.totalCents)]],
+        }, [
+          "This shows unpaid bills as of today. It does not change with the time you picked, because we do not keep a history of who owed what.",
+          "“Late” is counted from the due date. A bill with no due date is counted late 3 days after it was sent.",
+          `Bank payments that are still clearing (${formatUsd(r.clearingCents)}) are left out. They are already on their way.`,
+        ]),
+        withHelp({
+          title: "Unpaid bills, most late first",
+          columns: ["Client", "What", "Owed", "Sent", "Due", "How late", "Note"],
+          rows: r.lines.map((l) => [l.client, l.what, formatUsd(l.owedCents), fmtDate(l.billedAt), fmtDate(l.dueAt), agoLabel(l.daysLate), [l.ended ? "client has left" : "", l.paysOutside ? "pays outside Stripe" : ""].filter(Boolean).join(", ") || "-"]),
+        }, ["One row for each unpaid bill. “Pays outside Stripe” means we must mark it paid by hand when the money arrives."]),
+      ];
+    }
+    case "retention": {
+      const [cur, prev, co, bridge] = await Promise.all([clientCounts(p, now), clientCounts(previous(p), now), cohorts(p, now), mrrBridge(p, now)]);
+      const counts = compare("Clients", p, previous(p), [
+        ["Clients at the start", cur.opening, prev.opening, false],
+        ["New clients", cur.started, prev.started, false],
+        ["Clients who left", cur.ended, prev.ended, false],
+        ["Clients at the end", cur.closing, prev.closing, false],
+      ], now);
+      counts.rows.push(["Churn rate (left ÷ at the start)", fmtPct(cur.churnPct), fmtPct(prev.churnPct), ""]);
+      const m = bridge.moves;
+      const money = (n: number) => formatUsd(n);
+      const signed = (n: number) => (n < 0 ? `−${formatUsd(-n)}` : formatUsd(n));
+      const bridgeRows: string[][] = [
+        [`Monthly money in ${bridge.openingLabel}`, "", money(bridge.openingCents)],
+        ["New or returning clients", String(m.new.count), signed(m.new.cents)],
+        ["Clients who pay more", String(m.expansion.count), signed(m.expansion.cents)],
+        ["Clients who pay less", String(m.contraction.count), signed(m.contraction.cents)],
+        ["Clients who left", String(m.cancelled.count), signed(m.cancelled.cents)],
+        ["Clients on pause", String(m.paused.count), signed(m.paused.cents)],
+        ["Not billed yet or skipped a month", String(m.unbilled.count), signed(m.unbilled.cents)],
+        [`Monthly money in ${bridge.closingLabel}${bridge.closingPartial ? " (so far)" : ""}`, "", money(bridge.closingCents)],
+      ];
+      return [
+        withHelp(counts, [
+          "“Clients at the start” and “at the end” are the clients we had on the first and last moment of this time.",
+          "“Churn rate” is the clients who left divided by the clients we had at the start. Lower is better.",
+        ]),
+        withHelp({ title: "Why monthly money (MRR) moved", columns: ["What happened", "Clients", "Amount"], rows: bridgeRows }, [
+          "This explains the change in monthly recurring revenue, one kind of change per line, so the lines add up to the end number.",
+          "For a week or a month it compares the month before with the month of the period. For a year it compares last December with the last month of the year.",
+          "“Not billed yet or skipped a month” is a client who was billed last month but has no bill yet this month, and has not left or paused. Usually it is timing, so look at it before calling it a loss.",
+          "Monthly money here is the package money on bills sent in that month, after discounts.",
+        ]),
+        withHelp({ title: "What changed, client by client", columns: ["Client", "What happened", "Before", "After"], rows: bridge.clients.map((c) => [c.name, ({ new: "New or returning", expansion: "Pays more", contraction: "Pays less", cancelled: "Left", paused: "Paused", unbilled: "Not billed yet or skipped", flat: "" } as Record<string, string>)[c.move], money(c.fromCents), money(c.toCents)]) }, ["Biggest changes first."]),
+        withHelp({ title: "Keeping clients, by the month they started", columns: ["Started in", "Clients", "Still with us", "Kept"], rows: co.map((c) => [c.label, String(c.started), String(c.stillHere), fmtPct(c.retentionPct)]) }, [
+          "For each of the last 12 months: how many clients started, and how many of them are still with us today.",
+          "Older months have had more time to lose clients, so compare months that are close in age.",
+        ]),
+      ];
+    }
+    case "funnel": {
+      const [f, g] = await Promise.all([funnel(p), funnel(previous(p))]);
+      const stageName: Record<string, string> = { details: "Details", agreement: "Agreement", questionnaire: "Questionnaire", payment: "Payment", call: "Booking the call" };
+      return [
+        withHelp({
+          title: `Onboarding funnel for clients started in ${p.label}`,
+          columns: ["Step", "Clients", "Share of started", `Share in ${previous(p).label}`, "Average days from start"],
+          rows: f.steps.map((s, i) => [s.label, String(s.count), fmtPct(s.pct), fmtPct(g.steps[i].pct), s.avgDays === null ? "-" : String(s.avgDays)]),
+        }, [
+          "This follows the clients we started onboarding during this time, and shows how many reached each step.",
+          "“Share of started” is clients at that step divided by clients started. The fee step only counts Direct clients, because ACE pays for its clients.",
+          "“Average days from start” is how long it took, on average, from the link being sent to reaching that step.",
+          "A step that is empty because the client is still working through it is not a loss yet. Look at the table below to see where clients are stopped right now.",
+        ]),
+        withHelp({
+          title: "Where unfinished clients are stopped right now",
+          columns: ["Step", "Clients"],
+          rows: Object.keys(stageName).map((k) => [stageName[k], String(f.stopped.get(k) ?? 0)]),
+        }, ["Only clients started in this time who have not finished. See the Onboarding page for who they are and how long they have waited."]),
+      ];
+    }
+    case "month-end":
+    case "year-end": {
+      const per = key === "month-end" ? (p.kind === "month" ? p : periodOf("month", p.start, p.tz)) : p.kind === "year" ? p : periodOf("year", p.start, p.tz);
+      const [a, cc, recv, comm, bridge, disc] = await Promise.all([accounting(per), clientCounts(per, now), receivables(now), commissionsReport(per), mrrBridge(per, now), discountsGiven(per)]);
+      const t = a.rev.types;
+      const label = periodLabel(per, now);
+      const tables: Table[] = [];
+      tables.push(withHelp({
+        title: `${key === "month-end" ? "Month-end" : "Year-end"} summary, ${label}`,
+        columns: ["Line", "Amount"],
+        rows: [
+          ["Monthly packages", formatUsd(t.packagesCents)],
+          ["Onboarding fees", formatUsd(t.onboardingCents)],
+          ["ACE payments", formatUsd(t.aceCents)],
+          ["Other invoices", formatUsd(t.otherCents)],
+          ["Card fees collected (3%)", formatUsd(t.cardFeesCents)],
+          ["Sales tax collected", formatUsd(t.taxCents)],
+          ["Refunds", formatUsd(t.refundsCents)],
+          ["Total received", formatUsd(t.totalCents)],
+          ["Revenue before tax (total less sales tax)", formatUsd(t.totalCents - t.taxCents)],
+          ["Commission earned (net of clawbacks)", formatUsd(comm.totals.netCents)],
+          ["Discounts given", formatUsd(disc.totalCents)],
+        ],
+      }, [
+        "All money is counted on the day it arrived in our account.",
+        "“Sales tax collected” belongs to the government, so it is not our revenue. “Revenue before tax” takes it out.",
+        "“Card fees collected” is the 3% surcharge clients pay for using a card. It is money we received.",
+        "Stripe's own processing fees and payouts are not kept in the portal. To reconcile with the bank, compare “Total received” with Stripe's balance report for the same dates.",
+      ]));
+      tables.push(withHelp({
+        title: "Money received, by how it was paid",
+        columns: ["Payment method", "Amount"],
+        rows: [...a.methods.map((m) => [m.name, formatUsd(m.cents)]), ["Total received", formatUsd(a.methods.reduce((n, m) => n + m.cents, 0))]],
+      }, ["Refunds are already taken out of each line."]));
+      tables.push(withHelp({
+        title: "Bills sent in this time",
+        columns: ["Line", "Amount"],
+        rows: [["Bills sent", String(a.billed.count)], ["Before discounts", formatUsd(a.billed.subtotalCents)], ["Discounts", formatUsd(a.billed.discountCents)], ["Billed in total", formatUsd(a.billed.totalCents)], ["Still unpaid today (all time)", formatUsd(recv.totalCents)]],
+      }, ["“Still unpaid today” is every unpaid bill as of today, not only the ones sent in this time. See the aging report for who owes it."]));
+      tables.push(withHelp({
+        title: "Sales tax collected, by client's state",
+        columns: ["State", "Tax collected"],
+        rows: [...a.taxByState.map((x) => [x.name, formatUsd(x.cents)]), ...(a.taxByState.length ? [["Total", formatUsd(a.taxByState.reduce((n, x) => n + x.cents, 0))]] : [])],
+      }, ["This is what to report and pay as sales tax, grouped by the state on the client's record."]));
+      if (key === "year-end") {
+        const uniq = bucketsBetween(periodOf("month", new Date(per.end.getTime() - 1), per.tz), 12);
+        const rv = await Promise.all(uniq.map((m) => revenue(m)));
+        const row = (l: string, x: { packagesCents: number; onboardingCents: number; aceCents: number; otherCents: number; cardFeesCents: number; taxCents: number; refundsCents: number; totalCents: number }) =>
+          [l, ...[x.packagesCents, x.onboardingCents, x.aceCents, x.otherCents, x.cardFeesCents, x.taxCents, x.refundsCents, x.totalCents].map(formatUsd)];
+        tables.push(withHelp({
+          title: `Month by month, ${per.label}`,
+          columns: ["Month", "Packages", "Onboarding", "ACE", "Other", "Card fees", "Sales tax", "Refunds", "Total"],
+          rows: [...rv.map((x, i) => row(uniq[i].label, x.types)), row("Whole year", t)],
+        }, ["The same lines as the summary above, for each month. The last row is the whole year."]));
+        tables.push(withHelp({ title: "Monthly package money, by package", columns: ["Package", "Amount"], rows: a.rev.byPackage.map((x) => [x.name, formatUsd(x.cents)]) }, ["Package money after refunds, by the package each client is on."]));
+        tables.push(withHelp({ title: "Money received, by client", columns: ["Client", "Received"], rows: a.byClient.map((x) => [x.name, formatUsd(x.cents)]) }, ["Everything each client paid us in the year, after refunds. Biggest first."]));
+        tables.push(withHelp({
+          title: `Commissions by executive, ${per.label}`,
+          columns: ["Executive", "Earned", "Clawbacks", "Net", "Paid", "Unpaid"],
+          rows: comm.byExecutive.map((e) => [e.name, formatUsd(e.earnedCents), formatUsd(e.clawbackCents), formatUsd(e.netCents), formatUsd(e.paidCents), formatUsd(e.unpaidCents)]),
+        }, ["“Unpaid” is commission still owed at the time you run this report."]));
+        tables.push(withHelp({
+          title: "Clients and monthly money over the year",
+          columns: ["Line", "Number"],
+          rows: [["Clients on Jan 1", String(cc.opening)], ["New clients", String(cc.started)], ["Clients who left", String(cc.ended)], ["Clients at the end", String(cc.closing)], [`Monthly money in ${bridge.openingLabel}`, formatUsd(bridge.openingCents)], [`Monthly money in ${bridge.closingLabel}${bridge.closingPartial ? " (so far)" : ""}`, formatUsd(bridge.closingCents)]],
+        }, ["How big we were at the start and at the end of the year."]));
+      } else {
+        tables.push(withHelp({
+          title: "Clients this month",
+          columns: ["Line", "Clients"],
+          rows: [["At the start", String(cc.opening)], ["New", String(cc.started)], ["Left", String(cc.ended)], ["At the end", String(cc.closing)]],
+        }, ["A quick count so the month closes with the client numbers."]));
+        tables.push(withHelp({
+          title: "Commission earned",
+          columns: ["Executive", "Earned", "Clawbacks", "Net", "Paid", "Unpaid"],
+          rows: comm.byExecutive.map((e) => [e.name, formatUsd(e.earnedCents), formatUsd(e.clawbackCents), formatUsd(e.netCents), formatUsd(e.paidCents), formatUsd(e.unpaidCents)]),
+        }, ["Commission is an expense of the month it was earned."]));
+      }
+      tables.push(withHelp({
+        title: "Every payment received",
+        columns: ["Date", "Client", "What", "How paid", "Before discount", "Discount", "Card fee", "Tax", "Refunded", "Received"],
+        rows: a.ledger.map((l) => [fmtDate(l.paidAt), l.client, l.what, l.method, formatUsd(l.billedCents), formatUsd(l.discountCents), formatUsd(l.cardFeeCents), formatUsd(l.taxCents), formatUsd(l.refundedCents), formatUsd(l.receivedCents)]),
+      }, ["One row for each payment, in date order, so the bookkeeper can match each one to the bank. “Received” is after refunds."]));
+      return tables;
     }
   }
 }
