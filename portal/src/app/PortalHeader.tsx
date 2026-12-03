@@ -2,6 +2,7 @@ import type { Role } from "@prisma/client";
 import { logoutAction } from "@/auth/actions";
 import { can } from "@/auth/permissions";
 import { outsideDueCount } from "@/billing/outsideDue";
+import { ThemeToggle } from "@/app/ThemeToggle";
 import { SideNavLinks, type NavGroup } from "@/app/SideNavLinks";
 
 const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
@@ -82,6 +83,7 @@ export async function PortalHeader(p: { viewerName: string; role: Role; livemode
         <input name="q" type="search" placeholder="Search clients by company, contact or email…" aria-label="Search clients" autoComplete="off" />
       </form>
       <div className="who">
+        <ThemeToggle />
         <span className="avatar" aria-hidden="true">{initials}</span>
         <a href="/account" className="who-text" style={{ textDecoration: "none", color: "inherit" }}><strong>{p.viewerName}</strong><small>{ROLE_LABEL[p.role]}</small></a>
       </div>

@@ -348,3 +348,79 @@ pre.contract { background: rgba(255, 255, 255, .7); }
 
 .note-form { display: block; }
 .note-form textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 8px; resize: vertical; }
+
+/* ---------- Theme switch (light is the default; dark is chosen per device) ---------- */
+.theme-toggle { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; font-weight: 600; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; box-shadow: none; background-image: none; }
+.theme-toggle:hover { filter: none; border-color: var(--brand); }
+.theme-toggle .ico-sun, .theme-toggle .to-light { display: none; }
+html[data-theme="dark"] .theme-toggle .ico-sun, html[data-theme="dark"] .theme-toggle .to-light { display: inline; }
+html[data-theme="dark"] .theme-toggle .ico-moon, html[data-theme="dark"] .theme-toggle .to-dark { display: none; }
+/* Floating copy: only on pages with no staff top bar (sign-in, client onboarding and payment pages). */
+.theme-float { display: none; position: fixed; top: 14px; right: 16px; z-index: 30; }
+body:has(.auth) .theme-float { display: inline-flex; }
+
+html[data-theme="dark"] { color-scheme: dark; }
+html[data-theme="dark"] {
+  --bg: #0e1120;
+  --card: rgba(26, 31, 54, .82);
+  --text: #e7eaf3;
+  --muted: #9ba5bb;
+  --line: rgba(255, 255, 255, .11);
+  --glass-edge: rgba(255, 255, 255, .09);
+  --shadow: 0 10px 30px rgba(0, 0, 0, .35);
+  --brand: #6b70ee;
+  --brand-dark: #e7eaf3;
+  --accent: #2fbf5b;
+  --ok: #46c274;
+  --warn: #e3ae45;
+  --bad: #ff7b7b;
+  --info: #62adff;
+  --soft: #1c2240;
+}
+html[data-theme="dark"] body {
+  background-image:
+    radial-gradient(900px 560px at 6% -6%, rgba(20, 156, 58, .16), transparent 62%),
+    radial-gradient(900px 640px at 100% 0%, rgba(107, 112, 238, .17), transparent 58%),
+    radial-gradient(820px 560px at 55% 112%, rgba(20, 156, 58, .09), transparent 62%);
+}
+html[data-theme="dark"] a { color: #9fa4ff; }
+html[data-theme="dark"] header a, html[data-theme="dark"] header .linklike, html[data-theme="dark"] .linklike { color: #9fa4ff; }
+html[data-theme="dark"] .card { background: rgba(24, 29, 51, .92); box-shadow: 0 18px 50px rgba(0, 0, 0, .45); }
+html[data-theme="dark"] header, html[data-theme="dark"] header.sidebar { background: rgba(18, 22, 40, .82); border-right-color: rgba(255, 255, 255, .08); box-shadow: 0 0 40px rgba(0, 0, 0, .35); }
+html[data-theme="dark"] .topbar { background: rgba(20, 25, 45, .78); }
+html[data-theme="dark"] header .brand-sub { color: #9fa4ff; }
+html[data-theme="dark"] header .brand-sub, html[data-theme="dark"] .side-foot { border-color: rgba(255, 255, 255, .12); }
+/* The logo is dark navy on transparent: give it a light plate. */
+html[data-theme="dark"] header h1.brand img { background: #fff; border-radius: 10px; padding: 3px 8px; box-sizing: content-box; }
+html[data-theme="dark"] .auth .card::before { width: 184px; justify-self: start; background-color: #fff; border-radius: 10px; padding: 6px 10px; box-sizing: border-box; height: 56px; background-origin: content-box; background-clip: padding-box; }
+html[data-theme="dark"] th { background: rgba(32, 38, 66, .95); }
+html[data-theme="dark"] th, html[data-theme="dark"] td { border-bottom-color: rgba(255, 255, 255, .08); }
+html[data-theme="dark"] tbody tr:hover td { background: rgba(255, 255, 255, .04); }
+html[data-theme="dark"] .error { background: rgba(255, 90, 90, .12); border-color: rgba(255, 120, 120, .35); }
+html[data-theme="dark"] .creds { background: rgba(47, 191, 91, .1); border-color: rgba(47, 191, 91, .3); }
+html[data-theme="dark"] pre.contract { background: rgba(14, 17, 32, .7); }
+html[data-theme="dark"] .badge, html[data-theme="dark"] .tabs a, html[data-theme="dark"] .tabs label { background: rgba(255, 255, 255, .06); }
+html[data-theme="dark"] .tabs a.active, html[data-theme="dark"] .sign-tabs label.active { background: var(--brand); color: #fff; }
+html[data-theme="dark"] .card input, html[data-theme="dark"] .card select, html[data-theme="dark"] .card textarea, html[data-theme="dark"] .inline-form input, html[data-theme="dark"] .inline-form select, html[data-theme="dark"] .row-form input, html[data-theme="dark"] .client-search input, html[data-theme="dark"] .topsearch input, html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background: rgba(10, 13, 26, .6); color: var(--text); border-color: rgba(255, 255, 255, .16); }
+html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color: #7b859b; }
+html[data-theme="dark"] button.secondary { background: transparent !important; color: #b4b8ff !important; border-color: #8f94ff !important; }
+html[data-theme="dark"] .paybtn, html[data-theme="dark"] .card button.paybtn, html[data-theme="dark"] .card button.paybtn:hover { background-color: rgba(255, 255, 255, .06); color: var(--text); }
+html[data-theme="dark"] .meter { background: rgba(255, 255, 255, .1); }
+html[data-theme="dark"] .side-links a:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+html[data-theme="dark"] .side-links a.active { color: #fff; }
+html[data-theme="dark"] .side-badge, html[data-theme="dark"] .alert-group .count { background: rgba(255, 123, 123, .18); color: #ff9b9b; }
+html[data-theme="dark"] .tab-count { background: rgba(255, 255, 255, .12); }
+html[data-theme="dark"] .plan-badge { background: rgba(107, 112, 238, .2); color: #b4b8ff; }
+html[data-theme="dark"] .plan-badge.best { background: rgba(47, 191, 91, .18); color: #62d98c; }
+html[data-theme="dark"] .plan-badge.off { background: rgba(255, 255, 255, .1); }
+html[data-theme="dark"] .plan-stats div { background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .08); }
+html[data-theme="dark"] .plan-new { background: rgba(255, 255, 255, .04); border-color: rgba(159, 164, 255, .35); }
+html[data-theme="dark"] .plan-price, html[data-theme="dark"] h2, html[data-theme="dark"] .kpi .value { color: var(--text); }
+html[data-theme="dark"] .card h1 { color: #b4b8ff; }
+html[data-theme="dark"] .trend-mark { fill: #62adff; }
+html[data-theme="dark"] .trend-bar:hover .trend-mark { fill: #8cc4ff; }
+html[data-theme="dark"] .trend-partial { fill: rgba(98, 173, 255, .3); stroke: #62adff; }
+html[data-theme="dark"] .exec-breakdown tr.group-row th { background: var(--soft); }
+html[data-theme="dark"] .password-field button.password-toggle:hover { background: rgba(255, 255, 255, .08); }
+/* The signature pad stays white: signatures are drawn in black. */
+html[data-theme="dark"] .sigpad-canvas { background-color: #fff; }
