@@ -243,6 +243,17 @@ export const templates = {
     };
   },
 
+  onboardingIntake(i: { name: string; url: string }): Message {
+    return {
+      subject: "Next step: your Book Clarity intake form",
+      html: html(
+        [`Hi ${esc(firstName(i.name))},`, "Thank you, your agreement is signed. Your next step is a short intake form. It tells our team about your business so we can hit the ground running. It only takes a few minutes, and after it you can book your onboarding call."],
+        { label: "Fill in the intake form", url: i.url },
+      ),
+      sms: sms(`Book Clarity: your agreement is signed! Next step: a short intake form. Start here: ${i.url}`),
+    };
+  },
+
   onboardingNudge(i: { name: string; step: string; url: string }): Message {
     return {
       subject: "Finish setting up with Book Clarity",

@@ -174,7 +174,7 @@ describe("onboarding fee", () => {
     await onOnboardingFeeFailed({ id: "in_1", metadata: { kind: "ONBOARDING", onboardingId: onbId } } as unknown as Stripe.Invoice);
     const o = await db.onboarding.findUniqueOrThrow({ where: { id: onbId } });
     expect(nextStep(o, "DIRECT")).toBe("payment");
-    expect((await db.notification.findMany()).map((n) => n.key)).toEqual([`onboarding-fee-failed:in_1`]);
+    expect((await db.notification.findMany({ where: { kind: { not: "onboarding-intake" } } })).map((n) => n.key)).toEqual([`onboarding-fee-failed:in_1`]);
   });
 });
 

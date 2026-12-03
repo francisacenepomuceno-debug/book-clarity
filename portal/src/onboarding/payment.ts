@@ -8,6 +8,7 @@ import { writeAudit } from "@/audit/log";
 import { refreshClientStatus } from "@/stripe/clientStatusSync";
 import { loadOnboarding, type Details } from "@/onboarding/steps";
 import { onboardingLink } from "@/onboarding/start";
+import { sendIntakeEmailIfNext } from "@/onboarding/intakeEmail";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
 import { formatUsd } from "@/lib/money";
@@ -98,6 +99,7 @@ export async function onOnboardingSetupSucceeded(si: Stripe.SetupIntent, stripe:
     const now = new Date();
     await db.onboarding.update({ where: { id: o.id }, data: { feeSetupSessionId: si.id, feePaymentMethodId: pm.id, feePaidAt: now, feeSubmittedAt: now, lastProgressAt: now } });
     await recompleteIfDone(o.id, now);
+    await sendIntakeEmailIfNext(o.id);
     // Waived fee: the first month is billed now, then monthly on this date (owner, 2026-11-21).
     await ensureSubscription(o.id, stripe, pm);
     return;
@@ -152,6 +154,7 @@ export async function onOnboardingSetupSucceeded(si: Stripe.SetupIntent, stripe:
       const now = new Date();
       await db.onboarding.update({ where: { id: o.id }, data: { feeSubmittedAt: now, lastProgressAt: now } });
       await recompleteIfDone(o.id, now);
+      await sendIntakeEmailIfNext(o.id);
     }
   } catch (e) {
     // Declined: the payment page offers to try again (a new setup voids this invoice).
@@ -171,6 +174,7 @@ export async function onOnboardingFeePaid(inv: Stripe.Invoice, stripe: Stripe = 
   const paidAt = inv.status_transitions?.paid_at ? new Date(inv.status_transitions.paid_at * 1000) : new Date();
   await db.onboarding.updateMany({ where: { id: onboardingId, feePaidAt: null }, data: { feePaidAt: paidAt } });
   await db.onboarding.updateMany({ where: { id: onboardingId, feeSubmittedAt: null }, data: { feeSubmittedAt: paidAt } });
+  await sendIntakeEmailIfNext(onboardingId);
   await ensureSubscription(onboardingId, stripe);
 }
 

@@ -4,6 +4,7 @@ import { nextStep, type OnboardingStep } from "@/domain/onboarding";
 import { aceTemplate, renderContract, sha256, waivedFeeTemplate } from "@/domain/contract";
 import { contractFor } from "@/packages/contracts";
 import { onboardingIdFromToken } from "@/onboarding/start";
+import { sendIntakeEmailIfNext } from "@/onboarding/intakeEmail";
 import { checkIntake, getCountersigner, getOnboardingSettings, parseIntakeQuestions } from "@/settings/onboarding";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
@@ -171,6 +172,7 @@ export async function signContract(token: string, s: SignInput, ip: string, now:
     const t = templates.countersignRequest({ name: signer.name, clientName: preview.values.client_name, packageName: l.pkg!.name, url: `${baseUrl()}/contracts/${l.onboarding.id}` });
     await sendNotice({ key: `countersign-request:${l.onboarding.id}`, kind: "countersign-request", to: { name: signer.name, email: signer.email }, email: t });
   }
+  await sendIntakeEmailIfNext(l.onboarding.id);
   return { ok: true };
 }
 
