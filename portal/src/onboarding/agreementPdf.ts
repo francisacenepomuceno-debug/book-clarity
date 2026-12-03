@@ -175,17 +175,21 @@ export async function renderAgreementPdf(i: AgreementPdfInput): Promise<Uint8Arr
       y -= lead;
     }
   };
-  const drawSig = (img: PDFImage, label: string) => {
-    const h = 50;
-    const w = Math.min(230, (img.width / img.height) * h);
-    const hh = (w / ((img.width / img.height) * h)) * h;
-    ensure(hh + 34);
+  const SIG_H = 50;
+  /** Signature (drawn, if any) on a line, with the signer's printed name and role underneath. */
+  const drawSig = (img: PDFImage | null, name: string, role: string) => {
+    const hh = img ? Math.min(SIG_H, (230 / img.width) * img.height) : 18;
+    const w = img ? (img.width / img.height) * hh : 0;
+    ensure(hh + 56);
     y -= 6;
-    page.drawImage(img, { x: MX + 4, y: y - hh, width: w, height: hh });
-    page.drawLine({ start: { x: MX, y: y - hh - 3 }, end: { x: MX + 240, y: y - hh - 3 }, thickness: 0.7, color: INK });
-    page.drawText(ansi(label), { x: MX, y: y - hh - 14, size: 7.5, font: bold, color: MUTED });
-    y -= hh + 26;
+    if (img) page.drawImage(img, { x: MX + 4, y: y - hh, width: w, height: hh });
+    page.drawLine({ start: { x: MX, y: y - hh - 3 }, end: { x: MX + 250, y: y - hh - 3 }, thickness: 0.7, color: INK });
+    page.drawText(ansi(name), { x: MX, y: y - hh - 18, size: 11, font: bold, color: INK });
+    page.drawText(ansi(role.toUpperCase()), { x: MX, y: y - hh - 31, size: 7.5, font: bold, color: MUTED });
+    y -= hh + 44;
   };
+  // A signature block (heading, agreement line, signed line, signature, name) never splits across pages.
+  const BLOCK_H = 40 + 3 * LEAD + SIG_H + 56;
 
   paras.forEach((p, idx) => {
     switch (p.kind) {
@@ -203,6 +207,7 @@ export async function renderAgreementPdf(i: AgreementPdfInput): Promise<Uint8Arr
         break;
       }
       case "sub": {
+        if (paras.slice(idx + 1, idx + 4).some((q) => q.kind === "signedline")) ensure(BLOCK_H);
         ensure(3 * LEAD);
         y -= 4;
         drawLines(wrap(p.text, bold, 10.5, CW), bold, 10.5, NAVY, MX, 15);
@@ -228,8 +233,8 @@ export async function renderAgreementPdf(i: AgreementPdfInput): Promise<Uint8Arr
       case "signedline": {
         drawLines(wrap(p.text, italic, 9.5, CW), italic, 9.5, MUTED, MX, 14);
         const mine = p.text.startsWith(`Signed electronically by ${i.signerName} on `);
-        if (mine && clientSig) drawSig(clientSig, "CLIENT SIGNATURE");
-        if (!mine && providerSig) drawSig(providerSig, "BOOK CLARITY, LLC");
+        if (mine) drawSig(clientSig, i.signerName, "Client");
+        else drawSig(providerSig, i.countersigner, "Owner, for Book Clarity, LLC");
         break;
       }
       default: {
