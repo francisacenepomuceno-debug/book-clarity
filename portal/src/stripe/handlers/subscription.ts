@@ -16,7 +16,9 @@ export async function onSubscriptionChanged(sub: Stripe.Subscription, deleted: b
   const endedAt = ended ? new Date((sub.ended_at ?? Math.floor(Date.now() / 1000)) * 1000) : null;
 
   const row = await ensureClientSubscription(client.id, sub.id);
-  await db.clientSubscription.update({ where: { id: row.id }, data: { status: sub.status, endedAt } });
+  // A cancellation scheduled for the end of the paid period (from the portal or in Stripe) shows until it takes effect.
+  const cancelAt = !ended && sub.cancel_at ? new Date(sub.cancel_at * 1000) : null;
+  await db.clientSubscription.update({ where: { id: row.id }, data: { status: sub.status, endedAt, cancelAt, ...(!ended && !cancelAt ? { cancelReason: null, canceledById: null } : {}) } });
 
   const isMain = !client.stripeSubscriptionId || client.stripeSubscriptionId === sub.id;
   if (isMain && ended) {

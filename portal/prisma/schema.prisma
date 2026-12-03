@@ -143,6 +143,11 @@ model ClientSubscription {
   commissionMonthsBeforePortal Int       @default(0)
   status                       String?
   endedAt                      DateTime?
+  /// Stripe is set to end this subscription at this date (cancel at period end); null when no cancellation is scheduled.
+  cancelAt                     DateTime?
+  /// Why it was cancelled in the portal ("Price: too expensive") and who did it.
+  cancelReason                 String?
+  canceledById                 String?
   createdAt                    DateTime  @default(now())
 
   @@index([clientId])
