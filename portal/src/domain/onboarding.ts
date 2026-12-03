@@ -22,14 +22,17 @@ type Progress = {
   completedAt: Date | null;
 };
 
-/** Pure: the client's next onboarding step. ACE clients skip the package choice and the payment (ACE paid). */
+/**
+ * Pure: the client's next onboarding step. The intake questionnaire comes right after signing (owner, 2026-12-03), then
+ * payment. ACE clients skip the package choice and the payment (ACE paid).
+ */
 export function nextStep(o: Progress, type: "DIRECT" | "ACE"): OnboardingStep {
   if (o.completedAt) return "done";
   if (type === "DIRECT" && !o.packageId) return "package";
   if (o.details == null) return "details";
   if (!o.signedAt) return "contract";
-  if (type === "DIRECT" && !o.feePaidAt && !o.feeSubmittedAt) return "payment";
   if (!o.intakeAt) return "intake";
+  if (type === "DIRECT" && !o.feePaidAt && !o.feeSubmittedAt) return "payment";
   if (!o.callBookedAt) return "call";
   return "done";
 }

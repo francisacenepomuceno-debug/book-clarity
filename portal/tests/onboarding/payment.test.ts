@@ -37,7 +37,7 @@ async function setup(o: { feeCents?: number; custom?: boolean } = {}) {
   const p = await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 50000, stripePriceId: "price_g", isCustom: o.custom ?? false } });
   const c = await db.client.create({ data: { name: "Acme LLC", email: "a@acme.co", packageId: p.id } });
   const ob = await db.onboarding.create({
-    data: { clientId: c.id, packageId: p.id, monthlyCents: o.custom ? 250000 : 65000, onboardingFeeCents: o.feeCents ?? 50000, signedAt: now, details: { business: "Acme LLC", firstName: "J", signerName: "J D", phone: "1", address1: "a", address2: "", city: "Austin", state: "TX", zip: "1" } },
+    data: { clientId: c.id, packageId: p.id, monthlyCents: o.custom ? 250000 : 65000, onboardingFeeCents: o.feeCents ?? 50000, signedAt: now, intakeAt: now, details: { business: "Acme LLC", firstName: "J", signerName: "J D", phone: "1", address1: "a", address2: "", city: "Austin", state: "TX", zip: "1" } },
   });
   onbId = ob.id;
   token = onboardingLink(ob.id, "https://p").split("/onboard/")[1];
@@ -114,7 +114,7 @@ describe("onboarding fee", () => {
     payResult = async () => ({ status: "open" }); // processing
     await onOnboardingSetupSucceeded(si({ type: "us_bank_account" }), s);
     let o = await db.onboarding.findUniqueOrThrow({ where: { id: onbId } });
-    expect(nextStep(o, "DIRECT")).toBe("intake");
+    expect(nextStep(o, "DIRECT")).toBe("call");
     const cleared = new Date(now.getTime() + 4 * DAY);
     await onOnboardingFeePaid(paidInvoice(cleared), s);
     o = await db.onboarding.findUniqueOrThrow({ where: { id: onbId } });

@@ -10,7 +10,7 @@ import { PaymentStep } from "./PaymentStep";
 
 export const dynamic = "force-dynamic";
 
-const ORDER: OnboardingStep[] = ["package", "details", "contract", "payment", "intake", "call"];
+const ORDER: OnboardingStep[] = ["package", "details", "contract", "intake", "payment", "call"];
 
 function Shell({ children, step, ace, waived }: { children: React.ReactNode; step?: OnboardingStep; ace?: boolean; waived?: boolean }) {
   const steps = ORDER.filter((s) => !(ace && (s === "package" || s === "payment")));
