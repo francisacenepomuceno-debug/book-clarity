@@ -187,7 +187,23 @@ export async function saveIntake(token: string, answers: Record<string, string>,
   const checked = checkIntake(await intakeQuestions(), answers);
   if (!checked.ok) return { ok: false, error: checked.error };
   const ok = await advance(l.onboarding.id, { intakeAt: null }, { intake: checked.answers, intakeAt: now }, now);
-  return ok ? { ok: true } : { ok: false, error: "This step isn't available right now. Please reload the page." };
+  if (!ok) return { ok: false, error: "This step isn't available right now. Please reload the page." };
+  await emailIntakeToOffice(l.onboarding.id, checked.answers);
+  return { ok: true };
+}
+
+/** Tells the office inbox the intake is done, with every answer. Never blocks the client's submission. */
+async function emailIntakeToOffice(onboardingId: string, answers: { question: string; answer: string }[]): Promise<void> {
+  try {
+    const to = (await getOnboardingSettings()).contractCopyEmail;
+    if (!to) return;
+    const o = await db.onboarding.findUnique({ where: { id: onboardingId }, include: { client: true } });
+    if (!o) return;
+    const t = templates.intakeSubmittedStaff({ clientName: o.client.name, answers, url: `${baseUrl()}/clients/${o.client.stripeSubscriptionId ?? o.clientId}` });
+    await sendNotice({ key: `intake-submitted-staff:${o.id}`, kind: "intake-submitted-staff", clientId: o.clientId, to: { name: "Book Clarity", email: to }, email: t });
+  } catch (e) {
+    console.warn("[onboarding] intake office email failed", e);
+  }
 }
 
 /**
