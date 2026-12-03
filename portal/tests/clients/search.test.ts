@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { searchClients } from "@/clients/search";
+import { GET } from "@/app/api/clients/suggest/route";
 import { resetDb } from "../helpers/db";
 
 const sessionRef: { current: unknown } = { current: null };
@@ -24,5 +25,17 @@ describe("client search", () => {
     expect((await searchClients("sub_abc123")).map((c) => c.name)).toEqual(["Sam Sample"]);
     expect(await searchClients("nobody")).toEqual([]);
     expect(await searchClients("   ")).toEqual([]);
+  });
+
+  it("suggests a few clients as you type, and nothing for a signed-out visitor", async () => {
+    const get = async (q: string) => GET(new Request(`http://x/api/clients/suggest?q=${q}`));
+    const ok = await get("jane");
+    const j = (await ok.json()) as { results: { title: string; href: string }[] };
+    expect(j.results.map((r) => r.title)).toEqual(["Acme Bakery LLC", "Roe Plumbing"]);
+    expect(((await (await get("j")).json()) as { results: unknown[] }).results).toEqual([]); // too short
+    sessionRef.current = null;
+    const out = await get("jane");
+    expect(out.status).toBe(401);
+    expect(((await out.json()) as { results: unknown[] }).results).toEqual([]);
   });
 });
