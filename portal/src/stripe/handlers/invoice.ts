@@ -26,7 +26,7 @@ export function billedAtOf(inv: Stripe.Invoice): Date {
   return fromTs(t) ?? new Date();
 }
 
-export type PaidMethod = { type: "card" | "us_bank_account" | string; funding: string | null; chargeId: string | null };
+export type PaidMethod = { type: "card" | "us_bank_account" | string; funding: string | null; chargeId: string | null; /** Stripe's processing fee on the charge, when known. */ feeCents?: number | null };
 
 /** Upserts the portal's copy of a Stripe invoice. Returns null when the customer isn't a known client. */
 export async function upsertInvoiceFromStripe(
@@ -66,6 +66,7 @@ export async function upsertInvoiceFromStripe(
     dueAt: fromTs(inv.due_date),
     kind: kindOf(inv),
     ...(extra.paid ? { paymentMethodType: extra.paid.type, cardFunding: extra.paid.funding } : {}),
+    ...(extra.paid?.feeCents != null ? { stripeFeeCents: extra.paid.feeCents } : {}),
   };
 
   const existing = await db.invoice.findUnique({ where: { stripeInvoiceId: inv.id! } });

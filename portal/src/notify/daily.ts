@@ -8,6 +8,7 @@ import { runPriceChanges } from "@/billing/priceChanges";
 import { fillInvoiceSubscriptions } from "@/clients/invoiceSubscriptions";
 import { runOutsidePaymentReminders } from "@/billing/outsidePayments";
 import { syncOpenInvoices } from "@/billing/invoiceSync";
+import { fillStripeFees } from "@/stripe/fees";
 
 async function safely<T>(name: string, f: () => Promise<T>): Promise<T | { error: string }> {
   try {
@@ -25,6 +26,7 @@ export async function runDaily(now: Date = new Date()) {
   const invoiceSubscriptions = await safely("invoiceSubscriptions", () => fillInvoiceSubscriptions());
   // Bills Stripe already shows as paid (e.g. paid outside the portal) are closed here, before any reminder goes out.
   const invoiceSync = await safely("invoiceSync", () => syncOpenInvoices());
+  const stripeFees = await safely("stripeFees", () => fillStripeFees());
   const payments = await safely("payments", () => runPaymentReminders(now));
   const ace = await safely("ace", () => runAceNotices(now));
   const aceBatches = await safely("aceBatches", () => runAceBatchReminders(now));
@@ -39,5 +41,5 @@ export async function runDaily(now: Date = new Date()) {
   // because the message may have gone out — surfaced here instead.
   const stuckNotices = await db.notification.count({ where: { status: "PENDING", createdAt: { lt: new Date(now.getTime() - 3600_000) } } });
   if (stuckNotices > 0) console.warn(`[daily] ${stuckNotices} notice(s) stuck mid-send; check the Notification log`);
-  return { invoiceSubscriptions, invoiceSync, onboardingCalls, payments, ace, aceBatches, onboarding, priceChanges, outsidePayments, suspensions, stuckNotices };
+  return { invoiceSubscriptions, invoiceSync, stripeFees, onboardingCalls, payments, ace, aceBatches, onboarding, priceChanges, outsidePayments, suspensions, stuckNotices };
 }

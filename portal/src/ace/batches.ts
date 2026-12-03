@@ -270,7 +270,7 @@ export async function onBatchInvoicePaid(inv: Stripe.Invoice): Promise<void> {
   const method = await getPaidMethod(inv).catch(() => null);
   const updated = await db.aceBatch.updateMany({
     where: { id: batchId, paidAt: null },
-    data: { paidAt, paidVia: "STRIPE", paymentMethod: method?.type ?? null, cardFeeCents: (inv.lines?.data ?? []).filter(isCardFeeLine).reduce((n, l) => n + l.amount, 0) },
+    data: { paidAt, paidVia: "STRIPE", paymentMethod: method?.type ?? null, ...(method?.feeCents != null ? { stripeFeeCents: method.feeCents } : {}), cardFeeCents: (inv.lines?.data ?? []).filter(isCardFeeLine).reduce((n, l) => n + l.amount, 0) },
   });
   if (updated.count > 0) {
     await writeAudit({ actorId: null, action: "ace_batch_paid_stripe", entity: "AceBatch", entityId: batchId, after: { paidAt } });
