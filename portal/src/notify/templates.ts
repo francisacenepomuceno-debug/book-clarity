@@ -243,6 +243,17 @@ export const templates = {
     };
   },
 
+  intakeSubmittedStaff(i: { clientName: string; answers: { question: string; answer: string }[]; url: string }): Message {
+    const rows = i.answers
+      .map((a) => `<p style="margin:0 0 12px"><strong>${esc(a.question)}</strong><br>${a.answer ? esc(a.answer).replace(/\n/g, "<br>") : "<em>(no answer)</em>"}</p>`)
+      .join("");
+    return {
+      subject: `Intake form completed: ${i.clientName}`,
+      html: html([`<strong>${esc(i.clientName)}</strong> has completed their intake form. Their answers are below and are also saved in the portal.`], { label: "Open in the portal", url: i.url }) + rows,
+      sms: sms(`Intake form completed: ${i.clientName}.`),
+    };
+  },
+
   onboardingIntake(i: { name: string; url: string }): Message {
     return {
       subject: "Next step: your Book Clarity intake form",

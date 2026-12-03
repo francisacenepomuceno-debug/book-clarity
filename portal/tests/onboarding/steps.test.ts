@@ -63,6 +63,9 @@ describe("client onboarding steps", () => {
       { question: "Industry", answer: "Retail" },
       { question: "Website?", answer: "NO" },
     ]);
+    const office = await db.notification.findUniqueOrThrow({ where: { key: `intake-submitted-staff:${id}` } });
+    expect(office).toMatchObject({ kind: "intake-submitted-staff" });
+    expect(JSON.stringify(office)).toContain("info@book-clarity.com");
     expect(await confirmCallBooked(token, now)).toEqual({ ok: true });
     expect((await db.onboarding.findUniqueOrThrow({ where: { id } })).completedAt).toEqual(now);
   });
