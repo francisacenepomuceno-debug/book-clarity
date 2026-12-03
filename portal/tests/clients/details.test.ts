@@ -76,6 +76,20 @@ describe("resending the onboarding link", () => {
     expect(await db.notification.count({ where: { key: { startsWith: `onboarding-invite:${o.id}:resend:` } } })).toBe(2);
   });
 
+  it("uses the intake wording (and kind) when the client is on the intake step", async () => {
+    const c = await db.client.create({ data: { name: "Test", email: "t@x.co", status: "ONBOARDING", type: "ACE" } });
+    const o = await db.onboarding.create({ data: { clientId: c.id, details: { x: 1 }, signedAt: new Date() } });
+    await resendOnboardingLink(o.id);
+    const n = await db.notification.findMany();
+    expect(n).toHaveLength(1);
+    expect(n[0].kind).toBe("onboarding-intake");
+    expect(n[0].key.startsWith(`onboarding-intake:${o.id}:resend:`)).toBe(true);
+    // earlier steps keep the welcome wording
+    const early = await pending();
+    await resendOnboardingLink(early.id);
+    expect(await db.notification.count({ where: { key: { startsWith: `onboarding-invite:${early.id}:resend:` } } })).toBe(1);
+  });
+
   it("won't resend once onboarding is finished", async () => {
     const o = await pending();
     await db.onboarding.update({ where: { id: o.id }, data: { completedAt: new Date() } });
