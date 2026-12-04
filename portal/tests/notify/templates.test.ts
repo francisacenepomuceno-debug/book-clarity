@@ -27,7 +27,7 @@ describe("templates", () => {
     }
   });
   it("the first failed-payment notice has the agreed subject", () => {
-    expect(templates.paymentFailed({ name: "A", amount: "$1", day: 0, updateUrl: "https://p/u" }).subject).toBe("Your Book Clarity payment didn't go through");
+    expect(templates.paymentFailed({ name: "A", amount: "$1", day: 0, updateUrl: "https://p/u" }).subject).toBe("Action needed: your Book Clarity payment was unsuccessful");
   });
   it("the ACE notice states the end date and both choices", () => {
     const t = templates.aceProgramEnding({ name: "Acme LLC", endDate: "Jan 14, 2027", daysLeft: 60, continueUrl: "https://p/continue/x" });

@@ -30,6 +30,8 @@ export type WebhookDeps = {
   onPaymentFailedNotice?: (invoiceRowId: string) => Promise<void>;
   /** New-client onboarding (Plan 4B): method saved, fee paid, fee failed. */
   onOnboardingSetupSucceeded?: (si: Stripe.SetupIntent) => Promise<void>;
+  /** A client saved a new method after a failed payment: make it their autopay method and bill the unpaid invoice. */
+  onRetrySetupSucceeded?: (si: Stripe.SetupIntent) => Promise<void>;
   onOnboardingFeePaid?: (inv: Stripe.Invoice) => Promise<void>;
   onOnboardingFeeFailed?: (inv: Stripe.Invoice) => Promise<void>;
   /** A monthly invoice was paid: resume the client if they were suspended. */
@@ -151,6 +153,7 @@ async function dispatch(event: Stripe.Event, deps: WebhookDeps): Promise<void> {
     case "setup_intent.succeeded": {
       const si = obj as Stripe.SetupIntent;
       if (si.metadata?.kind === "ONBOARDING_SETUP") await deps.onOnboardingSetupSucceeded?.(si);
+      if (si.metadata?.kind === "RETRY_PAYMENT_SETUP") await deps.onRetrySetupSucceeded?.(si);
       return;
     }
     case "charge.refunded":

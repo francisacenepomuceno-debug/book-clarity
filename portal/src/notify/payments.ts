@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
 import { updatePaymentLink } from "@/notify/paymentLink";
+import { retryPaymentLink } from "@/notify/retryPayment";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
 import { idOf, subscriptionIdOf } from "@/stripe/lines";
@@ -58,7 +59,9 @@ async function sendFailed(invoiceRowId: string, day: 0 | 3 | 7 | 14, now: Date):
     name: client.name,
     amount: formatUsd(inv.totalCents - inv.amountPaidCents),
     day,
-    updateUrl: updatePaymentLink(client.id, baseUrl()),
+    // Pays this invoice with a new method and makes that method their autopay.
+    updateUrl: retryPaymentLink(inv.id, baseUrl()),
+    period: `${fmtDate(inv.periodStart)} – ${fmtDate(inv.periodEnd)}`,
   });
   await sendNotice({ key: `failed:${inv.id}:${day}`, kind: `payment_failed_${day}`, clientId: client.id, to: recipient(client), email: { subject: t.subject, html: t.html }, sms: t.sms });
 }

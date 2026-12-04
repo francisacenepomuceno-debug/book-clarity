@@ -1,5 +1,5 @@
-export default async function SetupComplete({ searchParams }: { searchParams: Promise<{ cancelled?: string; ace?: string; updated?: string; onboarded?: string; onboarding?: string }> }) {
-  const { cancelled, ace, updated, onboarded, onboarding } = await searchParams;
+export default async function SetupComplete({ searchParams }: { searchParams: Promise<{ cancelled?: string; ace?: string; updated?: string; retry?: string; onboarded?: string; onboarding?: string }> }) {
+  const { cancelled, ace, updated, retry, onboarded, onboarding } = await searchParams;
   if (onboarded) {
     return (
       <main className="auth">
@@ -14,6 +14,16 @@ export default async function SetupComplete({ searchParams }: { searchParams: Pr
           <h1>{cancelled ? "Payment not finished" : "Thank you"}</h1>
           <p>{cancelled ? "Nothing was charged. Use your onboarding link to continue whenever you're ready." : "Your onboarding fee is being processed. Return to your onboarding link to continue with the next step."}</p>
           <p><a href={`/onboard/${onboarding}`}>Continue onboarding</a></p>
+        </div>
+      </main>
+    );
+  }
+  if (retry) {
+    return (
+      <main className="auth">
+        <div className="card">
+          <h1>{cancelled ? "Payment not finished" : "Thank you"}</h1>
+          <p>{cancelled ? "No payment method was saved and nothing was charged. Use the link in your email whenever you're ready." : "Your new payment method is being used to pay your invoice and will be used for your automatic monthly payments. You'll receive a confirmation email shortly."}</p>
         </div>
       </main>
     );
