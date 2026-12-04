@@ -10,6 +10,7 @@ import { saveContract, applyDefaultContract } from "@/packages/contracts";
 import { createBatch, deleteBatch, issueBatchInvoice, recordBatchPayment, setAceContactEmail, setAceCustomer } from "@/ace/batches";
 import { assignSlot } from "@/ace/slots";
 import { markContinuing, markEnded } from "@/ace/continuation";
+import { changeContinuationPackage } from "@/ace/agreement";
 import { aceCardPayLink } from "@/ace/cardPay";
 
 export type AceFormResult = { ok?: boolean; error?: string; setupUrl?: string; batchId?: string };
@@ -155,4 +156,15 @@ export async function saveContractAction(_: AceFormResult, f: FormData): Promise
   if (!r.ok) return { error: r.error };
   revalidatePath("/settings/packages");
   return { ok: true };
+}
+
+/** Owners / Super Admin: upgrade or downgrade the package an ACE client continues on. */
+export async function changeContinuationPackageAction(_: AceFormResult, f: FormData): Promise<AceFormResult & { note?: string }> {
+  const custom = str(f.get("customMonthly"));
+  const r = await changeContinuationPackage(str(f.get("clientId")), str(f.get("packageId")), custom ? cents(custom) : null);
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/ace");
+  const note =
+    r.direction === "same" ? "No change." : `${r.direction === "upgrade" ? "Upgraded" : "Downgraded"}.${r.voided ? " Their signed agreement was voided; they sign the new one." : ""}`;
+  return { ok: true, note };
 }

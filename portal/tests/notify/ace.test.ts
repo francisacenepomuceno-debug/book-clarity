@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { answerContinuation, continuationToken, markContinuing, markEnded } from "@/ace/continuation";
+import { answerContinuation, continuationToken, markContinuing, markEnded, startSetupFromToken } from "@/ace/continuation";
+import { signContinuation } from "@/ace/agreement";
 import { runAceBatchReminders, runAceNotices } from "@/notify/ace";
 import { setAceContactEmail, setAceCustomer } from "@/ace/batches";
 import { resetDb } from "../helpers/db";
@@ -43,7 +44,7 @@ beforeEach(async () => {
   sent.list = [];
   sessionRef.current = OWNER;
   process.env.PORTAL_BASE_URL = "https://portal.test";
-  pkg = (await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 0, stripePriceId: "price_g" } })).id;
+  pkg = (await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 0, stripePriceId: "price_g", contractTemplate: "Contract Agreement\nDate: {{date}}\nClient: {{client_name}}\n{{check:agree_autopay}} I agree.\n{{signature:client}}\n{{signature:provider}}" } })).id;
   await db.user.create({ data: { email: "jose@bc.test", name: "Jose", role: "OWNER" } });
 });
 
@@ -77,7 +78,10 @@ describe("ACE month-6 notices", () => {
     await runAceNotices(new Date(now.getTime() + 12 * DAY));
     expect(keys()).toContain(`ace-ending:${id}:14`);
     const yes = await answerContinuation(token, "YES", "https://portal.test");
-    expect(yes.url).toBe("https://checkout.stripe.test/cs");
+    // "Yes" opens the continuation agreement; payment setup opens once it is signed.
+    expect(yes.url).toBe(`https://portal.test/continue/${token}/agreement`);
+    expect((await signContinuation(token, { agree: true, signerName: "Acme LLC" }, "1.1.1.1")).ok).toBe(true);
+    expect((await startSetupFromToken(token, "https://portal.test") as { url: string }).url).toBe("https://checkout.stripe.test/cs");
     expect(await db.client.findUniqueOrThrow({ where: { id } })).toMatchObject({ clientAnswer: "YES", continuationDecision: "CONTINUING" });
     const actions = (await db.auditLog.findMany({ where: { entityId: id }, orderBy: { at: "asc" } })).map((a) => a.action);
     expect(actions).toEqual(expect.arrayContaining(["ace_client_answered_no", "ace_client_answered_yes"]));

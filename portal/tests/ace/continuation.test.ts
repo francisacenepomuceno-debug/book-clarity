@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
+import { signContinuation } from "@/ace/agreement";
 import { dueForContinuation, markContinuing, markEnded, onSetupCompleted, startSetupFromToken } from "@/ace/continuation";
 import { refreshClientStatus } from "@/stripe/clientStatusSync";
 import { resetDb } from "../helpers/db";
@@ -46,8 +47,9 @@ beforeEach(async () => {
   await resetDb();
   stripeRef.current = fakeStripe();
   sessionRef.current = OWNER;
-  growth = (await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 50000, stripePriceId: "price_growth" } })).id;
-  custom = (await db.package.create({ data: { name: "Custom", monthlyPriceCents: 0, onboardingFeeCents: 0, isCustom: true } })).id;
+  const TEMPLATE = "Contract Agreement\nDate: {{date}}\nClient: {{client_name}}\n{{check:agree_autopay}} I agree.\n{{signature:client}}\n{{signature:provider}}";
+  growth = (await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 50000, stripePriceId: "price_growth", contractTemplate: TEMPLATE } })).id;
+  custom = (await db.package.create({ data: { name: "Custom", monthlyPriceCents: 0, onboardingFeeCents: 0, isCustom: true, contractTemplate: TEMPLATE } })).id;
 });
 
 describe("dueForContinuation", () => {
@@ -64,12 +66,15 @@ describe("markContinuing", () => {
     const r = await markContinuing(id, "https://portal.test");
     expect(r).toEqual({ ok: true, setupUrl: expect.stringMatching(/^https:\/\/portal\.test\/continue\//) });
     const token = (r as { setupUrl: string }).setupUrl.split("/continue/")[1];
+    // Payment setup opens only after the client signs the continuation agreement.
+    expect(await startSetupFromToken(token, "https://portal.test")).toEqual({ error: "Please review and sign your agreement first." });
+    expect(await signContinuation(token, { agree: true, signerName: "Soon Co" }, "1.2.3.4")).toEqual({ ok: true });
     expect(await startSetupFromToken(token, "https://portal.test")).toEqual({ url: "https://checkout.stripe.test/cs_1" });
     expect((s().checkout.sessions.create.mock.calls[0] as unknown[])[0]).toMatchObject({
       mode: "setup",
       customer: "cus_new",
       allowed_payment_method_types: ["card", "us_bank_account"],
-      metadata: { kind: "ACE_CONTINUATION", clientId: id },
+      metadata: { kind: "ACE_CONTINUATION", clientId: id, agreement: "1" },
     });
     const c = await db.client.findUniqueOrThrow({ where: { id } });
     expect(c).toMatchObject({ stripeCustomerId: "cus_new", continuationDecision: "CONTINUING", status: "PREPAID_ACE" });

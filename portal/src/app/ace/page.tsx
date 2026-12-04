@@ -2,13 +2,14 @@ import { db } from "@/lib/db";
 import { requirePermission } from "@/auth/permissions";
 import { listBatches } from "@/ace/batches";
 import { dueForContinuation } from "@/ace/continuation";
+import { continuationStatuses } from "@/ace/agreement";
 import { listPackages } from "@/packages/packages";
 import { aceSlotOverview } from "@/ace/overview";
 import { STATUS_LABEL } from "@/domain/clientStatus";
 import { formatUsd } from "@/lib/money";
 import { fmtDate, todayInTz } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
-import { ContinuationButtons, NewBatchForm } from "./Forms";
+import { ContinuationButtons, ContinuationPackageForm, NewBatchForm } from "./Forms";
 import { ClientSearch } from "@/app/ClientSearch";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,8 @@ export default async function AcePage({ searchParams }: { searchParams: Promise<
     aceSlotOverview({ packageId: packageFilter || undefined }),
     db.executive.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
+  const statuses = await continuationStatuses(due.map((d) => d.clientId));
+  const activePackages = packages.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, isCustom: p.isCustom, monthly: formatUsd(p.monthlyPriceCents) + "/mo" }));
   const today = todayInTz();
   const openSlots = batches.reduce((n, b) => n + b.packages.reduce((m, p) => m + p.open, 0), 0);
 
@@ -103,7 +106,7 @@ export default async function AcePage({ searchParams }: { searchParams: Promise<
             <h3>Coming up on month 6</h3>
             <p className="muted">Clients are emailed 60, 30 and 14 days before the end and can answer Yes or No themselves. A "No" ends nothing: follow up, and mark them continuing if you win them back. Service ends only when you confirm it.</p>
             <table>
-              <thead><tr><th>Client</th><th>Prepaid until</th><th>Client's answer</th><th>Decision</th><th></th></tr></thead>
+              <thead><tr><th>Client</th><th>Prepaid until</th><th>Client's answer</th><th>Decision</th><th>After ACE: package and agreement</th><th></th></tr></thead>
               <tbody>
                 {due.map((c) => (
                   <tr key={c.clientId}>
@@ -111,6 +114,21 @@ export default async function AcePage({ searchParams }: { searchParams: Promise<
                     <td>{fmtDate(c.prepaidUntil)}</td>
                     <td>{c.clientAnswer === "YES" ? `Yes (${fmtDate(c.clientAnsweredAt)})` : c.clientAnswer === "NO" ? `No (${fmtDate(c.clientAnsweredAt)})` : "No answer yet"}</td>
                     <td>{c.decision === "CONTINUING" ? "Continuing — waiting for payment method" : c.decision === "ENDING" ? "End confirmed" : "Open"}</td>
+                    <td>
+                      {(() => {
+                        const st = statuses.get(c.clientId);
+                        if (!st) return <span className="muted">Needs a package</span>;
+                        return (
+                          <>
+                            <div><strong>{st.packageName}</strong> · {formatUsd(st.monthlyCents)}/mo{st.changed && <span className="badge"> changed</span>}</div>
+                            <div className="muted">
+                              {st.agreement === "none" ? "Agreement not signed yet" : st.agreement === "signed" ? <>Signed, <a href={`/contracts/continuation/${st.agreementId}`}>waiting for countersignature</a></> : <>Signed and countersigned · <a href={`/contracts/continuation/${st.agreementId}`}>view</a></>}
+                            </div>
+                            <ContinuationPackageForm clientId={c.clientId} packages={activePackages} currentId={packages.find((p) => p.name === st.packageName)?.id ?? ""} />
+                          </>
+                        );
+                      })()}
+                    </td>
                     <td><ContinuationButtons clientId={c.clientId} decision={c.decision} /></td>
                   </tr>
                 ))}

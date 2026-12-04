@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { assignSlot, postAceCommission } from "@/ace/slots";
 import { createBatch, issueBatchInvoice, onBatchInvoicePaid, recordBatchPayment, setAceCustomer } from "@/ace/batches";
 import { markContinuing, markEnded, onSetupCompleted, startSetupFromToken } from "@/ace/continuation";
+import { signContinuation } from "@/ace/agreement";
 import { setClientCommission } from "@/commissions/splits";
 import { aceDashboardRows, withClientTypes } from "@/clients/queries";
 import { resetDb } from "../helpers/db";
@@ -61,7 +62,7 @@ beforeEach(async () => {
   await resetDb();
   stripeRef.current = fakeStripe();
   sessionRef.current = OWNER;
-  growth = (await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 0, stripePriceId: "price_growth" } })).id;
+  growth = (await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 0, stripePriceId: "price_growth", contractTemplate: "Contract Agreement\nDate: {{date}}\nClient: {{client_name}}\n{{check:agree_autopay}} I agree.\n{{signature:client}}\n{{signature:provider}}" } })).id;
   jose = (await db.executive.create({ data: { name: "Jose" } })).id;
   albert = (await db.executive.create({ data: { name: "Albert" } })).id;
 });
@@ -93,7 +94,9 @@ describe("I3: 'Not continuing' wins over a late setup link", () => {
     const id = await aceClient("C", 20);
     const r = await markContinuing(id, "https://portal.test");
     expect(r.ok).toBe(true);
-    await startSetupFromToken((r as { setupUrl: string }).setupUrl.split("/continue/")[1], "https://portal.test");
+    const tk = (r as { setupUrl: string }).setupUrl.split("/continue/")[1];
+    expect((await signContinuation(tk, { agree: true, signerName: "C" }, "1.1.1.1")).ok).toBe(true);
+    await startSetupFromToken(tk, "https://portal.test");
     await markEnded(id);
     expect(s().checkout.sessions.expire).toHaveBeenCalledWith("cs_1");
     await onSetupCompleted(setupSession(id), s() as unknown as Stripe);
@@ -172,6 +175,7 @@ describe("I9: the link sent to the client doesn't expire", () => {
     expect(r.setupUrl).toMatch(/^https:\/\/portal\.test\/continue\//);
     expect(s().checkout.sessions.create).not.toHaveBeenCalled();
     const token = r.setupUrl.split("/continue/")[1];
+    expect((await signContinuation(token, { agree: true, signerName: "H" }, "1.1.1.1")).ok).toBe(true);
     expect(await startSetupFromToken(token, "https://portal.test")).toEqual({ url: "https://checkout.stripe.test/cs_1" });
     expect(await startSetupFromToken(token, "https://portal.test")).toEqual({ url: "https://checkout.stripe.test/cs_1" });
     expect(s().checkout.sessions.create).toHaveBeenCalledTimes(2);
