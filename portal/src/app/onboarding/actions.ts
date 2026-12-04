@@ -18,6 +18,7 @@ export async function startOnboardingAction(_: StartFormResult, f: FormData): Pr
     packageId: str(f.get("packageId")) || null,
     customMonthlyCents: centsOrNull(f.get("customMonthly")),
     onboardingFeeCents: centsOrNull(f.get("onboardingFee")),
+    aceSlot: f.get("type") === "ACE" && str(f.get("batchId")) ? { batchId: str(f.get("batchId")), startOn: str(f.get("startOn")) } : null,
   });
   if (!r.ok) return { error: r.error };
   revalidatePath("/onboarding");

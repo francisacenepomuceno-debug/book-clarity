@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { nextStep } from "@/domain/onboarding";
 import { onboardingLink, onboardingIdFromToken, startOnboarding } from "@/onboarding/start";
+import { templates } from "@/notify/templates";
 import { resetDb } from "../helpers/db";
 
 const ghl = vi.hoisted(() => ({ upsert: vi.fn(), send: vi.fn() }));
@@ -75,5 +76,39 @@ describe("startOnboarding", () => {
   it("people without onboarding access can't start one", async () => {
     sessionRef.current = null;
     await expect(startOnboarding({ name: "A", email: "a@x.co", type: "DIRECT" })).rejects.toThrow(/REDIRECT:\/login/);
+  });
+
+  it("ACE: the invite leaves out the onboarding fee, and the client takes a slot before anything is sent", async () => {
+    as("OWNER");
+    const p = await db.package.create({ data: { name: "Essentials", monthlyPriceCents: 40000, onboardingFeeCents: 50000 } });
+    const b = await db.aceBatch.create({ data: { purchasedAt: new Date("2026-11-01"), totalCents: 1, createdById: "u", paidAt: new Date("2026-11-02") } });
+    await db.aceSlot.create({ data: { batchId: b.id, packageId: p.id } });
+    const r = await startOnboarding({ name: "Ace Client", email: "ace@x.co", type: "ACE", packageId: p.id, aceSlot: { batchId: b.id, startOn: "2026-12-04" } });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const c = await db.client.findFirstOrThrow({ where: { email: "ace@x.co" } });
+    expect(c.aceSlotId).not.toBeNull();
+    expect(await db.aceSlot.findUniqueOrThrow({ where: { id: c.aceSlotId! } })).toMatchObject({ clientId: c.id });
+    const sent = JSON.stringify(ghl.send.mock.calls) + JSON.stringify(await db.notification.findMany());
+    expect(sent).not.toMatch(/pay the onboarding fee/);
+    expect(templates.onboardingInvite({ name: "A B", url: "u", ace: true }).html).toMatch(/prepaid through the ACE program/);
+    expect(templates.onboardingInvite({ name: "A B", url: "u" }).html).toMatch(/pay the onboarding fee/);
+
+    // No slot left: no client is created and nothing is sent.
+    const before = await db.notification.count();
+    const again = await startOnboarding({ name: "Second", email: "s@x.co", type: "ACE", packageId: p.id, aceSlot: { batchId: b.id, startOn: "2026-12-04" } });
+    expect(again.ok).toBe(false);
+    expect(await db.client.count({ where: { email: "s@x.co" } })).toBe(0);
+    expect(await db.notification.count()).toBe(before);
+  });
+
+  it("only the Super Admin and Owners can place a client in an ACE slot; an Admin can still add the ACE client", async () => {
+    const p = await db.package.create({ data: { name: "Essentials", monthlyPriceCents: 40000, onboardingFeeCents: 50000 } });
+    as("ADMIN");
+    const slot = await startOnboarding({ name: "X", email: "x@x.co", type: "ACE", packageId: p.id, aceSlot: { batchId: "b", startOn: "2026-12-04" } });
+    expect(slot.ok).toBe(false);
+    expect(await db.client.count({ where: { email: "x@x.co" } })).toBe(0);
+    expect((await startOnboarding({ name: "X", email: "x@x.co", type: "ACE", packageId: p.id })).ok).toBe(true);
+    expect((await startOnboarding({ name: "Y", email: "y@x.co", type: "DIRECT", aceSlot: { batchId: "b", startOn: "2026-12-04" } })).ok).toBe(false);
   });
 });

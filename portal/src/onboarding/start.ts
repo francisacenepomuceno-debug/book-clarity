@@ -1,3 +1,4 @@
+import { assignSlot } from "@/ace/slots";
 import { db } from "@/lib/db";
 import { can, ForbiddenError, requirePermission } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
@@ -28,6 +29,8 @@ export type StartInput = {
   customMonthlyCents?: number | null;
   /** Overrides the package's onboarding fee. */
   onboardingFeeCents?: number | null;
+  /** ACE only: puts the client in a slot of this batch (needs the ACE permission). The 6 prepaid months start on `startOn`. */
+  aceSlot?: { batchId: string; startOn: string } | null;
 };
 
 /** Package pricing for one client: the list price, or the per-client price for a Custom package. */
@@ -53,6 +56,8 @@ export async function startOnboarding(i: StartInput): Promise<ActionResult<{ onb
     return { ok: false, error: "Only Owners can set a custom price or onboarding fee. Leave those blank, or ask an Owner." };
   }
   if (i.type === "ACE" && !i.packageId) return { ok: false, error: "Choose the ACE client's package (from their ACE slot)." };
+  if (i.aceSlot && i.type !== "ACE") return { ok: false, error: "Only ACE clients go in an ACE slot." };
+  if (i.aceSlot && !can(actor.role, "ace.manage")) return { ok: false, error: "Only the Super Admin and Owners can put a client in an ACE slot. Leave the batch empty and ask an Owner to assign the slot." };
 
   let pricing: { monthlyCents: number; onboardingFeeCents: number } | null = null;
   if (i.packageId) {
@@ -72,10 +77,19 @@ export async function startOnboarding(i: StartInput): Promise<ActionResult<{ onb
     });
     return { client, onboarding };
   });
+  // ACE: take the slot before anything is sent. If the batch has no open slot (or the date is wrong), nothing is created.
+  if (i.aceSlot) {
+    const slot = await assignSlot({ batchId: i.aceSlot.batchId, packageId: i.packageId!, clientId: client.id, startOn: i.aceSlot.startOn, customMonthlyCents: i.customMonthlyCents ?? undefined });
+    if (!slot.ok) {
+      await db.onboarding.delete({ where: { id: onboarding.id } });
+      await db.client.delete({ where: { id: client.id } });
+      return { ok: false, error: slot.error };
+    }
+  }
   await writeAudit({ actorId: actor.id, action: "onboarding_started", entity: "Client", entityId: client.id, after: { type: i.type, packageId: i.packageId ?? null, companyName } });
 
   const url = onboardingLink(onboarding.id);
-  const t = templates.onboardingInvite({ name, url });
+  const t = templates.onboardingInvite({ name, url, ace: i.type === "ACE" });
   await sendNotice({ key: `onboarding-invite:${onboarding.id}`, kind: "onboarding-invite", clientId: client.id, to: { name, email, phone: client.phone }, email: t, sms: t.sms });
   return { ok: true, onboardingId: onboarding.id, clientId: client.id, url };
 }
@@ -117,7 +131,7 @@ export async function resendOnboardingLink(onboardingId: string): Promise<Action
   if (!c.email && !c.phone) return { ok: false, error: "This client has no email or phone on file. Add one first." };
   // A client who is already on the intake form gets the intake wording; anyone earlier gets the welcome email again.
   const atIntake = nextStep(o, c.type) === "intake";
-  const t = atIntake ? templates.onboardingIntake({ name: c.name, url: onboardingLink(o.id) }) : templates.onboardingInvite({ name: c.name, url: onboardingLink(o.id) });
+  const t = atIntake ? templates.onboardingIntake({ name: c.name, url: onboardingLink(o.id) }) : templates.onboardingInvite({ name: c.name, url: onboardingLink(o.id), ace: c.type === "ACE" });
   const kind = atIntake ? "onboarding-intake" : "onboarding-invite";
   const key = `${kind}:${o.id}:resend:${randomUUID()}`;
   const r = await sendNotice({ key, kind, clientId: c.id, to: { name: c.name, email: c.email, phone: c.phone, ghlContactId: c.ghlContactId }, email: t, sms: t.sms });
