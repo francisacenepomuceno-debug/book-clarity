@@ -44,6 +44,10 @@ export type MessageRow = {
   status: string;
   why: string | null;
   attempts: number;
+  /** What was sent; null for messages from before it was saved. */
+  subject: string | null;
+  bodyHtml: string | null;
+  smsText: string | null;
 };
 
 /** Owners / Super Admin: the latest messages the portal tried to send, and why any weren't sent. */
@@ -74,6 +78,9 @@ export async function messageLog(opts: { status?: string; limit?: number } = {})
       status: n.status,
       why: n.error,
       attempts: n.attempts,
+      subject: n.subject,
+      bodyHtml: n.bodyHtml,
+      smsText: n.smsText,
     })),
   };
 }

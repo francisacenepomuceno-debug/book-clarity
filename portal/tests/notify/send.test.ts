@@ -44,6 +44,14 @@ describe("sendNotice", () => {
     expect(await db.notification.findUniqueOrThrow({ where: { key: "k1" } })).toMatchObject({ status: "SENT", channels: "email,sms" });
   });
 
+  it("keeps what was sent so staff can read it on the Messages page, even for messages that were skipped", async () => {
+    expect(await sendNotice(notice())).toBe("SENT");
+    expect(await db.notification.findUniqueOrThrow({ where: { key: "k1" } })).toMatchObject({ subject: "Hello", bodyHtml: "<p>Hi</p>", smsText: "Hi" });
+    ghl.configured = false;
+    expect(await sendNotice(notice({ key: "k2", email: { subject: "Later", html: "<p>Later</p>" }, sms: undefined }))).toBe("SKIPPED");
+    expect(await db.notification.findUniqueOrThrow({ where: { key: "k2" } })).toMatchObject({ subject: "Later", bodyHtml: "<p>Later</p>", smsText: null });
+  });
+
   it("is skipped, not thrown, when GHL isn't configured", async () => {
     ghl.configured = false;
     expect(await sendNotice(notice())).toBe("SKIPPED");
