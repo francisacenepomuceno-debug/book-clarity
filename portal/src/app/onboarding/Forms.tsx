@@ -1,10 +1,18 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { startOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction } from "./actions";
 
-export function NewClientForm(p: { packages: { id: string; name: string; isCustom: boolean }[]; canSetPrices: boolean }) {
+export type AceBatchOption = { id: string; label: string; packages: { id: string; name: string; open: number }[] };
+
+export function NewClientForm(p: { packages: { id: string; name: string; isCustom: boolean }[]; canSetPrices: boolean; aceBatches?: AceBatchOption[]; today?: string }) {
   const [s, action, pending] = useActionState<StartFormResult, FormData>(startOnboardingAction, {});
+  const [type, setType] = useState("DIRECT");
+  const [batchId, setBatchId] = useState("");
+  const batches = p.aceBatches ?? [];
+  const batch = batches.find((b) => b.id === batchId);
+  const ace = type === "ACE";
+  const slotMode = ace && p.aceBatches !== undefined; // Owners and the Super Admin put the client in a slot right here
   return (
     <form action={action} className="inline-form">
       <label>Contact name<input name="name" placeholder="First and last name" required /></label>
@@ -12,17 +20,32 @@ export function NewClientForm(p: { packages: { id: string; name: string; isCusto
       <label>Email<input name="email" type="email" required /></label>
       <label>Phone<input name="phone" placeholder="optional" /></label>
       <label>Type
-        <select name="type" defaultValue="DIRECT">
+        <select name="type" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="DIRECT">Direct</option>
           <option value="ACE">ACE</option>
         </select>
       </label>
+      {slotMode && (
+        <>
+          <label>ACE batch
+            <select name="batchId" value={batchId} onChange={(e) => setBatchId(e.target.value)} required>
+              <option value="" disabled>Choose a batch with open slots…</option>
+              {batches.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+            </select>
+          </label>
+          <label>Onboarding (start) date<input name="startOn" type="date" defaultValue={p.today} required /></label>
+        </>
+      )}
       <label>Package
-        <select name="packageId" defaultValue="">
-          <option value="">Let the client choose</option>
-          {p.packages.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+        <select name="packageId" defaultValue="" key={slotMode ? batchId : "all"} required={ace}>
+          {!ace && <option value="">Let the client choose</option>}
+          {ace && <option value="" disabled>{slotMode && !batch ? "Choose a batch first" : "Choose the package…"}</option>}
+          {slotMode
+            ? (batch?.packages ?? []).map((k) => <option key={k.id} value={k.id} disabled={k.open === 0}>{k.name} ({k.open} open)</option>)
+            : p.packages.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
         </select>
       </label>
+      {ace && !slotMode && <p className="muted">An Owner puts this client in an ACE slot on the ACE page.</p>}
       {p.canSetPrices && (
         <>
           <label>Custom monthly price ($)<input name="customMonthly" type="number" step="0.01" min="0" placeholder="Custom package only" /></label>
@@ -31,7 +54,7 @@ export function NewClientForm(p: { packages: { id: string; name: string; isCusto
       )}
       <button disabled={pending}>Create and send link</button>
       {s.error && <p className="form-error">{s.error}</p>}
-      {s.ok && s.url && <p className="form-ok">Sent. Their link: <code>{s.url}</code></p>}
+      {s.ok && s.url && <p className="form-ok">Sent{slotMode ? " and placed in their ACE slot" : ""}. Their link: <code>{s.url}</code></p>}
     </form>
   );
 }

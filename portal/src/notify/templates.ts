@@ -153,13 +153,15 @@ export const templates = {
     };
   },
 
-  onboardingInvite(i: { name: string; url: string }): Message {
+  onboardingInvite(i: { name: string; url: string; ace?: boolean }): Message {
     return {
       subject: "Welcome to Book Clarity: let's get you set up",
       html: html(
         [
           `Hi ${esc(firstName(i.name))},`,
-          `Welcome to Book Clarity! Getting started takes about 10 minutes: confirm your package and details, sign your agreement, pay the onboarding fee, answer a few questions about your business, and book your onboarding call.`,
+          i.ace
+            ? `Welcome to Book Clarity! Your first 6 months are prepaid through the ACE program, so there is nothing to pay. Getting started takes about 10 minutes: confirm your details, sign your agreement, answer a few questions about your business, and book your onboarding call.`
+            : `Welcome to Book Clarity! Getting started takes about 10 minutes: confirm your package and details, sign your agreement, pay the onboarding fee, answer a few questions about your business, and book your onboarding call.`,
           `You can stop at any point and pick up where you left off with the same link.`,
         ],
         { label: "Start onboarding", url: i.url },

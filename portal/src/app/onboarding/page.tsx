@@ -1,9 +1,10 @@
 import { requirePermission, can } from "@/auth/permissions";
 import { listOnboardings } from "@/onboarding/overview";
 import { listPackages } from "@/packages/packages";
+import { listBatches } from "@/ace/batches";
 import { stepLabel } from "@/domain/onboarding";
 import { PIPELINE_STAGES, STUCK_DAYS, byLongestWait, daysSince, filterRows, isStuck, progressSegments, stageNote, summarize, waitingForUs } from "@/domain/pipeline";
-import { fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtDate, fmtDateTime, todayInTz } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
 import { NewClientForm, ResendLinkButton, WaiveFeeButton } from "./Forms";
 import { formatUsd } from "@/lib/money";
@@ -26,6 +27,12 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const viewer = await requirePermission("onboarding.view");
   const sp = await searchParams;
   const [rows, packages] = await Promise.all([listOnboardings(), listPackages()]);
+  // Owners and the Super Admin place a new ACE client in a slot while adding them; batches with no open slot are left out.
+  const aceBatches = can(viewer.role, "ace.manage")
+    ? (await listBatches())
+        .filter((b) => b.packages.some((k) => k.open > 0))
+        .map((b) => ({ id: b.id, label: `${fmtDate(b.purchasedAt)}${b.note ? ` · ${b.note}` : ""} (${b.packages.reduce((n, k) => n + k.open, 0)} open)`, packages: b.packages.map((k) => ({ id: k.packageId, name: k.name, open: k.open })) }))
+    : undefined;
   const now = Date.now();
   const owner = can(viewer.role, "ace.manage");
   const sum = summarize(rows, now);
@@ -42,7 +49,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         <section className="panel pad">
           <h3>New client</h3>
           <p className="muted">Creates the client and emails (and texts, if a phone is given) their onboarding link: package, details, agreement, questionnaire, onboarding fee, and booking the call.</p>
-          <NewClientForm packages={packages.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, isCustom: p.isCustom }))} canSetPrices={can(viewer.role, "discounts.apply")} />
+          <NewClientForm packages={packages.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, isCustom: p.isCustom }))} canSetPrices={can(viewer.role, "discounts.apply")} aceBatches={aceBatches} today={todayInTz()} />
         </section>
         <section className="panel pad">
           <h3>Pipeline: {inProgress} in progress{sum.stuck > 0 && <> · <span style={{ color: "var(--bad)" }}>{sum.stuck} stuck</span> ({STUCK_DAYS}+ days without progress)</>}</h3>
