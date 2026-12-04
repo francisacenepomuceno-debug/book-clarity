@@ -89,3 +89,26 @@ export function aceTemplate(template: string): string {
       "I {{signer_name}} understand that my first 6 months of service are prepaid through the ACE program and that nothing will be charged to me now. If I agree to continue after the ACE period, I will set up a payment method through the secure payment portal with Stripe and authorize Book Clarity, LLC to auto-debit the amount of {{monthly_amount}} each month on my monthly billing date from then on.",
     );
 }
+
+/**
+ * Pure: a package contract reworded for an ACE client who continues after their prepaid months. There is no onboarding
+ * fee, no QuickBooks question (already answered at onboarding), and billing starts the day after the ACE period ends.
+ * `startsOn` is a ready-to-read date such as "June 4, 2027".
+ */
+export function aceContinuationTemplate(template: string, o: { startsOn: string; packageName: string }): string {
+  return template
+    .replace("Contract Agreement\nDate: {{date}}", `Continuation Agreement (after your ACE-sponsored period)\nPackage: ${o.packageName}\nDate: {{date}}`)
+    .replace(
+      "Monthly billing for all Bookkeeping Retainers begins 14 days after the onboarding fee is paid and recurs on that same date each month (your monthly billing date).",
+      `Your ACE-sponsored period ends the day before ${o.startsOn}. Monthly billing begins on ${o.startsOn} and recurs on that same date each month (your monthly billing date).`,
+    )
+    .replace(
+      "Your onboarding fee of {{onboarding_fee}} is charged when you sign up. Your first monthly retainer of {{monthly_amount}} is charged 14 days later, on your monthly billing date.",
+      `There is no onboarding fee. Your monthly retainer of {{monthly_amount}} is first charged on ${o.startsOn}, and then on your monthly billing date.`,
+    )
+    .replace(
+      "I {{signer_name}} authorize Book Clarity, LLC to electronically debit my bank account, credit card account or Stripe Link account used through the secure payment portal with Stripe for the onboarding fee invoice upon signing, in the amount of {{onboarding_fee}}, and to continue auto-debiting the amount of {{monthly_amount}} each month on my monthly billing date (14 days after the onboarding fee is paid) thereafter.",
+      `I {{signer_name}} authorize Book Clarity, LLC to electronically debit my bank account, credit card account or Stripe Link account used through the secure payment portal with Stripe in the amount of {{monthly_amount}} each month, starting on ${o.startsOn} and on my monthly billing date thereafter.`,
+    )
+    .replace(/\n\{\{choice:quickbooks\|[^}]*\}\}\n/, "\n");
+}

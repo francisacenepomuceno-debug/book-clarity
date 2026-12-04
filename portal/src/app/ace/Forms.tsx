@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import {
   assignSlotAction,
+  changeContinuationPackageAction,
   continueAction,
   createBatchAction,
   deleteBatchAction,
@@ -273,6 +274,25 @@ export function DeleteBatchForm({ batchId }: { batchId: string }) {
       <input type="hidden" name="batchId" value={batchId} />
       <button disabled={pending} className="danger">{pending ? "Deleting…" : "Delete batch"}</button>
       <Msg s={s} />
+    </form>
+  );
+}
+
+/** Owners / Super Admin: pick the package an ACE client continues on (an upgrade or downgrade from what they were prepaid on). */
+export function ContinuationPackageForm(p: { clientId: string; packages: (Pkg & { monthly: string })[]; currentId: string }) {
+  const [s, action, pending] = useActionState<AceFormResult & { note?: string }, FormData>(changeContinuationPackageAction, {});
+  const [pkg, setPkg] = useState(p.currentId);
+  const isCustom = p.packages.find((x) => x.id === pkg)?.isCustom;
+  return (
+    <form action={action} className="row-form">
+      <input type="hidden" name="clientId" value={p.clientId} />
+      <select name="packageId" value={pkg} onChange={(e) => setPkg(e.target.value)} aria-label="Package after the ACE period">
+        {p.packages.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.isCustom ? "custom price" : x.monthly}</option>)}
+      </select>
+      {isCustom && <input name="customMonthly" type="number" min="0.01" step="0.01" placeholder="Monthly $" required style={{ width: 110 }} />}
+      <button className="secondary" disabled={pending || pkg === p.currentId && !isCustom}>{pending ? "Saving…" : "Change package"}</button>
+      {s.error && <span className="form-error"> {s.error}</span>}
+      {s.ok && s.note && <span className="form-ok"> {s.note}</span>}
     </form>
   );
 }

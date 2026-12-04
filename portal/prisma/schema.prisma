@@ -175,6 +175,9 @@ model Client {
   acePrepaidUntil              DateTime?
   aceSlotId                    String?
   continuationDecision         String?
+  /// ACE continuation: the package (upgrade or downgrade) and, for Custom, monthly price chosen for after the prepaid months. Null = keep the current package.
+  continuationPackageId        String?
+  continuationMonthlyCents     Int?
   clientAnswer                 String?
   continuationBy               String?
   clientAnsweredAt             DateTime?
@@ -549,4 +552,30 @@ model MeetingSeriesItem {
   address     String?
 
   @@unique([seriesId, sequence])
+}
+
+/// The agreement an ACE client signs when they continue after their prepaid months (package and price included).
+/// Several rows can exist for one client: a package change voids the signed one and the client signs again.
+model ContinuationAgreement {
+  id                    String    @id @default(cuid())
+  clientId              String
+  packageId             String
+  monthlyCents          Int
+  /// First billing day (the day after the prepaid period ends).
+  startsOn              DateTime
+  contractVersion       String
+  signedAt              DateTime
+  signerName            String
+  signerIp              String?
+  signedText            String
+  signedHash            String
+  signatureImage        String?
+  countersignedAt       DateTime?
+  countersignedById     String?
+  countersignatureImage String?
+  voidedAt              DateTime?
+  voidedReason          String?
+  createdAt             DateTime  @default(now())
+
+  @@index([clientId])
 }

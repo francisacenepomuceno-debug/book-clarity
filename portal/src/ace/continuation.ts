@@ -7,6 +7,7 @@ import { CONTINUATION_NOTICE_DAYS } from "@/domain/ace";
 import { refreshClientStatus } from "@/stripe/clientStatusSync";
 import { writeAudit } from "@/audit/log";
 import type { ActionResult } from "@/billing/discounts";
+import { activeAgreement, continuationOffer } from "@/ace/agreement";
 
 const FORBIDDEN = { ok: false as const, error: "You don't have permission to do that." };
 
@@ -54,7 +55,9 @@ export async function markContinuing(clientId: string, baseUrl: string): Promise
   const client = await db.client.findUnique({ where: { id: clientId } });
   if (!client || client.type !== "ACE" || !client.aceSlotId) return { ok: false, error: "This isn't an ACE client." };
   if (client.stripeSubscriptionId) return { ok: false, error: "This client already has autopay set up." };
-  const pkg = client.packageId ? await db.package.findUnique({ where: { id: client.packageId } }) : null;
+  // The package they will continue on: the one an Owner chose (upgrade or downgrade), else the one they were prepaid on.
+  const pkgId = client.continuationPackageId ?? client.packageId;
+  const pkg = pkgId ? await db.package.findUnique({ where: { id: pkgId } }) : null;
   if (!pkg) return { ok: false, error: "This client has no package." };
   if (!pkg.isCustom && !pkg.stripePriceId) return { ok: false, error: "Link this package to a Stripe price in Settings → Packages." };
 
@@ -117,8 +120,8 @@ export async function answerContinuation(
   });
   await refreshClientStatus(client.id);
   await writeAudit({ actorId: null, action: "ace_client_answered_yes", entity: "Client", entityId: client.id });
-  const r = await startSetupFromToken(token, baseUrl);
-  return "url" in r ? { url: r.url } : { error: r.error };
+  // Next the client reviews and signs the continuation agreement; payment setup opens after that.
+  return { url: `${baseUrl}/continue/${token}/agreement` };
 }
 
 /** Public: the client opened their link. Returns a fresh Stripe setup page, or why the link no longer works. */
@@ -129,12 +132,15 @@ export async function startSetupFromToken(token: string, baseUrl: string): Promi
   if (!client || client.continuationDecision !== "CONTINUING" || client.endedAt || client.stripeSubscriptionId || !client.stripeCustomerId) {
     return { error: "This link is no longer active. If you'd like to continue with Book Clarity, please contact us." };
   }
+  // The signed continuation agreement comes first (for the package and price the client will actually pay).
+  const offer = await continuationOffer(clientId);
+  if ("error" in offer || !(await activeAgreement(clientId, offer))) return { error: "Please review and sign your agreement first." };
   const session = await getStripe().checkout.sessions.create({
     mode: "setup",
     customer: client.stripeCustomerId,
     currency: "usd",
     allowed_payment_method_types: ["card", "us_bank_account"],
-    metadata: { kind: "ACE_CONTINUATION", clientId },
+    metadata: { kind: "ACE_CONTINUATION", clientId, agreement: "1" },
     success_url: `${baseUrl}/setup-complete`,
     cancel_url: `${baseUrl}/setup-complete?cancelled=1`,
   });
@@ -170,6 +176,10 @@ export async function onSetupCompleted(session: Stripe.Checkout.Session, stripe:
   if (!clientId) return;
   const client = await db.client.findUnique({ where: { id: clientId } });
   if (!client || client.stripeSubscriptionId || !client.acePrepaidUntil || !client.packageId) return;
+  const offer = await continuationOffer(clientId);
+  if ("error" in offer) return;
+  // Setup pages opened since the agreement step existed need a current signed agreement (older ones don't).
+  if (session.metadata?.agreement === "1" && !(await activeAgreement(clientId, offer))) return;
   // Only when an Owner said the client is continuing and hasn't since marked them as not continuing.
   if (client.continuationDecision !== "CONTINUING" || client.endedAt) return;
   const customer = typeof session.customer === "string" ? session.customer : session.customer?.id;
@@ -181,16 +191,15 @@ export async function onSetupCompleted(session: Stripe.Checkout.Session, stripe:
   if (!pm) return;
   await stripe.customers.update(customer, { invoice_settings: { default_payment_method: pm } });
 
-  const pkg = await db.package.findUniqueOrThrow({ where: { id: client.packageId } });
+  const pkg = await db.package.findUniqueOrThrow({ where: { id: offer.packageId } });
   let price = pkg.stripePriceId;
   if (pkg.isCustom) {
-    const slot = client.aceSlotId ? await db.aceSlot.findUnique({ where: { id: client.aceSlotId } }) : null;
-    const amount = slot?.customMonthlyCents;
+    const amount = offer.monthlyCents;
     if (!amount) return;
     price = (
       await stripe.prices.create(
         { currency: "usd", unit_amount: amount, recurring: { interval: "month" }, product_data: { name: `${pkg.name} — ${client.name}` } },
-        { idempotencyKey: `bc-ace-price-${clientId}` },
+        { idempotencyKey: `bc-ace-price-${clientId}-${amount}` },
       )
     ).id;
   }
@@ -207,7 +216,8 @@ export async function onSetupCompleted(session: Stripe.Checkout.Session, stripe:
     },
     { idempotencyKey: `bc-ace-sub-${clientId}` },
   );
-  await db.client.update({ where: { id: clientId }, data: { stripeSubscriptionId: sub.id, stripeCustomerId: customer } });
+  // The package they continue on (possibly an upgrade or downgrade) becomes their package.
+  await db.client.update({ where: { id: clientId }, data: { stripeSubscriptionId: sub.id, stripeCustomerId: customer, packageId: offer.packageId, continuationPackageId: null, continuationMonthlyCents: null } });
   await refreshClientStatus(clientId);
   await writeAudit({ actorId: null, action: "ace_subscription_started", entity: "Client", entityId: clientId, after: { subscriptionId: sub.id } });
 }
