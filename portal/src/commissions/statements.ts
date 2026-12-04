@@ -117,6 +117,40 @@ export async function markStatementPaid(executiveId: string, month: string, paid
 }
 
 /**
+ * Undo "Mark paid" (e.g. clicked by mistake): the month goes back to unpaid and open, and the payment details are
+ * cleared (kept in the audit log). Its lines and total are unchanged, so it can be marked paid again, correctly.
+ */
+export async function reopenStatement(executiveId: string, month: string): Promise<ActionResult> {
+  let actor;
+  try {
+    actor = await requirePermission("commissions.markPaid");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false, error: "You don't have permission to do that." };
+    throw e;
+  }
+  return db.$transaction(async (tx) => {
+    await lockExecutive(tx, executiveId);
+    const st = await tx.commissionStatement.findUnique({ where: { executiveId_month: { executiveId, month } } });
+    if (!st || st.status !== "PAID") return { ok: false as const, error: "That month isn't marked paid." };
+    await tx.commissionStatement.update({
+      where: { id: st.id },
+      data: { status: "OPEN", paidAt: null, paidById: null, totalCents: null, paidMethod: null, paidReference: null },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: actor.id,
+        action: "commission_statement_reopened",
+        entity: "CommissionStatement",
+        entityId: `${executiveId}:${month}`,
+        before: { status: "PAID", totalCents: st.totalCents, paidAt: st.paidAt, paidById: st.paidById, paidMethod: st.paidMethod, paidReference: st.paidReference },
+        after: { status: "OPEN" },
+      },
+    });
+    return { ok: true as const };
+  });
+}
+
+/**
  * How far a client is through their commission windows, and who earns on them now. The main package comes first;
  * each other package the client pays for has its own window (owner, 2026-11-22).
  */

@@ -7,7 +7,7 @@ import { formatUsd } from "@/lib/money";
 import { fmtDate, fmtMonth, todayInTz } from "@/lib/format";
 import { STATUS_LABEL } from "@/domain/clientStatus";
 import { PortalHeader } from "@/app/PortalHeader";
-import { AddExecutiveForm, AddLineForm, AssignAceForm, MarkPaidForm, MergeExecutiveForm, PayoutForm } from "./Forms";
+import { AddExecutiveForm, AddLineForm, AssignAceForm, MarkPaidForm, MergeExecutiveForm, PayoutForm, UndoPaidForm } from "./Forms";
 import { PAYOUT_METHODS } from "@/commissions/splits";
 import { MonthlyBreakdown } from "./MonthlyBreakdown";
 
@@ -57,6 +57,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
                   <td>{s.status === "PAID" ? `Paid ${fmtDate(s.paidAt)}${s.paidMethod ? ` · ${s.paidMethod}` : ""}` : s.month === thisMonth ? "In progress" : "Unpaid"}</td>
                   <td>
                     <a href={`/commissions/${s.executiveId}/${s.month}/pdf`}>PDF</a>
+                    {canPay && s.status === "PAID" && <UndoPaidForm executiveId={s.executiveId} month={s.month} label={`${s.executiveName}, ${fmtMonth(s.month)}`} />}
                     {canPay && s.status === "OPEN" && s.month < thisMonth && <MarkPaidForm executiveId={s.executiveId} month={s.month} today={today} method={executives.find((e) => e.id === s.executiveId)?.payoutMethod ?? ""} methods={PAYOUT_METHODS} />}
                   </td>
                 </tr>

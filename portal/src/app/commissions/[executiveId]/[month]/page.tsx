@@ -4,7 +4,7 @@ import { statementLines, listStatements } from "@/commissions/statements";
 import { formatUsd } from "@/lib/money";
 import { fmtDate, fmtMonth } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
-import { MoveLineForm, RemoveLineForm } from "@/app/commissions/Forms";
+import { MoveLineForm, RemoveLineForm, UndoPaidForm } from "@/app/commissions/Forms";
 import { monthOf } from "@/domain/commission";
 import { db } from "@/lib/db";
 
@@ -45,6 +45,7 @@ export default async function StatementPage({ params }: { params: Promise<{ exec
             : "Not paid yet"}{" "}
           · total {formatUsd(summary.totalCents)} · <a href={`/commissions/${executiveId}/${month}/pdf`}>Download PDF</a>
         </p>
+        {canEdit && summary.status === "PAID" && <UndoPaidForm executiveId={executiveId} month={month} label={`${summary.executiveName}, ${fmtMonth(month)}`} />}
         <section className="panel">
           <table>
             <thead>

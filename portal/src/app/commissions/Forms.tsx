@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addExecutiveAction, mergeExecutiveAction, markPaidAction, setPayoutAction, countPaymentAction, addLineAction, removeLineAction, moveLineAction, assignAceAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
+import { addExecutiveAction, mergeExecutiveAction, markPaidAction, undoPaidAction, setPayoutAction, countPaymentAction, addLineAction, removeLineAction, moveLineAction, assignAceAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
 
 export function AddExecutiveForm() {
   const [s, action, pending] = useActionState<FormResult, FormData>(addExecutiveAction, {});
@@ -133,6 +133,25 @@ export function MarkPaidForm({ executiveId, month, today, method, methods }: { e
       </select>
       <input name="reference" placeholder="Transaction # (optional)" aria-label="Transaction number" />
       <button disabled={pending}>Mark paid</button>
+      {s.error && <span className="form-error">{s.error}</span>}
+    </form>
+  );
+}
+
+/** Undo "Mark paid" after a mis-click: the month returns to unpaid. */
+export function UndoPaidForm({ executiveId, month, label }: { executiveId: string; month: string; label: string }) {
+  const [s, action, pending] = useActionState<FormResult, FormData>(undoPaidAction, {});
+  return (
+    <form
+      action={action}
+      className="row-form"
+      onSubmit={(e) => {
+        if (!window.confirm(`Undo "Mark paid" for ${label}? It goes back to unpaid so you can mark it paid again.`)) e.preventDefault();
+      }}
+    >
+      <input type="hidden" name="executiveId" value={executiveId} />
+      <input type="hidden" name="month" value={month} />
+      <button className="secondary" disabled={pending}>{pending ? "Undoing…" : "Undo paid"}</button>
       {s.error && <span className="form-error">{s.error}</span>}
     </form>
   );

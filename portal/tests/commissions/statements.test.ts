@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { recordPaymentCommission, recordRefundClawback } from "@/commissions/engine";
-import { commissionProgress, listStatements, markStatementPaid, statementLines } from "@/commissions/statements";
+import { commissionProgress, listStatements, markStatementPaid, reopenStatement, statementLines } from "@/commissions/statements";
 import { monthOf } from "@/domain/commission";
 import { PAYOUT_METHODS, addCommissionLine, assignOwnerToAceClients, unassignedClients, moveCommissionLine, removeCommissionLine, setExecutivePayout } from "@/commissions/splits";
 import { monthlyBreakdown } from "@/commissions/breakdown";
@@ -37,6 +37,32 @@ beforeEach(async () => {
   clientId = (await db.client.create({ data: { name: "Acme LLC", stripeCustomerId: "cus_1", status: "CURRENT" } })).id;
   jose = (await db.executive.create({ data: { name: "Jose" } })).id;
   await db.commissionShare.create({ data: { clientId, executiveId: jose, rateBp: 1000, effectiveFrom: new Date("2026-01-01"), createdById: "u" } });
+});
+
+describe("undo mark paid", () => {
+  it("puts a month marked paid by mistake back to unpaid, keeps its lines, and can be marked paid again", async () => {
+    await pay("2026-10-05T15:00:00Z");
+    expect(await markStatementPaid(jose, "2026-10", new Date("2026-11-02T15:00:00Z"), { method: "Zelle", reference: "T1" })).toEqual({ ok: true });
+    expect((await listStatements()).find((r) => r.month === "2026-10")).toMatchObject({ status: "PAID", paidMethod: "Zelle" });
+
+    expect(await reopenStatement(jose, "2026-10")).toEqual({ ok: true });
+    const row = (await listStatements()).find((r) => r.month === "2026-10")!;
+    expect(row).toMatchObject({ status: "OPEN", paidAt: null, totalCents: 8000, lineCount: 1, paidMethod: null });
+    const audit = await db.auditLog.findFirstOrThrow({ where: { action: "commission_statement_reopened" } });
+    expect(audit.before).toMatchObject({ status: "PAID", totalCents: 8000, paidMethod: "Zelle", paidReference: "T1" });
+
+    expect(await reopenStatement(jose, "2026-10")).toEqual({ ok: false, error: "That month isn't marked paid." });
+    expect(await markStatementPaid(jose, "2026-10", new Date("2026-11-03T15:00:00Z"))).toEqual({ ok: true });
+  });
+
+  it("is only for the Super Admin and Owners", async () => {
+    await pay("2026-10-05T15:00:00Z");
+    await markStatementPaid(jose, "2026-10", new Date("2026-11-02T15:00:00Z"));
+    sessionRef.current = ADMIN;
+    expect((await reopenStatement(jose, "2026-10")).ok).toBe(false);
+    sessionRef.current = OWNER;
+    expect((await listStatements()).find((r) => r.month === "2026-10")?.status).toBe("PAID");
+  });
 });
 
 describe("statements", () => {
