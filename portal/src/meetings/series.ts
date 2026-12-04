@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { noticesOn } from "@/settings/launch";
 import { redactGhl, ghlCalendarEvents, ghlConfigured, ghlCreateAppointment, ghlFreeSlots, ghlSendMessage, type GhlCalendarEvent } from "@/ghl/client";
+import { withLogo } from "@/notify/brand";
 
 const DAY = 86400_000;
 const CANCELLED = new Set(["cancelled", "canceled", "invalid"]);
@@ -247,7 +248,7 @@ export async function syncMeetingSeries(opts: { now?: Date } = {}, deps: Deps = 
         contactId: series.contactId,
         type: "Email",
         subject: `Your ${plan.label} meetings with Book Clarity`,
-        html,
+        html: withLogo(html),
       });
     } catch (e) {
       await db.meetingSeries.update({ where: { id: series.id }, data: { summarySentAt: null } });

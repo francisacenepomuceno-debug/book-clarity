@@ -46,10 +46,10 @@ describe("sendNotice", () => {
 
   it("keeps what was sent so staff can read it on the Messages page, even for messages that were skipped", async () => {
     expect(await sendNotice(notice())).toBe("SENT");
-    expect(await db.notification.findUniqueOrThrow({ where: { key: "k1" } })).toMatchObject({ subject: "Hello", bodyHtml: "<p>Hi</p>", smsText: "Hi" });
+    expect(await db.notification.findUniqueOrThrow({ where: { key: "k1" } })).toMatchObject({ subject: "Hello", bodyHtml: expect.stringContaining("brand/book-clarity-logo.png"), smsText: "Hi" });
     ghl.configured = false;
     expect(await sendNotice(notice({ key: "k2", email: { subject: "Later", html: "<p>Later</p>" }, sms: undefined }))).toBe("SKIPPED");
-    expect(await db.notification.findUniqueOrThrow({ where: { key: "k2" } })).toMatchObject({ subject: "Later", bodyHtml: "<p>Later</p>", smsText: null });
+    expect(await db.notification.findUniqueOrThrow({ where: { key: "k2" } })).toMatchObject({ subject: "Later", bodyHtml: expect.stringMatching(/<p>Later<\/p>$/), smsText: null });
   });
 
   it("is skipped, not thrown, when GHL isn't configured", async () => {
