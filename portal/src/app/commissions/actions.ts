@@ -3,7 +3,7 @@
 import { subscriptionRef } from "@/clients/subscriptions";
 import { revalidatePath } from "next/cache";
 import { addCommissionLine, assignOwnerToAceClients, moveCommissionLine, removeCommissionLine, addExecutive, countPaymentForCommission, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
-import { markStatementPaid } from "@/commissions/statements";
+import { markStatementPaid, reopenStatement } from "@/commissions/statements";
 import { startOfDayIn } from "@/domain/commission";
 import { db } from "@/lib/db";
 import { searchClients } from "@/clients/search";
@@ -26,6 +26,16 @@ export async function markPaidAction(_: FormResult, form: FormData): Promise<For
   });
   if (!r.ok) return { error: r.error };
   revalidatePath("/commissions");
+  return { ok: true };
+}
+
+export async function undoPaidAction(_: FormResult, form: FormData): Promise<FormResult> {
+  const executiveId = String(form.get("executiveId") ?? "");
+  const month = String(form.get("month") ?? "");
+  const r = await reopenStatement(executiveId, month);
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/commissions");
+  revalidatePath(`/commissions/${executiveId}/${month}`);
   return { ok: true };
 }
 
