@@ -48,7 +48,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         {owner && <p><a href="/contracts">Signed agreements</a> · <a href="/settings/onboarding">Onboarding settings</a> (questionnaire, countersigner, booking link, signed-copy email, suspension)</p>}
         <section className="panel pad">
           <h3>New client</h3>
-          <p className="muted">Creates the client and emails (and texts, if a phone is given) their onboarding link: package, details, agreement, questionnaire, onboarding fee, and booking the call.</p>
+          <p className="muted">Creates the client and emails (and texts, if a phone is given) their onboarding link: package, details, agreement, questionnaire, onboarding fee (not for ACE clients, who are prepaid), and booking the call.</p>
           <NewClientForm packages={packages.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, isCustom: p.isCustom }))} canSetPrices={can(viewer.role, "discounts.apply")} aceBatches={aceBatches} today={todayInTz()} />
         </section>
         <section className="panel pad">
