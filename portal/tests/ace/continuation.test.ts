@@ -68,6 +68,7 @@ describe("markContinuing", () => {
     const token = (r as { setupUrl: string }).setupUrl.split("/continue/")[1];
     // Payment setup opens only after the client signs the continuation agreement.
     expect(await startSetupFromToken(token, "https://portal.test")).toEqual({ error: "Please review and sign your agreement first." });
+    await db.client.update({ where: { id: id }, data: { continuationPackageConfirmedAt: new Date() } });
     expect(await signContinuation(token, { agree: true, signerName: "Soon Co" }, "1.2.3.4")).toEqual({ ok: true });
     expect(await startSetupFromToken(token, "https://portal.test")).toEqual({ url: "https://checkout.stripe.test/cs_1" });
     expect((s().checkout.sessions.create.mock.calls[0] as unknown[])[0]).toMatchObject({

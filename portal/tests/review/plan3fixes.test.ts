@@ -95,6 +95,7 @@ describe("I3: 'Not continuing' wins over a late setup link", () => {
     const r = await markContinuing(id, "https://portal.test");
     expect(r.ok).toBe(true);
     const tk = (r as { setupUrl: string }).setupUrl.split("/continue/")[1];
+    await db.client.update({ where: { id }, data: { continuationPackageConfirmedAt: new Date() } });
     expect((await signContinuation(tk, { agree: true, signerName: "C" }, "1.1.1.1")).ok).toBe(true);
     await startSetupFromToken(tk, "https://portal.test");
     await markEnded(id);
@@ -175,6 +176,7 @@ describe("I9: the link sent to the client doesn't expire", () => {
     expect(r.setupUrl).toMatch(/^https:\/\/portal\.test\/continue\//);
     expect(s().checkout.sessions.create).not.toHaveBeenCalled();
     const token = r.setupUrl.split("/continue/")[1];
+    await db.client.update({ where: { id }, data: { continuationPackageConfirmedAt: new Date() } });
     expect((await signContinuation(token, { agree: true, signerName: "H" }, "1.1.1.1")).ok).toBe(true);
     expect(await startSetupFromToken(token, "https://portal.test")).toEqual({ url: "https://checkout.stripe.test/cs_1" });
     expect(await startSetupFromToken(token, "https://portal.test")).toEqual({ url: "https://checkout.stripe.test/cs_1" });

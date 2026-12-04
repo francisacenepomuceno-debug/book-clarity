@@ -10,7 +10,7 @@ import { saveContract, applyDefaultContract } from "@/packages/contracts";
 import { createBatch, deleteBatch, issueBatchInvoice, recordBatchPayment, setAceContactEmail, setAceCustomer } from "@/ace/batches";
 import { assignSlot } from "@/ace/slots";
 import { markContinuing, markEnded } from "@/ace/continuation";
-import { changeContinuationPackage } from "@/ace/agreement";
+import { changeContinuationPackage, confirmContinuationPackage } from "@/ace/agreement";
 import { aceCardPayLink } from "@/ace/cardPay";
 
 export type AceFormResult = { ok?: boolean; error?: string; setupUrl?: string; batchId?: string };
@@ -167,4 +167,13 @@ export async function changeContinuationPackageAction(_: AceFormResult, f: FormD
   const note =
     r.direction === "same" ? "No change." : `${r.direction === "upgrade" ? "Upgraded" : "Downgraded"}.${r.voided ? " Their signed agreement was voided; they sign the new one." : ""}`;
   return { ok: true, note };
+}
+
+/** Owners / Super Admin: confirm the package an ACE client continues on (first step; the client then signs once). */
+export async function confirmContinuationPackageAction(_: AceFormResult, f: FormData): Promise<AceFormResult & { note?: string }> {
+  const custom = str(f.get("customMonthly"));
+  const r = await confirmContinuationPackage(str(f.get("clientId")), str(f.get("packageId")), custom ? cents(custom) : null);
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/ace");
+  return { ok: true, note: `Package confirmed.${r.emailed ? " The client was sent their agreement." : " They can sign once they say Yes."}` };
 }

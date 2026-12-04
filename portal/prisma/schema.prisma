@@ -177,6 +177,9 @@ model Client {
   continuationDecision         String?
   /// ACE continuation: the package (upgrade or downgrade) and, for Custom, monthly price chosen for after the prepaid months. Null = keep the current package.
   continuationPackageId        String?
+  /** An Owner/Super Admin confirmed the package the client continues on; only then can the client sign. */
+  continuationPackageConfirmedAt DateTime?
+  continuationPackageConfirmedById String?
   continuationMonthlyCents     Int?
   clientAnswer                 String?
   continuationBy               String?

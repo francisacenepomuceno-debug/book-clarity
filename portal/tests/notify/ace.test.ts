@@ -80,6 +80,7 @@ describe("ACE month-6 notices", () => {
     const yes = await answerContinuation(token, "YES", "https://portal.test");
     // "Yes" opens the continuation agreement; payment setup opens once it is signed.
     expect(yes.url).toBe(`https://portal.test/continue/${token}/agreement`);
+    await db.client.update({ where: { id: id }, data: { continuationPackageConfirmedAt: new Date() } });
     expect((await signContinuation(token, { agree: true, signerName: "Acme LLC" }, "1.1.1.1")).ok).toBe(true);
     expect((await startSetupFromToken(token, "https://portal.test") as { url: string }).url).toBe("https://checkout.stripe.test/cs");
     expect(await db.client.findUniqueOrThrow({ where: { id } })).toMatchObject({ clientAnswer: "YES", continuationDecision: "CONTINUING" });

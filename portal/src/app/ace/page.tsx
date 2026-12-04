@@ -122,9 +122,9 @@ export default async function AcePage({ searchParams }: { searchParams: Promise<
                           <>
                             <div><strong>{st.packageName}</strong> · {formatUsd(st.monthlyCents)}/mo{st.changed && <span className="badge"> changed</span>}</div>
                             <div className="muted">
-                              {st.agreement === "none" ? "Agreement not signed yet" : st.agreement === "signed" ? <>Signed, <a href={`/contracts/continuation/${st.agreementId}`}>waiting for countersignature</a></> : <>Signed and countersigned · <a href={`/contracts/continuation/${st.agreementId}`}>view</a></>}
+                              {!st.confirmed ? "Step 1: confirm the package. The client can't sign until you do." : st.agreement === "none" ? "Agreement not signed yet" : st.agreement === "signed" ? <>Signed, <a href={`/contracts/continuation/${st.agreementId}`}>waiting for countersignature</a></> : <>Signed and countersigned · <a href={`/contracts/continuation/${st.agreementId}`}>view</a></>}
                             </div>
-                            <ContinuationPackageForm clientId={c.clientId} packages={activePackages} currentId={packages.find((p) => p.name === st.packageName)?.id ?? ""} />
+                            <ContinuationPackageForm clientId={c.clientId} packages={activePackages} currentId={packages.find((p) => p.name === st.packageName)?.id ?? ""} confirmed={st.confirmed} />
                           </>
                         );
                       })()}
