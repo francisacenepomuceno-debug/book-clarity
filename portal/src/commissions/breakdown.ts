@@ -104,7 +104,7 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
 
   const result: ExecutiveBreakdown[] = [];
   for (const ex of executives) {
-    const rows: (BreakdownRow & { packageName: string })[] = [];
+    const rows: (BreakdownRow & { packageName: string; acePackage?: string })[] = [];
     const earnedKeys = new Set<string>();
     // A client can pay two bills in one month: the run's final payout follows from the latest one.
     const latestIndex = new Map<string, number>();
@@ -120,7 +120,9 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
       if (!c && label) {
         // ACE batch commission on a slot that has no client yet.
         rows.push({
-          packageName: `ACE: ${label.replace(/^.*: open (.*) slot$/, "$1") || "Other"}`,
+          // All ACE prepaid commission is one group; each row says which package it is for.
+          packageName: "ACE",
+          acePackage: label.replace(/^.*: open (.*) slot$/, "$1") || "Other",
           clientName: label,
           contactName: null,
           href: `/ace/${e.clientId.slice("ace-batch:".length)}`,
@@ -131,7 +133,7 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
           method: null,
           rateBp: e.rateBp,
           commissionCents: e.amountCents,
-          notes: ["ACE prepaid months 1–6", "Slot not used yet"],
+          notes: [`${label.replace(/^.*: open (.*) slot$/, "$1") || "Other"} · ACE prepaid months 1–6`, "Slot not used yet"],
           expected: false,
         });
         continue;
@@ -141,7 +143,7 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
       const g = groupOf(c, inv?.stripeSubscriptionId ?? null);
       if (e.kind === "EARNED") earnedKeys.add(`${c.id}|${g.key}`);
       const notes: string[] = [];
-      if (e.kind === "ACE_PREPAID") notes.push("ACE prepaid months 1–6");
+      if (e.kind === "ACE_PREPAID") notes.push(`${g.packageName} · ACE prepaid months 1–6`);
       if (e.kind === "CLAWBACK") notes.push("Refund (commission taken back)");
       if (e.kind === "MANUAL") notes.push(`Added by hand: ${e.note ?? ""}`.trim());
       if (e.kind === "EARNED" && e.windowIndex === g.windowMonths) notes.push("Final payout");
@@ -152,7 +154,8 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
       }
       notes.push(...otherOwners(c, ex.id, e.occurredAt));
       rows.push({
-        packageName: e.kind === "ACE_PREPAID" ? `ACE: ${g.packageName}` : g.packageName,
+        packageName: e.kind === "ACE_PREPAID" ? "ACE" : g.packageName,
+        acePackage: e.kind === "ACE_PREPAID" ? g.packageName : undefined,
         clientName: c.companyName || c.name,
         contactName: c.companyName ? c.name : null,
         href: hrefOf(c),
@@ -212,15 +215,20 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
 
     if (!rows.length) continue;
     const names = [...new Set(rows.map((r) => r.packageName))].sort((a, b) => {
-      const ia = PACKAGE_ORDER.indexOf(a.replace(/^ACE: /, "")) + (a.startsWith("ACE: ") ? 10 : 0);
-      const ib = PACKAGE_ORDER.indexOf(b.replace(/^ACE: /, "")) + (b.startsWith("ACE: ") ? 10 : 0);
+      const ia = a === "ACE" ? 10 : PACKAGE_ORDER.indexOf(a);
+      const ib = b === "ACE" ? 10 : PACKAGE_ORDER.indexOf(b);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
     });
     const groups = names.map((packageName) => {
-      const rs = rows.filter((r) => r.packageName === packageName).sort((a, b) => Number(a.expected) - Number(b.expected) || a.clientName.localeCompare(b.clientName));
+      const rs = rows.filter((r) => r.packageName === packageName).sort((a, b) => {
+        // Inside the ACE group, rows go by package (Essentials, Growth, ...) and then by client.
+        const pa = a.acePackage ? PACKAGE_ORDER.indexOf(a.acePackage) : 0;
+        const pb = b.acePackage ? PACKAGE_ORDER.indexOf(b.acePackage) : 0;
+        return Number(a.expected) - Number(b.expected) || (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb) || a.clientName.localeCompare(b.clientName);
+      });
       return {
         packageName,
-        rows: rs.map(({ packageName: _p, ...r }) => r),
+        rows: rs.map(({ packageName: _p, acePackage: _a, ...r }) => r),
         totalCents: rs.filter((r) => !r.expected).reduce((n, r) => n + r.commissionCents, 0),
         expectedCents: rs.filter((r) => r.expected).reduce((n, r) => n + r.commissionCents, 0),
       };
