@@ -50,13 +50,13 @@ export function DetailsStep(p: { token: string; initial: Record<string, string> 
   );
 }
 
-export function SignStep(p: { token: string; signerName: string; quickbooksOptions: string[]; today: string }) {
+export function SignStep(p: { ace?: boolean; token: string; signerName: string; quickbooksOptions: string[]; today: string }) {
   const [s, action, pending] = useActionState(signAction, {});
   return (
     <form action={action} className="stack">
       <input type="hidden" name="token" value={p.token} />
       <label className="check"><input type="checkbox" name="confirmDetails" /> I can confirm the details above are correct.</label>
-      <label className="check"><input type="checkbox" name="agreeAutopay" /> I agree to the terms above, including automatic monthly payments.</label>
+      <label className="check"><input type="checkbox" name="agreeAutopay" /> {p.ace ? "I agree to the terms above. Nothing is charged to me now." : "I agree to the terms above, including automatic monthly payments."}</label>
       {p.quickbooksOptions.length > 0 && (
         <fieldset>
           <legend>QuickBooks</legend>
