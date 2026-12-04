@@ -21,14 +21,15 @@ export type SendResult = "SENT" | "SKIPPED" | "FAILED" | "DUPLICATE";
 /** Claims the key: a new row, or a FAILED row that still has a retry left. */
 async function claim(n: Notice): Promise<boolean> {
   const to = [n.to.email, n.to.phone].filter(Boolean).join(" / ") || null;
+  const content = { subject: n.email?.subject ?? null, bodyHtml: n.email?.html ?? null, smsText: n.sms ?? null };
   try {
-    await db.notification.create({ data: { key: n.key, kind: n.kind, clientId: n.clientId ?? null, to, status: "PENDING" } });
+    await db.notification.create({ data: { key: n.key, kind: n.kind, clientId: n.clientId ?? null, to, status: "PENDING", ...content } });
     return true;
   } catch (e) {
     if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")) throw e;
     const retried = await db.notification.updateMany({
       where: { key: n.key, status: "FAILED", attempts: { lt: MAX_ATTEMPTS } },
-      data: { status: "PENDING" },
+      data: { status: "PENDING", ...content },
     });
     return retried.count === 1;
   }

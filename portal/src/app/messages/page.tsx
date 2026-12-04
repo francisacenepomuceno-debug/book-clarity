@@ -51,7 +51,31 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td>{when(r.at)}</td>
-                  <td>{r.kindLabel}</td>
+                  <td>
+                    <details className="msg-detail">
+                      <summary>{r.kindLabel}</summary>
+                      {r.subject || r.smsText ? (
+                        <div className="msg-body">
+                          {r.subject && (
+                            <>
+                              <div className="muted">Email subject</div>
+                              <strong>{r.subject}</strong>
+                              {/* Sandboxed: the saved email is shown exactly as sent, with no scripts. */}
+                              <iframe title={`${r.kindLabel} email`} sandbox="" srcDoc={r.bodyHtml ?? ""} style={{ width: "100%", height: 320, border: "1px solid var(--line, #d0d5dd)", borderRadius: 6, background: "#fff", marginTop: 6 }} />
+                            </>
+                          )}
+                          {r.smsText && (
+                            <>
+                              <div className="muted" style={{ marginTop: 8 }}>Text message</div>
+                              <div style={{ whiteSpace: "pre-wrap" }}>{r.smsText}</div>
+                            </>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="muted msg-body">The text of this message wasn&apos;t saved (it was sent before the portal kept copies). New messages show their full text here.</div>
+                      )}
+                    </details>
+                  </td>
                   <td>{r.clientId ? <a href={`/clients/${r.clientId}`}>{r.clientName ?? "Client"}</a> : "—"}</td>
                   <td>{r.to ?? "—"}{r.status === "SENT" && r.channels ? <div className="muted">{r.channels.replace(",", " + ")}</div> : null}</td>
                   <td>
