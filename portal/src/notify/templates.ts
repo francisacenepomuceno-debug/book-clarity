@@ -124,6 +124,20 @@ export const templates = {
     };
   },
 
+  aceAgreementReady(i: { name: string; packageName: string; monthly: string; endDate: string; agreementUrl: string }): Message {
+    return {
+      subject: "Your Book Clarity agreement is ready to sign",
+      html: html(
+        [
+          `Hi ${esc(firstName(i.name))},`,
+          `Your next step to continue with Book Clarity after your ACE period ends on <strong>${esc(i.endDate)}</strong> is ready: your <strong>${esc(i.packageName)}</strong> package at <strong>${esc(i.monthly)}/month</strong>. Please review and sign your agreement, then save your payment method. Nothing is charged until your ACE period ends.`,
+        ],
+        { label: "Review and sign", url: i.agreementUrl },
+      ),
+      sms: sms(`Book Clarity: your agreement to continue is ready to sign: ${i.agreementUrl}`),
+    };
+  },
+
   ownerAceAwaitingPm(i: { clientName: string; endDate: string; clientUrl: string }): Message {
     return {
       subject: `Follow up: ${i.clientName} is continuing but hasn't set up payment`,

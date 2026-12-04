@@ -21,6 +21,9 @@ export default async function ContinuationAgreementPage({ params }: { params: Pr
   if (client.continuationDecision !== "CONTINUING" || client.endedAt) return <Message>This link is no longer active. If you&apos;d like to continue with Book Clarity, please contact us.</Message>;
   const offer = await continuationOffer(client.id);
   if ("error" in offer) return <Message>Your agreement isn&apos;t ready yet. Please contact Book Clarity.</Message>;
+  if (!client.continuationPackageConfirmedAt) {
+    return <Message>Thank you! We&apos;re confirming your package with our team. We&apos;ll email you as soon as your agreement is ready to sign.</Message>;
+  }
   const signed = await activeAgreement(client.id, offer);
   const { text } = renderOffer(offer);
   const today = new Date().toLocaleDateString("en-US", { timeZone: process.env.BUSINESS_TZ ?? "America/New_York", dateStyle: "long" });

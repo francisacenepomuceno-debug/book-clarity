@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import {
   assignSlotAction,
   changeContinuationPackageAction,
+  confirmContinuationPackageAction,
   continueAction,
   createBatchAction,
   deleteBatchAction,
@@ -279,8 +280,8 @@ export function DeleteBatchForm({ batchId }: { batchId: string }) {
 }
 
 /** Owners / Super Admin: pick the package an ACE client continues on (an upgrade or downgrade from what they were prepaid on). */
-export function ContinuationPackageForm(p: { clientId: string; packages: (Pkg & { monthly: string })[]; currentId: string }) {
-  const [s, action, pending] = useActionState<AceFormResult & { note?: string }, FormData>(changeContinuationPackageAction, {});
+export function ContinuationPackageForm(p: { clientId: string; packages: (Pkg & { monthly: string })[]; currentId: string; confirmed: boolean }) {
+  const [s, action, pending] = useActionState<AceFormResult & { note?: string }, FormData>(p.confirmed ? changeContinuationPackageAction : confirmContinuationPackageAction, {});
   const [pkg, setPkg] = useState(p.currentId);
   const isCustom = p.packages.find((x) => x.id === pkg)?.isCustom;
   return (
@@ -290,7 +291,9 @@ export function ContinuationPackageForm(p: { clientId: string; packages: (Pkg & 
         {p.packages.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.isCustom ? "custom price" : x.monthly}</option>)}
       </select>
       {isCustom && <input name="customMonthly" type="number" min="0.01" step="0.01" placeholder="Monthly $" required style={{ width: 110 }} />}
-      <button className="secondary" disabled={pending || pkg === p.currentId && !isCustom}>{pending ? "Saving…" : "Change package"}</button>
+      <button className={p.confirmed ? "secondary" : undefined} disabled={pending || (p.confirmed && pkg === p.currentId && !isCustom)}>
+        {pending ? "Saving…" : p.confirmed ? "Change package" : "Confirm package"}
+      </button>
       {s.error && <span className="form-error"> {s.error}</span>}
       {s.ok && s.note && <span className="form-ok"> {s.note}</span>}
     </form>

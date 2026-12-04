@@ -107,6 +107,7 @@ export async function signContinuation(token: string, i: SignContinuationInput, 
   if (client.continuationDecision !== "CONTINUING" || client.endedAt || client.stripeSubscriptionId) return { ok: false, error: "This link is no longer active. If you'd like to continue with Book Clarity, please contact us." };
   const offer = await continuationOffer(client.id, now);
   if ("error" in offer) return { ok: false, error: offer.error };
+  if (!client.continuationPackageConfirmedAt) return { ok: false, error: "We're still confirming your package. We'll email you as soon as your agreement is ready to sign." };
   if (await activeAgreement(client.id, offer)) return { ok: false, error: "You have already signed this agreement." };
   if (!i.agree) return { ok: false, error: "Please tick the box to agree." };
 
@@ -207,14 +208,57 @@ export async function changeContinuationPackage(clientId: string, packageId: str
   }
 }
 
+/**
+ * Owners / Super Admin: the first step of the continuation. Sets (or keeps) the package and price the client
+ * continues on and confirms it, which is what lets the client sign. If the client has already said Yes they are
+ * emailed their agreement link right away. Choosing before the client signs means they sign only once.
+ */
+export async function confirmContinuationPackage(clientId: string, packageId: string, customMonthlyCents: number | null, now: Date = new Date()) {
+  let actor;
+  try {
+    actor = await requirePermission("ace.manage");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false as const, error: "Only the Super Admin and Owners can confirm an ACE client's package." };
+    throw e;
+  }
+  const changed = await changeContinuationPackageNow(clientId, packageId, customMonthlyCents, actor.id);
+  if (!changed.ok) return changed;
+  const offer = await continuationOffer(clientId, now);
+  if ("error" in offer) return { ok: false as const, error: offer.error };
+  await db.client.update({ where: { id: clientId }, data: { continuationPackageConfirmedAt: now, continuationPackageConfirmedById: actor.id } });
+  await writeAudit({ actorId: actor.id, action: "ace_continuation_package_confirmed", entity: "Client", entityId: clientId, after: { packageId: offer.packageId, monthlyCents: offer.monthlyCents } });
+  const client = await db.client.findUniqueOrThrow({ where: { id: clientId } });
+  let emailed = false;
+  if (client.continuationDecision === "CONTINUING" && !client.endedAt) {
+    const t = templates.aceAgreementReady({
+      name: client.name,
+      packageName: offer.packageName,
+      monthly: formatUsd(offer.monthlyCents),
+      endDate: fmtDay(client.acePrepaidUntil!),
+      agreementUrl: `${baseUrl()}/continue/${signLink("ace-continue", clientId)}/agreement`,
+    });
+    await sendNotice({
+      key: `ace-agreement-ready:${clientId}:${now.getTime()}`,
+      kind: "ace_agreement_ready",
+      clientId,
+      to: { name: client.name, email: client.email, phone: client.phone, ghlContactId: client.ghlContactId },
+      email: { subject: t.subject, html: t.html },
+      sms: t.sms,
+    });
+    emailed = true;
+  }
+  return { ok: true as const, direction: changed.direction, voided: changed.voided, emailed };
+}
+
 /** Where each continuing client stands, for the ACE page. */
 export async function continuationStatuses(clientIds: string[]) {
-  const out = new Map<string, { packageName: string; monthlyCents: number; changed: boolean; agreement: "none" | "signed" | "countersigned"; agreementId: string | null }>();
+  const out = new Map<string, { packageName: string; monthlyCents: number; changed: boolean; confirmed: boolean; agreement: "none" | "signed" | "countersigned"; agreementId: string | null }>();
   for (const id of clientIds) {
     const offer = await continuationOffer(id);
     if ("error" in offer) continue;
     const a = await activeAgreement(id, offer);
-    out.set(id, { packageName: offer.packageName, monthlyCents: offer.monthlyCents, changed: offer.changed, agreement: a ? (a.countersignedAt ? "countersigned" : "signed") : "none", agreementId: a?.id ?? null });
+    const c = await db.client.findUnique({ where: { id }, select: { continuationPackageConfirmedAt: true } });
+    out.set(id, { confirmed: !!c?.continuationPackageConfirmedAt, packageName: offer.packageName, monthlyCents: offer.monthlyCents, changed: offer.changed, agreement: a ? (a.countersignedAt ? "countersigned" : "signed") : "none", agreementId: a?.id ?? null });
   }
   return out;
 }
