@@ -34,6 +34,25 @@ beforeEach(async () => {
   as("OWNER");
 });
 
+describe("ACE prepaid commission", () => {
+  it("is one ACE group (one total) with each package's lines listed inside it", async () => {
+    const a = await db.client.create({ data: { name: "Abundant Life", status: "PREPAID_ACE", type: "ACE", packageId: ess } });
+    const b = await db.client.create({ data: { name: "Bravo Co", status: "PREPAID_ACE", type: "ACE", packageId: ent } });
+    const c = await db.client.create({ data: { name: "Charlie Co", status: "PREPAID_ACE", type: "ACE", packageId: ess } });
+    for (const [cl, amt] of [[a, 21000], [b, 39000], [c, 21000]] as const) {
+      await db.commissionEntry.create({ data: { executiveId: albert, clientId: cl.id, invoiceId: `ace-${cl.id}`, kind: "ACE_PREPAID", baseCents: amt * 10, rateBp: 1000, amountCents: amt, occurredAt: new Date("2026-11-03T15:00:00Z"), month: "2026-11" } });
+    }
+    const al = (await monthlyBreakdown("2026-11", now)).find((x) => x.executiveId === albert)!;
+    expect(al.groups.map((g) => g.packageName)).toEqual(["ACE"]);
+    expect(al.groups[0].totalCents).toBe(81000);
+    // Essentials lines first, then Enterprise; each says which package it is.
+    expect(al.groups[0].rows.map((r) => r.clientName)).toEqual(["Abundant Life", "Charlie Co", "Bravo Co"]);
+    expect(al.groups[0].rows[0].notes[0]).toBe("Essentials · ACE prepaid months 1–6");
+    expect(al.groups[0].rows[2].notes[0]).toBe("Enterprise · ACE prepaid months 1–6");
+    expect(al.totalCents).toBe(81000);
+  });
+});
+
 describe("monthly commission breakdown", () => {
   it("lists each executive's paid clients by package, with payout number, final month, method, split and totals", async () => {
     const hub = await client("Acme LLC", ess, "sub_h", 3);
