@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { ghlConfigured, ghlSendMessage, ghlUpsertContact } from "@/ghl/client";
 import { looksLikeName } from "@/notify/templates";
 import { noticesOn } from "@/settings/launch";
+import { withLogo } from "./brand";
 
 export const MAX_ATTEMPTS = 2;
 
@@ -21,7 +22,7 @@ export type SendResult = "SENT" | "SKIPPED" | "FAILED" | "DUPLICATE";
 /** Claims the key: a new row, or a FAILED row that still has a retry left. */
 async function claim(n: Notice): Promise<boolean> {
   const to = [n.to.email, n.to.phone].filter(Boolean).join(" / ") || null;
-  const content = { subject: n.email?.subject ?? null, bodyHtml: n.email?.html ?? null, smsText: n.sms ?? null };
+  const content = { subject: n.email?.subject ?? null, bodyHtml: n.email?.html ? withLogo(n.email.html) : null, smsText: n.sms ?? null };
   try {
     await db.notification.create({ data: { key: n.key, kind: n.kind, clientId: n.clientId ?? null, to, status: "PENDING", ...content } });
     return true;
@@ -94,7 +95,7 @@ async function sendNoticeInner(n: Notice): Promise<SendResult> {
   const errors: string[] = [];
   for (const ch of channels) {
     try {
-      if (ch === "email") await ghlSendMessage({ contactId, type: "Email", subject: n.email!.subject, html: n.email!.html });
+      if (ch === "email") await ghlSendMessage({ contactId, type: "Email", subject: n.email!.subject, html: withLogo(n.email!.html) });
       else await ghlSendMessage({ contactId, type: "SMS", message: n.sms! });
       ok.push(ch);
     } catch (e) {
