@@ -35,34 +35,50 @@ export const templates = {
     };
   },
 
-  paymentFailed(i: { name: string; amount: string; day: 0 | 3 | 7 | 14; updateUrl: string }): Message {
+  paymentFailed(i: { name: string; amount: string; day: 0 | 3 | 7 | 14; updateUrl: string; period?: string }): Message {
     const lead =
       i.day === 0
-        ? `We tried to charge <strong>${esc(i.amount)}</strong> for your Book Clarity service, but the payment didn't go through.`
+        ? `We attempted to collect <strong>${esc(i.amount)}</strong> for your Book Clarity bookkeeping service${i.period ? ` (service period ${esc(i.period)})` : ""}, but the payment was not successful. This can happen when a card has expired or has insufficient funds, or when a bank declines the debit.`
         : i.day === 14
-          ? `Your Book Clarity payment of <strong>${esc(i.amount)}</strong> is now two weeks overdue. Please update your payment details today so your bookkeeping can continue without interruption.`
-          : `A reminder that your Book Clarity payment of <strong>${esc(i.amount)}</strong> is still outstanding.`;
+          ? `Your Book Clarity invoice of <strong>${esc(i.amount)}</strong>${i.period ? ` (service period ${esc(i.period)})` : ""} is now two weeks past due. Please settle it today so your bookkeeping can continue without interruption.`
+          : `This is a courteous reminder that your Book Clarity invoice of <strong>${esc(i.amount)}</strong>${i.period ? ` (service period ${esc(i.period)})` : ""} remains unpaid.`;
     return {
       subject:
         i.day === 0
-          ? "Your Book Clarity payment didn't go through"
+          ? "Action needed: your Book Clarity payment was unsuccessful"
           : i.day === 14
-            ? "Action needed: your Book Clarity payment is overdue"
-            : "Reminder: your Book Clarity payment is outstanding",
+            ? "Action needed: your Book Clarity invoice is past due"
+            : "Reminder: your Book Clarity invoice is unpaid",
       html: html(
         [
           `Hi ${esc(firstName(i.name))},`,
           lead,
-          `It only takes a minute to update your card or switch to bank account (ACH), which has no processing fee. We'll retry the payment automatically.`,
-          `If you've already taken care of this, thank you and please ignore this message.`,
+          `To resolve this, please use the secure link below to add a new payment method (credit or debit card, or bank account via ACH, which has no processing fee). We will bill this invoice to the new method right away, and it will be used for your automatic monthly payments going forward.`,
+          `If you have already taken care of this, thank you, and please disregard this message. If you have any questions, simply reply to this email and we will be glad to help.`,
         ],
-        { label: "Update payment method", url: i.updateUrl },
+        { label: "Pay invoice with a new payment method", url: i.updateUrl },
       ),
       sms: sms(
         i.day === 0
-          ? `Book Clarity: your ${i.amount} payment didn't go through. Please update your card or switch to ACH (no fee): ${i.updateUrl}`
-          : `Book Clarity reminder: your ${i.amount} payment is still outstanding. Update your payment method: ${i.updateUrl}`,
+          ? `Book Clarity: your ${i.amount} payment was unsuccessful. Please pay with a new payment method (it becomes your autopay): ${i.updateUrl}`
+          : `Book Clarity reminder: your ${i.amount} invoice is unpaid. Pay with a new payment method (it becomes your autopay): ${i.updateUrl}`,
       ),
+    };
+  },
+
+  paymentMethodReplaced(i: { name: string; amount: string; outcome: "paid" | "processing" | "declined" | "settled"; retryUrl: string }): Message {
+    const body =
+      i.outcome === "paid"
+        ? `Thank you. Your payment of <strong>${esc(i.amount)}</strong> was received, and your new payment method is now saved for your automatic monthly payments.`
+        : i.outcome === "processing"
+          ? `Thank you. Your bank payment of <strong>${esc(i.amount)}</strong> has been submitted and is processing (this usually takes a few business days). Your new payment method is now saved for your automatic monthly payments.`
+          : i.outcome === "declined"
+            ? `We saved your new payment method for automatic monthly payments, but the payment of <strong>${esc(i.amount)}</strong> was declined. Please try another card or bank account using the link below.`
+            : `Your new payment method is now saved for your automatic monthly payments. Your invoice has already been settled, so nothing further is due.`;
+    return {
+      subject: i.outcome === "declined" ? "Your Book Clarity payment was declined again" : "Your Book Clarity payment method was updated",
+      html: html([`Hi ${esc(firstName(i.name))},`, body], i.outcome === "declined" ? { label: "Try another payment method", url: i.retryUrl } : undefined),
+      sms: sms(i.outcome === "declined" ? `Book Clarity: your ${i.amount} payment was declined. Please try another method: ${i.retryUrl}` : `Book Clarity: thank you, your payment method has been updated.`),
     };
   },
 
