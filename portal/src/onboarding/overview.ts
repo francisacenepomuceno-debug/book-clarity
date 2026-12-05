@@ -12,6 +12,10 @@ export type OnboardingRow = {
   type: "DIRECT" | "ACE";
   packageName: string | null;
   step: OnboardingStep;
+  /** Added by staff; no one has started it yet. */
+  notStarted: boolean;
+  /** Added by staff for a client signed up outside the portal. */
+  addedManually: boolean;
   startedAt: Date;
   lastProgressAt: Date;
   callBookedAt: Date | null;
@@ -52,6 +56,8 @@ export async function listOnboardings(): Promise<OnboardingRow[]> {
     type: o.client.type,
     packageName: o.client.package?.name ?? null,
     step: nextStep(o, o.client.type),
+    notStarted: o.addedManually && !o.clientStartedAt && !o.completedAt,
+    addedManually: o.addedManually,
     startedAt: o.createdAt,
     lastProgressAt: o.lastProgressAt,
     callBookedAt: o.callBookedAt,

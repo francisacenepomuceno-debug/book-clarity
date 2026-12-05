@@ -1,8 +1,8 @@
 import { db } from "@/lib/db";
-import type { ClientStatus } from "@/domain/clientStatus";
+import type { StoredClientStatus } from "@/domain/clientStatus";
 
 /** Statuses that count as an active client right now: being served, whether paying, behind, or prepaid by ACE. */
-export const ACTIVE_NOW: ClientStatus[] = ["CURRENT", "UNPAID", "PAST_DUE", "AT_RISK", "PREPAID_ACE", "CONTINUING_AWAITING_PM", "ACE_AWAITING_DECISION"];
+export const ACTIVE_NOW: StoredClientStatus[] = ["CURRENT", "UNPAID", "PAST_DUE", "AT_RISK", "PREPAID_ACE", "CONTINUING_AWAITING_PM", "ACE_AWAITING_DECISION"];
 
 export type LiveRow = { subscriptionId: string; packageMonthlyCents: number; hasDiscount: boolean };
 

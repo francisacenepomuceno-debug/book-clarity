@@ -24,7 +24,7 @@ const FILTERS: { key: ClientStatus | "ALL"; label: string }[] = [
   { key: "PREPAID_ACE", label: STATUS_LABEL.PREPAID_ACE },
   { key: "ACE_AWAITING_DECISION", label: STATUS_LABEL.ACE_AWAITING_DECISION },
 ];
-const ORDER: ClientStatus[] = ["SUSPENDED", "AT_RISK", "PAST_DUE", "UNPAID", "ACE_AWAITING_DECISION", "CONTINUING_AWAITING_PM", "PAUSED", "CURRENT", "PREPAID_ACE", "ONBOARDING"];
+const ORDER: ClientStatus[] = ["SUSPENDED", "AT_RISK", "PAST_DUE", "UNPAID", "ACE_AWAITING_DECISION", "CONTINUING_AWAITING_PM", "PAUSED", "CURRENT", "PREPAID_ACE", "NOT_STARTED", "ONBOARDING"];
 const sum = (rows: ClientRow[], f: (r: ClientRow) => number | undefined) => rows.reduce((n, r) => n + (f(r) ?? 0), 0);
 
 /** Owner and Super Admin only: this month's expected vs collected, and what needs attention. */

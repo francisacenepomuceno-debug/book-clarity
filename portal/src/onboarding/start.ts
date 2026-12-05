@@ -73,7 +73,7 @@ export async function startOnboarding(i: StartInput): Promise<ActionResult<{ onb
       data: { name, companyName, email, phone: i.phone?.trim() || null, type: i.type, status: "ONBOARDING", packageId: i.packageId ?? null },
     });
     const onboarding = await tx.onboarding.create({
-      data: { clientId: client.id, packageId: i.packageId ?? null, ...(pricing ?? { onboardingFeeCents: i.onboardingFeeCents ?? null }), createdById: actor.id },
+      data: { clientId: client.id, clientStartedAt: new Date(), packageId: i.packageId ?? null, ...(pricing ?? { onboardingFeeCents: i.onboardingFeeCents ?? null }), createdById: actor.id },
     });
     return { client, onboarding };
   });

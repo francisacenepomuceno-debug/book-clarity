@@ -6,12 +6,12 @@ import { stepLabel } from "@/domain/onboarding";
 import { PIPELINE_STAGES, STUCK_DAYS, byLongestWait, daysSince, filterRows, isStuck, progressSegments, stageNote, summarize, waitingForUs } from "@/domain/pipeline";
 import { fmtDate, fmtDateTime, todayInTz } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
-import { NewClientForm, ResendLinkButton, WaiveFeeButton } from "./Forms";
+import { MarkStepDoneButton, NewClientForm, ResendLinkButton, WaiveFeeButton } from "./Forms";
 import { formatUsd } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
-const STAGE_LABEL: Record<string, string> = { details: "Details", agreement: "Agreement", questionnaire: "Questionnaire", payment: "Payment", call: "Booking call", done: "Done" };
+const STAGE_LABEL: Record<string, string> = { not_started: "Not started", details: "Details", agreement: "Agreement", questionnaire: "Questionnaire", payment: "Payment", call: "Booking call", done: "Done" };
 
 type SP = { stage?: string; show?: string; type?: string };
 
@@ -54,12 +54,12 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         <section className="panel pad">
           <h3>Pipeline: {inProgress} in progress{sum.stuck > 0 && <> · <span style={{ color: "var(--bad)" }}>{sum.stuck} stuck</span> ({STUCK_DAYS}+ days without progress)</>}</h3>
           <div className="strip">
-            {PIPELINE_STAGES.slice(0, 2).map((p) => {
+            {PIPELINE_STAGES.slice(0, 3).map((p) => {
               const s = sum.stages.find((x) => x.stage === p.key)!;
               return <a key={p.key} href={href(sp, { stage: sp.stage === p.key ? undefined : p.key })} className={`stage${s.stuck ? " hot" : ""}${sp.stage === p.key ? " on" : ""}`}><div className="l">{p.label}</div><div className="n">{s.count}</div><div className="s">{stageSub(s)}</div></a>;
             })}
             <a href={href(sp, { stage: sp.stage === "waiting" ? undefined : "waiting" })} className={`stage us${sum.waiting.count && sum.waiting.oldestDays >= STUCK_DAYS ? " hot" : ""}${sp.stage === "waiting" ? " on" : ""}`}><div className="l">Waiting for us</div><div className="n">{sum.waiting.count}</div><div className="s">{sum.waiting.count ? `countersign · oldest ${sum.waiting.oldestDays}d` : "countersign"}</div></a>
-            {PIPELINE_STAGES.slice(2).map((p) => {
+            {PIPELINE_STAGES.slice(3).map((p) => {
               const s = sum.stages.find((x) => x.stage === p.key)!;
               return <a key={p.key} href={href(sp, { stage: sp.stage === p.key ? undefined : p.key })} className={`stage${s.stuck ? " hot" : ""}${sp.stage === p.key ? " on" : ""}`}><div className="l">{p.label}</div><div className="n">{s.count}</div><div className="s">{stageSub(s)}</div></a>;
             })}
@@ -89,7 +89,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
                       <td>{r.type === "ACE" ? "ACE" : "Direct"}</td>
                       <td>{r.packageName ?? "—"}</td>
                       <td><div className="trk">{progressSegments(r, now).map((g) => <i key={g.stage} title={STAGE_LABEL[g.stage]} className={g.state === "done" ? "d" : g.state === "current" ? "c" : g.state === "stuck" ? "x" : ""} />)}</div></td>
-                      <td>{stepLabel(r.step, r.feeCents === 0)}{wait && <div className="muted">signed · awaiting countersign</div>}</td>
+                      <td>{r.notStarted ? "Not started" : stepLabel(r.step, r.feeCents === 0)}{wait && <div className="muted">signed · awaiting countersign</div>}</td>
                       <td>{r.step === "done" ? <span className="muted">Done</span> : <><span className={`days${stuck ? " bad" : days >= 2 ? " warn" : ""}`}>{days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"}`}</span>{note && <div className="muted">{note}</div>}</>}</td>
                       <td>{r.callStatus === "booked" && r.callStartsAt ? fmtDateTime(r.callStartsAt) : r.callStatus === "cancelled" ? <span className="badge AT_RISK">Cancelled</span> : r.callBookedAt ? `Booked (${fmtDate(r.callBookedAt)})` : "—"}</td>
                       {owner && (
@@ -100,6 +100,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
                       )}
                       <td>
                         {wait && owner && <div><a href={`/contracts/${r.onboardingId}`}>Countersign</a></div>}
+                        {owner && r.step !== "done" && <MarkStepDoneButton onboardingId={r.onboardingId} stepLabel={stepLabel(r.step, r.feeCents === 0)} />}
                         {r.step !== "done" && <ResendLinkButton onboardingId={r.onboardingId} label={r.step === "intake" ? "Resend intake link" : "Resend link"} />}
                         <input readOnly value={r.link} style={{ width: 140, marginTop: 4 }} />
                       </td>

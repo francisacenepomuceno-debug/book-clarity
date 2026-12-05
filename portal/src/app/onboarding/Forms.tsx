@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { startOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction } from "./actions";
+import { startOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction } from "./actions";
 
 export type AceBatchOption = { id: string; label: string; packages: { id: string; name: string; open: number }[] };
 
@@ -78,6 +78,28 @@ export function ResendLinkButton({ onboardingId, label = "Resend link" }: { onbo
       <input type="hidden" name="onboardingId" value={onboardingId} />
       <button className="secondary" disabled={pending} style={{ padding: "2px 8px" }}>{pending ? "Sending…" : label}</button>
       {s.ok && <span className="form-ok"> Sent{s.sentTo ? ` to ${s.sentTo}` : ""}.</span>}
+      {s.error && <span className="form-error"> {s.error}</span>}
+    </form>
+  );
+}
+
+export function AddToPipelineButton({ clientId }: { clientId: string }) {
+  const [s, action, pending] = useActionState<StartFormResult, FormData>(addToPipelineAction, {});
+  return (
+    <form action={action} style={{ display: "block", marginTop: 6 }}>
+      <input type="hidden" name="clientId" value={clientId} />
+      <button disabled={pending || s.ok}>{s.ok ? "Added" : pending ? "Adding…" : "Add to onboarding pipeline"}</button>
+      {s.error && <span className="form-error"> {s.error}</span>}
+    </form>
+  );
+}
+
+export function MarkStepDoneButton({ onboardingId, stepLabel }: { onboardingId: string; stepLabel: string }) {
+  const [s, action, pending] = useActionState<StartFormResult, FormData>(markStepDoneAction, {});
+  return (
+    <form action={action} style={{ display: "block", marginTop: 4 }} onSubmit={(e) => { if (!confirm(`Mark "${stepLabel}" as done? Use this when it was handled outside the portal (DocuSign, Stripe, a phone call).`)) e.preventDefault(); }}>
+      <input type="hidden" name="onboardingId" value={onboardingId} />
+      <button className="secondary" disabled={pending} style={{ padding: "2px 8px" }}>{pending ? "Saving…" : "Mark step done"}</button>
       {s.error && <span className="form-error"> {s.error}</span>}
     </form>
   );

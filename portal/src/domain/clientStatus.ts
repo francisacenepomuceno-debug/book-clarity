@@ -2,6 +2,8 @@ export type ClientType = "DIRECT" | "ACE";
 
 export type ClientStatus =
   | "ONBOARDING"
+  /** In the onboarding pipeline, added by staff, nothing has started yet. Display only; never stored. */
+  | "NOT_STARTED"
   | "PREPAID_ACE"
   | "CURRENT"
   | "UNPAID"
@@ -12,6 +14,9 @@ export type ClientStatus =
   | "CONTINUING_AWAITING_PM"
   | "ACE_AWAITING_DECISION"
   | "ENDED";
+
+/** What the portal stores for a client. */
+export type StoredClientStatus = Exclude<ClientStatus, "NOT_STARTED">;
 
 export type StatusInput = {
   type: ClientType;
@@ -35,7 +40,7 @@ export const AT_RISK_DAYS = 21;
 const DAY_MS = 24 * 3600_000;
 
 /** Precedence follows spec §6 / Plan 1 Task 3. Pure: no I/O. */
-export function deriveClientStatus(i: StatusInput): ClientStatus {
+export function deriveClientStatus(i: StatusInput): StoredClientStatus {
   if (i.endedAt) return "ENDED";
   if (!i.onboardingComplete) return "ONBOARDING";
   if (i.acePrepaidUntil && i.acePrepaidUntil > i.now) return "PREPAID_ACE";
@@ -57,6 +62,7 @@ export function deriveClientStatus(i: StatusInput): ClientStatus {
 
 export const STATUS_LABEL: Record<ClientStatus, string> = {
   ONBOARDING: "Onboarding",
+  NOT_STARTED: "Not started",
   PREPAID_ACE: "Prepaid by ACE",
   CURRENT: "Current",
   UNPAID: "Unpaid this month",

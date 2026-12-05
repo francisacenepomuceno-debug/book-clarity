@@ -4,7 +4,7 @@ import { matchPackage } from "@/domain/packageMatch";
 import { can } from "@/auth/permissions";
 import { refreshClientStatus } from "@/stripe/clientStatusSync";
 import type { LiveClientRow } from "@/stripe/mapSubscription";
-import type { ClientStatus } from "@/domain/clientStatus";
+import type { ClientStatus, StoredClientStatus } from "@/domain/clientStatus";
 import { discountState } from "@/domain/pricing";
 import { ensureClientSubscription } from "@/clients/subscriptions";
 
@@ -71,7 +71,7 @@ export async function syncClientsFromSnapshot(rows: LiveClientRow[]): Promise<vo
           companyName: r.companyName ?? null,
           email: r.email,
           phone: r.phone ?? null,
-          status: r.status,
+          status: r.status as StoredClientStatus,
           subscriptionStatus: r.status === "PAUSED" ? "paused" : null,
           packageId: packageOf(r),
         },
@@ -152,7 +152,16 @@ export async function withPricing(rows: LiveClientRow[]): Promise<LiveClientRow[
   for (const s of subRows) if (s.packageId || !pkgIdOf.has(s.stripeSubscriptionId)) pkgIdOf.set(s.stripeSubscriptionId, s.packageId);
   const pkgs = await db.package.findMany({ where: { id: { in: [...pkgIdOf.values()].filter((x): x is string => !!x) } }, select: { id: true, name: true, monthlyPriceCents: true, isCustom: true } });
   const pkgById = new Map(pkgs.map((p) => [p.id, p]));
-  return rows.map((r) => {
+  // Clients put in the onboarding pipeline by hand show as Not started / Onboarding, whatever Stripe shows for their invoice.
+  const pipeline = await db.onboarding.findMany({
+    where: { addedManually: true, completedAt: null, client: { OR: [{ stripeSubscriptionId: { in: ids } }, { subscriptions: { some: { stripeSubscriptionId: { in: ids } } } }] } },
+    select: { clientStartedAt: true, client: { select: { stripeSubscriptionId: true, subscriptions: { select: { stripeSubscriptionId: true } } } } },
+  });
+  const inPipeline = new Map<string, boolean>();
+  for (const o of pipeline) for (const sid of [o.client.stripeSubscriptionId, ...o.client.subscriptions.map((x) => x.stripeSubscriptionId)]) if (sid) inPipeline.set(sid, !o.clientStartedAt);
+  return rows.map((r0) => {
+    const notStarted = inPipeline.get(r0.subscriptionId);
+    const r: LiveClientRow = notStarted === undefined ? r0 : { ...r0, status: notStarted ? "NOT_STARTED" : "ONBOARDING", pastDueSince: null };
     const id = pkgIdOf.get(r.subscriptionId);
     const p = id ? pkgById.get(id) ?? null : null;
     const listPriceCents = p && !p.isCustom ? p.monthlyPriceCents : null;

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { resendIntakeToOffice } from "@/onboarding/steps";
+import { addToPipeline, completeStepManually } from "@/onboarding/manual";
 import { resendOnboardingLink, startOnboarding, waiveOnboardingFee } from "@/onboarding/start";
 
 export type StartFormResult = { ok?: boolean; error?: string; url?: string };
@@ -44,4 +45,20 @@ export async function sendIntakeToOfficeAction(_: StartFormResult, f: FormData):
   if (!r.ok) return { error: r.error };
   revalidatePath("/onboarding");
   return { ok: true, sentTo: r.sentTo };
+}
+
+export async function addToPipelineAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
+  const r = await addToPipeline(String(f.get("clientId") ?? ""));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/onboarding");
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function markStepDoneAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
+  const r = await completeStepManually(String(f.get("onboardingId") ?? ""));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/onboarding");
+  revalidatePath("/", "layout");
+  return { ok: true };
 }

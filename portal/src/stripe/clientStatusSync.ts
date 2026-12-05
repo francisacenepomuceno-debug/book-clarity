@@ -9,6 +9,9 @@ export async function refreshClientStatus(clientId: string, now: Date = new Date
     where: { clientId, kind: "SUBSCRIPTION" },
     orderBy: [{ periodEnd: "desc" }, { id: "desc" }],
   });
+  // A client put in the pipeline by hand stays "Onboarding" until it's complete, whatever Stripe shows.
+  const manual = await db.onboarding.findUnique({ where: { clientId }, select: { addedManually: true, completedAt: true } });
+  const inManualPipeline = !!manual && manual.addedManually && !manual.completedAt;
   const status = deriveClientStatus({
     type: c.type,
     // An end date in the future (an ACE client who won't continue) takes effect when it arrives.
@@ -16,7 +19,7 @@ export async function refreshClientStatus(clientId: string, now: Date = new Date
     paused: c.subscriptionStatus === "paused" || c.pausedAt !== null,
     suspended: c.suspendedAt !== null,
     // ACE clients are onboarded on their slot start date; others once they have a subscription (until Plan 4).
-    onboardingComplete: c.stripeSubscriptionId !== null || c.aceSlotId !== null || c.status !== "ONBOARDING",
+    onboardingComplete: !inManualPipeline && (c.stripeSubscriptionId !== null || c.aceSlotId !== null || c.status !== "ONBOARDING"),
     acePrepaidUntil: c.acePrepaidUntil,
     continuingAwaitingPm: c.continuationDecision === "CONTINUING" && c.stripeSubscriptionId === null,
     aceAwaitingDecision:
