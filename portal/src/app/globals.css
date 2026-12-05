@@ -46,7 +46,7 @@ tr:last-child td { border-bottom: 0; }
 .s-UNPAID { color: var(--info); }
 .s-PAST_DUE { color: var(--warn); }
 .s-AT_RISK, .s-SUSPENDED { color: var(--bad); font-weight: 600; }
-.s-PAUSED, .s-ENDED { color: var(--muted); }
+.s-PAUSED, .s-ENDED, .s-NOT_STARTED { color: var(--muted); }
 .muted { color: var(--muted); }
 .note { margin-top: 14px; color: var(--muted); font-size: 12px; }
 .error { background: #fff1f0; border: 1px solid #ffccc7; padding: 14px; border-radius: 8px; }

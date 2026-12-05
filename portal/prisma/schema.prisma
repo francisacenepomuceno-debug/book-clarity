@@ -498,6 +498,10 @@ model Onboarding {
   callStatus            String?
   completedAt           DateTime?
   lastProgressAt        DateTime  @default(now())
+  /// Put in the pipeline by staff for a client who was signed up outside the portal (DocuSign + Stripe by hand).
+  addedManually         Boolean   @default(false)
+  /// When the client (or staff) first moved this onboarding. Null on a manually added one: "Not started".
+  clientStartedAt       DateTime?
   createdById           String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt

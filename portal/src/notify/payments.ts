@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 import { clientForStripe } from "@/clients/subscriptions";
 import type { Client } from "@prisma/client";
+import { inManualPipeline } from "@/onboarding/manual";
 import { db } from "@/lib/db";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
@@ -36,6 +37,7 @@ export async function onUpcomingInvoice(inv: Stripe.Invoice, now: Date = new Dat
   if (inv.collection_method === "send_invoice") return;
   const client = await clientForStripe(idOf(inv.customer as string), subscriptionIdOf(inv));
   if (!client || !remindable(client, now) || client.subscriptionStatus === "paused") return;
+  if (await inManualPipeline(client.id)) return;
   const sub = subscriptionIdOf(inv) ?? "none";
   const when = new Date(((inv.next_payment_attempt ?? inv.period_end) as number) * 1000);
   const t = templates.upcomingCharge({
@@ -55,6 +57,8 @@ async function sendFailed(invoiceRowId: string, day: 0 | 3 | 7 | 14, now: Date):
   if (inv.processingSince) return;
   const client = await db.client.findUniqueOrThrow({ where: { id: inv.clientId } });
   if (!remindable(client, now)) return;
+  // Still being onboarded by hand (not signed or paid yet): no failed-payment emails.
+  if (await inManualPipeline(client.id)) return;
   const t = templates.paymentFailed({
     name: client.name,
     amount: formatUsd(inv.totalCents - inv.amountPaidCents),

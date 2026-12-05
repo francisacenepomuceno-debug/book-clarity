@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { stageOf, isStuck, progressSegments, summarize, stageNote, filterRows, byLongestWait, waitingForUs, type PipelineRow } from "@/domain/pipeline";
+import { stageOf, stageOfRow, isStuck, progressSegments, summarize, stageNote, filterRows, byLongestWait, waitingForUs, type PipelineRow } from "@/domain/pipeline";
 
 const DAY = 86400_000;
 const now = Date.parse("2026-12-10T12:00:00Z");
@@ -39,6 +39,13 @@ describe("pipeline", () => {
     expect(s.waiting).toEqual({ count: 1, oldestDays: 4 });
     expect(s.done).toEqual({ count: 1, avgDays: 10 });
     expect(s.stuck).toBe(1);
+  });
+  it("a manually added client with nothing started is in Not started, and counted there", () => {
+    expect(stageOfRow(row({ notStarted: true }))).toBe("not_started");
+    expect(stageOfRow(row({ notStarted: true, step: "done" }))).toBe("done");
+    expect(progressSegments(row({ notStarted: true }), now).map((x) => x.state)).toEqual(["todo", "todo", "todo", "todo", "todo"]);
+    expect(summarize([row({ notStarted: true, lastProgressAt: ago(4) })], now).stages.find((x) => x.stage === "not_started")).toMatchObject({ count: 1, oldestDays: 4, stuck: 1 });
+    expect(filterRows([row({ notStarted: true }), row()], { stage: "not_started" }, now)).toHaveLength(1);
   });
   it("notes", () => {
     expect(stageNote({ step: "payment", feeInvoiceId: "in_1", callStatus: null, lastNoticeAt: null }, now)).toBe("invoice emailed, unpaid");

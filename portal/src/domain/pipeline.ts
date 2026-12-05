@@ -1,12 +1,13 @@
 import type { OnboardingStep } from "./onboarding";
 
-export type PipelineStage = "details" | "agreement" | "questionnaire" | "payment" | "call" | "done";
+export type PipelineStage = "not_started" | "details" | "agreement" | "questionnaire" | "payment" | "call" | "done";
 
 /** Days without progress before a client counts as stuck (same as the daily alert). */
 export const STUCK_DAYS = 3;
 const DAY = 86400_000;
 
 export const PIPELINE_STAGES: { key: Exclude<PipelineStage, "done">; label: string }[] = [
+  { key: "not_started", label: "Not started" },
   { key: "details", label: "Details" },
   { key: "agreement", label: "Agreement" },
   { key: "questionnaire", label: "Questionnaire" },
@@ -23,8 +24,15 @@ export function stageOf(step: OnboardingStep): PipelineStage {
   }
 }
 
+/** The stage a row sits in: "Not started" comes before the step-based stages. */
+export function stageOfRow(r: { step: OnboardingStep; notStarted?: boolean }): PipelineStage {
+  return r.notStarted && r.step !== "done" ? "not_started" : stageOf(r.step);
+}
+
 export type PipelineRow = {
   step: OnboardingStep;
+  /** Added by staff and nothing has happened yet (the client hasn't started, nothing marked done by hand). */
+  notStarted?: boolean;
   type: "DIRECT" | "ACE";
   startedAt: Date;
   lastProgressAt: Date;
@@ -49,9 +57,9 @@ export function waitingForUs(r: Pick<PipelineRow, "signedAt" | "countersignedAt"
 export type Segment = "done" | "current" | "stuck" | "todo";
 
 /** One segment per stage the client goes through (ACE skips payment; the package is part of Details). */
-export function progressSegments(r: Pick<PipelineRow, "step" | "type" | "lastProgressAt">, now: number): { stage: PipelineStage; state: Segment }[] {
-  const order = PIPELINE_STAGES.map((s) => s.key).filter((k) => r.type === "DIRECT" || k !== "payment");
-  const cur = stageOf(r.step);
+export function progressSegments(r: Pick<PipelineRow, "step" | "type" | "lastProgressAt" | "notStarted">, now: number): { stage: PipelineStage; state: Segment }[] {
+  const order = PIPELINE_STAGES.map((s) => s.key).filter((k) => k !== "not_started" && (r.type === "DIRECT" || k !== "payment"));
+  const cur = stageOfRow(r);
   const at = cur === "done" ? order.length : order.indexOf(cur as never);
   return order.map((stage, i) => ({
     stage,
@@ -63,7 +71,7 @@ export type StageSummary = { stage: PipelineStage; count: number; oldestDays: nu
 
 export function summarize(rows: PipelineRow[], now: number) {
   const stages: StageSummary[] = PIPELINE_STAGES.map((s) => {
-    const inStage = rows.filter((r) => stageOf(r.step) === s.key);
+    const inStage = rows.filter((r) => stageOfRow(r) === s.key);
     return {
       stage: s.key,
       count: inStage.length,
@@ -106,7 +114,7 @@ export type StageFilter = PipelineStage | "waiting";
 export function filterRows<T extends PipelineRow>(rows: T[], f: { stage?: string; stuck?: boolean; type?: string }, now: number): T[] {
   let out = rows;
   if (f.stage === "waiting") out = out.filter(waitingForUs);
-  else if (f.stage) out = out.filter((r) => stageOf(r.step) === f.stage);
+  else if (f.stage) out = out.filter((r) => stageOfRow(r) === f.stage);
   else out = out.filter((r) => r.step !== "done");
   if (f.stuck) out = out.filter((r) => isStuck(r, now));
   if (f.type === "DIRECT" || f.type === "ACE") out = out.filter((r) => r.type === f.type);

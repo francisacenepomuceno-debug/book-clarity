@@ -57,6 +57,7 @@ async function at(token: string, step: OnboardingStep): Promise<Loaded | { error
 /** Moves forward only if nobody else already completed this step (double clicks, two tabs). */
 async function advance(id: string, guard: Record<string, null>, data: Record<string, unknown>, now: Date): Promise<boolean> {
   const r = await db.onboarding.updateMany({ where: { id, ...guard }, data: { ...data, lastProgressAt: now } });
+  if (r.count === 1) await db.onboarding.updateMany({ where: { id, clientStartedAt: null }, data: { clientStartedAt: now } });
   return r.count === 1;
 }
 

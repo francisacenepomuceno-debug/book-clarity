@@ -3,19 +3,32 @@ import { can } from "@/auth/permissions";
 import { db } from "@/lib/db";
 import { nextStep, stepLabel } from "@/domain/onboarding";
 import { SendIntakeButton } from "./SendIntakeButton";
+import { AddToPipelineButton, MarkStepDoneButton } from "@/app/onboarding/Forms";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 
 /** Onboarding progress, agreement and questionnaire answers for staff. */
 export async function OnboardingSection({ clientId, role }: { clientId: string; role: Role }) {
   const o = await db.onboarding.findUnique({ where: { clientId }, include: { client: true } });
-  if (!o || !can(role, "onboarding.view")) return null;
+  if (!can(role, "onboarding.view")) return null;
+  const owner = can(role, "discounts.apply");
+  if (!o) {
+    const c = await db.client.findUnique({ where: { id: clientId }, select: { type: true, endedAt: true } });
+    if (!owner || !c || c.type === "ACE" || c.endedAt) return null;
+    return (
+      <section className="panel pad">
+        <h3>Onboarding</h3>
+        <p className="muted">This client isn't in the onboarding pipeline. If they were signed up outside the portal (DocuSign and Stripe by hand), add them: they start at "Not started", nothing is sent to them, and you mark each step done as it happens.</p>
+        <AddToPipelineButton clientId={clientId} />
+      </section>
+    );
+  }
   const step = nextStep(o, o.client.type);
   const intake = (o.intake ?? []) as { question: string; answer: string }[];
   return (
     <section className="panel pad">
       <h3>Onboarding</h3>
       <p>
-        {step === "done" ? <>Done.</> : <>Current step: {stepLabel(step, o.onboardingFeeCents === 0)}.</>}
+        {step === "done" ? <>Done.</> : o.addedManually && !o.clientStartedAt ? <><strong>Not started.</strong> Next step: {stepLabel(step, o.onboardingFeeCents === 0)}.</> : <>Current step: {stepLabel(step, o.onboardingFeeCents === 0)}.</>}
         {o.callStatus === "booked" && o.callStartsAt ? <> · Onboarding call: <strong>{fmtDateTime(o.callStartsAt)}</strong> (GHL calendar)</>
           : o.callStatus === "cancelled" ? <> · <span className="badge AT_RISK">Onboarding call cancelled</span> needs rebooking</>
           : o.callBookedAt ? <> · Call booked (confirmed by the client {fmtDate(o.callBookedAt)})</> : null}
@@ -23,6 +36,12 @@ export async function OnboardingSection({ clientId, role }: { clientId: string; 
         {o.feePaidAt && <> · Onboarding fee paid {fmtDate(o.feePaidAt)}</>}
         {o.quickbooks && <> · QuickBooks: {o.quickbooks}</>}
       </p>
+      {owner && step !== "done" && (
+        <div>
+          <p className="muted">{o.addedManually ? "Added by hand. " : ""}Handled outside the portal? Mark the current step done.</p>
+          <MarkStepDoneButton onboardingId={o.id} stepLabel={stepLabel(step, o.onboardingFeeCents === 0)} />
+        </div>
+      )}
       {intake.length > 0 && (
         <div>
           <h4>Intake form answers{o.intakeAt ? ` (submitted ${fmtDate(o.intakeAt)})` : ""}</h4>

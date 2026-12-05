@@ -41,3 +41,6 @@ export function nextStep(o: Progress, type: "DIRECT" | "ACE"): OnboardingStep {
 export function stepLabel(step: OnboardingStep, feeWaived: boolean): string {
   return step === "payment" && feeWaived ? "Setting up autopay" : STEP_LABEL[step];
 }
+
+/** A manually added client nothing has happened to yet is "Not started", whatever step comes next. */
+export const NOT_STARTED_LABEL = "Not started";
