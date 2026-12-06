@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { requiresTwoFactor } from "@/auth/permissions";
 import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
 import { hashPassword } from "@/auth/password";
@@ -18,7 +19,7 @@ export async function provisionUser(u: NewUser, opts: { reset?: boolean; actorId
   const name = u.name.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address.");
   if (!name) throw new Error("Enter the person's name.");
-  if (!["SUPER_ADMIN", "OWNER", "ADMIN"].includes(u.role)) throw new Error("Pick a role.");
+  if (!["SUPER_ADMIN", "OWNER", "ADMIN", "VIEWER"].includes(u.role)) throw new Error("Pick a role.");
   const phone = u.phone?.trim() ? normalizePhone(u.phone) : null;
   if (u.phone?.trim() && !phone) throw new Error("Enter a valid mobile number, e.g. (305) 555-0123.");
 
@@ -26,7 +27,7 @@ export async function provisionUser(u: NewUser, opts: { reset?: boolean; actorId
     throw new Error(`A user with ${email} already exists.`);
   }
   const password = randomBytes(12).toString("base64url");
-  const totp = u.role === "ADMIN" ? null : generateTotpSecret(email);
+  const totp = !requiresTwoFactor(u.role) ? null : generateTotpSecret(email);
   const data = { name, role: u.role, ...(u.phone !== undefined ? { phone } : {}), passwordHash: await hashPassword(password), totpSecret: totp?.secret ?? null, totpEnabled: false, totpLastStep: null };
   const user = await db.user.upsert({ where: { email }, update: data, create: { email, ...data } });
   await writeAudit({ actorId: opts.actorId ?? null, action: opts.reset ? "user_reset" : "user_created", entity: "User", entityId: user.id, after: { email, role: u.role } });

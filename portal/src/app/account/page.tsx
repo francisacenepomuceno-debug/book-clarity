@@ -1,10 +1,11 @@
 import { db } from "@/lib/db";
+import { ROLE_LABEL } from "@/users/roles";
+import { requiresTwoFactor } from "@/auth/permissions";
 import { requireSignedIn } from "@/users/account";
 import { PortalHeader } from "@/app/PortalHeader";
 import { DetailsForm, PasswordForm } from "./AccountForms";
 
 export const dynamic = "force-dynamic";
-const ROLE_LABEL = { SUPER_ADMIN: "Super Admin", OWNER: "Owner", ADMIN: "Admin" } as const;
 
 export default async function AccountPage() {
   const me = await requireSignedIn();
@@ -18,7 +19,7 @@ export default async function AccountPage() {
         <p className="muted">Signed in as {me.email} · {ROLE_LABEL[me.role]}</p>
         <section className="panel pad">
           <h3>My details</h3>
-          <DetailsForm name={me.name} email={me.email} phone={u.phone ?? ""} canText={me.role !== "ADMIN"} />
+          <DetailsForm name={me.name} email={me.email} phone={u.phone ?? ""} canText={requiresTwoFactor(me.role)} />
         </section>
         <section className="panel pad">
           <h3>Password</h3>

@@ -4,7 +4,7 @@ import type { Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { db } from "@/lib/db";
-import { changeOwnPassword, setUserPhone, showAuthenticatorSetup, updateOwnDetails } from "@/users/account";
+import { changeOwnPassword, changeUserRole, setUserPhone, showAuthenticatorSetup, updateOwnDetails } from "@/users/account";
 import { bootstrapSuperAdmin, provisionUser, type Provisioned } from "@/users/provision";
 
 export type CreateUserState = { error?: string; created?: Provisioned };
@@ -91,6 +91,13 @@ export async function showSetupAction(_: SetupState, form: FormData): Promise<Se
 
 export async function setPhoneAction(_: AccountState, form: FormData): Promise<AccountState> {
   const r = await setUserPhone(f(form, "userId"), f(form, "phone"));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/settings/users");
+  return { ok: true };
+}
+
+export async function changeRoleAction(_: AccountState, form: FormData): Promise<AccountState> {
+  const r = await changeUserRole(f(form, "userId"), f(form, "role") as Role);
   if (!r.ok) return { error: r.error };
   revalidatePath("/settings/users");
   return { ok: true };

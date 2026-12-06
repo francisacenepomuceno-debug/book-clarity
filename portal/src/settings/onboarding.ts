@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ForbiddenError, requirePermission } from "@/auth/permissions";
+import { ForbiddenError, requirePermission, requiresTwoFactor } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
 import type { ActionResult } from "@/billing/discounts";
 import { DEFAULT_INTAKE_QUESTIONS, isAnswerable, parseIntakeQuestions } from "@/domain/intake";
@@ -39,7 +39,7 @@ export async function getCountersigner() {
   const s = await getOnboardingSettings();
   if (s.countersignerUserId) {
     const u = await db.user.findUnique({ where: { id: s.countersignerUserId } });
-    if (u && u.role !== "ADMIN") return u;
+    if (u && requiresTwoFactor(u.role)) return u;
   }
   return db.user.findFirst({ where: { role: "OWNER" }, orderBy: { createdAt: "asc" } });
 }
@@ -64,7 +64,7 @@ export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contra
   if (!Number.isInteger(i.suspendAfterDays) || i.suspendAfterDays < 7 || i.suspendAfterDays > 120) return { ok: false, error: "Suspend after must be between 7 and 120 days." };
   if (i.countersignerUserId) {
     const u = await db.user.findUnique({ where: { id: i.countersignerUserId } });
-    if (!u || u.role === "ADMIN") return { ok: false, error: "The countersigner must be an Owner or the Super Admin." };
+    if (!u || !requiresTwoFactor(u.role)) return { ok: false, error: "The countersigner must be an Owner or the Super Admin." };
   }
   const copy = (i.contractCopyEmail ?? (await getOnboardingSettings()).contractCopyEmail).trim().toLowerCase();
   if (copy && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(copy)) return { ok: false, error: "Enter a valid email for signed-agreement copies, or leave it empty." };

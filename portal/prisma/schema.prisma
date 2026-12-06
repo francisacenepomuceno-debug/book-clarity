@@ -13,6 +13,8 @@ enum Role {
   SUPER_ADMIN
   OWNER
   ADMIN
+  /// Read-only: payment monitoring, commissions and the onboarding pipeline.
+  VIEWER
 }
 
 enum ClientType {

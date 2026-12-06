@@ -1,4 +1,7 @@
+import type { Prisma, Role } from "@prisma/client";
 import { db } from "@/lib/db";
+import { generateTotpSecret } from "@/auth/totp";
+import { ROLES, ROLE_LABEL } from "@/users/roles";
 import { getCurrentSession } from "@/auth/current";
 import { hashPassword, verifyPassword } from "@/auth/password";
 import { ForbiddenError, requirePermission, requiresTwoFactor, type SessionUser } from "@/auth/permissions";
@@ -106,4 +109,39 @@ export async function setUserPhone(userId: string, raw: string): Promise<Result<
   await db.user.update({ where: { id: u.id }, data: { phone } });
   await writeAudit({ actorId: actor.id, action: "user_phone_set", entity: "User", entityId: u.id, before: { phone: u.phone }, after: { phone } });
   return { ok: true, phone };
+}
+
+/**
+ * Super Admin: changes a user's type. Not your own (so the last person who can fix things can't lock themselves
+ * out) and never the last Super Admin. Moving someone up to Owner or Super Admin gives them an authenticator key to
+ * set up ("Show authenticator"); moving them down to Admin or Viewer drops it. Takes effect on their next click.
+ */
+export async function changeUserRole(userId: string, role: Role): Promise<Result<{ role: Role }>> {
+  let actor;
+  try {
+    actor = await requirePermission("users.manage");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false, error: "You don't have permission to do that." };
+    throw e;
+  }
+  if (!ROLES.includes(role)) return { ok: false, error: "Pick a user type." };
+  if (userId === actor.id) return { ok: false, error: "You can't change your own user type." };
+  const u = await db.user.findUnique({ where: { id: userId } });
+  if (!u) return { ok: false, error: "User not found." };
+  if (u.role === role) return { ok: false, error: `${u.name} is already ${ROLE_LABEL[role]}.` };
+  if (u.role === "SUPER_ADMIN" && (await db.user.count({ where: { role: "SUPER_ADMIN" } })) <= 1) {
+    return { ok: false, error: "There must always be one Super Admin." };
+  }
+  const wasStrong = requiresTwoFactor(u.role);
+  const isStrong = requiresTwoFactor(role);
+  let totp: Prisma.UserUpdateInput = {};
+  if (isStrong && !wasStrong) {
+    const t = generateTotpSecret(u.email);
+    totp = { totpSecret: t.secret, totpEnabled: false, totpLastStep: null };
+  } else if (!isStrong && wasStrong) {
+    totp = { totpSecret: null, totpEnabled: false, totpLastStep: null };
+  }
+  await db.user.update({ where: { id: u.id }, data: { role, ...totp } });
+  await writeAudit({ actorId: actor.id, action: "user_role_changed", entity: "User", entityId: u.id, before: { role: u.role }, after: { role } });
+  return { ok: true, role };
 }

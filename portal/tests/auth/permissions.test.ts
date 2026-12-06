@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const ADMIN_ALLOWED: Permission[] = ["clients.view", "payments.view", "onboarding.view", "reviews.view"];
+const ADMIN_ALLOWED: Permission[] = ["clients.view", "payments.view", "onboarding.view", "onboarding.manage", "reviews.view"];
 
 describe("can", () => {
   it("Admins get only the four views", () => {

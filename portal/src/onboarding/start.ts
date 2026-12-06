@@ -44,7 +44,7 @@ export function pricingFor(pkg: { monthlyPriceCents: number; onboardingFeeCents:
  * Commission and discounts are not set here; Owners set them on the client page (D1).
  */
 export async function startOnboarding(i: StartInput): Promise<ActionResult<{ onboardingId: string; clientId: string; url: string }>> {
-  const actor = await requirePermission("onboarding.view");
+  const actor = await requirePermission("onboarding.manage");
   const name = i.name.trim().replace(/\s+/g, " ");
   const companyName = i.companyName?.trim().replace(/\s+/g, " ") || null;
   const email = i.email.trim().toLowerCase();
@@ -123,7 +123,7 @@ export async function waiveOnboardingFee(onboardingId: string): Promise<ActionRe
  * wrong). Each resend is its own notice, so it goes out even when the first invite was skipped or never arrived.
  */
 export async function resendOnboardingLink(onboardingId: string): Promise<ActionResult<{ sentTo: string }>> {
-  const actor = await requirePermission("onboarding.view");
+  const actor = await requirePermission("onboarding.manage");
   const o = await db.onboarding.findUnique({ where: { id: onboardingId }, include: { client: true } });
   if (!o) return { ok: false, error: "Onboarding not found." };
   if (o.completedAt) return { ok: false, error: "This client has already finished onboarding." };

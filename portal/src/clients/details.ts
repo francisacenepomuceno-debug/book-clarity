@@ -14,7 +14,7 @@ export type DetailsInput = { name: string; email: string; phone?: string | null;
  * has a Stripe account, their details are what Stripe bills and emails, so only Owners and the Super Admin change them.
  */
 export function canEditDetails(role: Parameters<typeof can>[0], client: { stripeCustomerId: string | null }): boolean {
-  return can(role, client.stripeCustomerId ? "ace.manage" : "onboarding.view");
+  return can(role, client.stripeCustomerId ? "ace.manage" : "onboarding.manage");
 }
 
 /**
@@ -26,7 +26,7 @@ export function canEditDetails(role: Parameters<typeof can>[0], client: { stripe
 export async function updateClientDetails(clientId: string, i: DetailsInput, stripe?: Pick<Stripe, "customers">): Promise<ActionResult<{ emailChanged: boolean }>> {
   let actor;
   try {
-    actor = await requirePermission("onboarding.view");
+    actor = await requirePermission("onboarding.manage");
   } catch (e) {
     if (e instanceof ForbiddenError) return { ok: false, error: "You don't have access to change client details." };
     throw e;
