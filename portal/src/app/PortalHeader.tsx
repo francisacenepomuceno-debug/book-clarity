@@ -4,10 +4,10 @@ import { can } from "@/auth/permissions";
 import { outsideDueCount } from "@/billing/outsideDue";
 import { TopSearch } from "@/app/TopSearch";
 import { ThemeToggle } from "@/app/ThemeToggle";
+import { ROLE_LABEL } from "@/users/roles";
 import { SideNavLinks, type NavGroup } from "@/app/SideNavLinks";
 
 const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
-const ROLE_LABEL: Record<Role, string> = { SUPER_ADMIN: "Super Admin", OWNER: "Owner", ADMIN: "Admin" };
 
 /** Staff navigation: a sidebar down the left (a "Menu" button on phones). */
 export async function PortalHeader(p: { viewerName: string; role: Role; livemode?: boolean; fetchedAt?: Date; refreshHref?: string }) {

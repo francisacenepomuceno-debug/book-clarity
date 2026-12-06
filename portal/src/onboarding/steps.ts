@@ -213,7 +213,7 @@ async function emailIntakeToOffice(onboardingId: string, answers: { question: st
 
 /** Staff: email the office inbox the answers a client already submitted (each send is its own notice). */
 export async function resendIntakeToOffice(onboardingId: string): Promise<ActionResult<{ sentTo: string }>> {
-  await requirePermission("onboarding.view");
+  await requirePermission("onboarding.manage");
   const o = await db.onboarding.findUnique({ where: { id: onboardingId } });
   const answers = (o?.intake ?? []) as { question: string; answer: string }[];
   if (!o?.intakeAt || !answers.length) return { ok: false, error: "This client hasn't submitted the intake form yet." };

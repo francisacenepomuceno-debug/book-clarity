@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { createUserAction, type CreateUserState } from "@/users/actions";
+import { ROLES, ROLE_HELP, ROLE_LABEL } from "@/users/roles";
 import { CredentialsCard } from "@/users/ui/CredentialsCard";
 
 export function NewUserForm({ loginUrl }: { loginUrl: string }) {
@@ -15,9 +16,7 @@ export function NewUserForm({ loginUrl }: { loginUrl: string }) {
         <label>
           Role
           <select name="role" defaultValue="ADMIN">
-            <option value="ADMIN">Admin (clients, payments, onboarding, reviews)</option>
-            <option value="OWNER">Owner (everything except users and settings)</option>
-            <option value="SUPER_ADMIN">Super Admin (everything)</option>
+            {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]} ({ROLE_HELP[r]})</option>)}
           </select>
         </label>
         <button disabled={pending}>{pending ? "Adding…" : "Add user"}</button>

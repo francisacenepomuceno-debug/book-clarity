@@ -35,6 +35,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
     : undefined;
   const now = Date.now();
   const owner = can(viewer.role, "ace.manage");
+  const manage = can(viewer.role, "onboarding.manage");
   const sum = summarize(rows, now);
   const shown = byLongestWait(filterRows(rows, { stage: sp.stage, stuck: sp.show === "stuck", type: sp.type }, now));
   const inProgress = rows.filter((r) => r.step !== "done").length;
@@ -46,11 +47,12 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         <p><a href="/">← All clients</a></p>
         <h2>Onboarding</h2>
         {owner && <p><a href="/contracts">Signed agreements</a> · <a href="/settings/onboarding">Onboarding settings</a> (questionnaire, countersigner, booking link, signed-copy email, suspension)</p>}
+        {manage && (
         <section className="panel pad">
           <h3>New client</h3>
           <p className="muted">Creates the client and emails (and texts, if a phone is given) their onboarding link: package, details, agreement, questionnaire, onboarding fee (not for ACE clients, who are prepaid), and booking the call.</p>
           <NewClientForm packages={packages.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, isCustom: p.isCustom }))} canSetPrices={can(viewer.role, "discounts.apply")} aceBatches={aceBatches} today={todayInTz()} />
-        </section>
+        </section>)}
         <section className="panel pad">
           <h3>Pipeline: {inProgress} in progress{sum.stuck > 0 && <> · <span style={{ color: "var(--bad)" }}>{sum.stuck} stuck</span> ({STUCK_DAYS}+ days without progress)</>}</h3>
           <div className="strip">
@@ -101,8 +103,8 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
                       <td>
                         {wait && owner && <div><a href={`/contracts/${r.onboardingId}`}>Countersign</a></div>}
                         {owner && r.step !== "done" && <MarkStepDoneButton onboardingId={r.onboardingId} stepLabel={stepLabel(r.step, r.feeCents === 0)} />}
-                        {r.step !== "done" && <ResendLinkButton onboardingId={r.onboardingId} label={r.step === "intake" ? "Resend intake link" : "Resend link"} />}
-                        <input readOnly value={r.link} style={{ width: 140, marginTop: 4 }} />
+                        {manage && r.step !== "done" && <ResendLinkButton onboardingId={r.onboardingId} label={r.step === "intake" ? "Resend intake link" : "Resend link"} />}
+                        {manage && <input readOnly value={r.link} style={{ width: 140, marginTop: 4 }} />}
                       </td>
                     </tr>
                   );

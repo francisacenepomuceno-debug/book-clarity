@@ -57,7 +57,7 @@ export async function OnboardingSection({ clientId, role }: { clientId: string; 
               </table>
             ))}
           </div>
-          <SendIntakeButton onboardingId={o.id} />
+          {can(role, "onboarding.manage") && <SendIntakeButton onboardingId={o.id} />}
         </div>
       )}
     </section>
