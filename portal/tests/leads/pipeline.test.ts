@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { addLead, addLeadNote, convertLead, createLeadRecord, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
 import { addPartner, partnerForToken, referralUrl, submitReferral } from "@/leads/partners";
 import { ingestBotLeads } from "@/leads/intake";
+import { addRejectedNote, deleteRejectedLead, listRejectedLeads } from "@/leads/rejected";
 import { emailLeads } from "@/leads/bulk";
 import { buildWeekly } from "@/leads/weekly";
 import { resetDb } from "../helpers/db";
@@ -216,6 +217,43 @@ describe("the lead-finder bot", () => {
     expect(r2?.estimatedRevenueCents).toBe(25_000_000);
     const r3 = await db.lead.findFirst({ where: { externalId: "r3" } });
     expect(r3?.estimatedRevenueCents).toBeNull();
+  });
+});
+
+describe("rejected bot leads", () => {
+  it("keeps what the bot sent with the reason, and updates the row when it sends it again", async () => {
+    await ingestBotLeads([
+      { externalId: "x1", companyName: "Texas Roofing", email: "t@t.com", phone: "305-555-0101", state: "TX", trade: "Roofing" },
+      { externalId: "x2", companyName: "Small Co", email: "s@s.com", phone: "305-555-0102", state: "FL", estimatedAnnualRevenue: 90000 },
+      { externalId: "x3", companyName: "Fine Co", email: "f@f.com", phone: "305-555-0103", state: "GA" },
+    ]);
+    const rows = await listRejectedLeads();
+    expect(rows.map((r) => r.externalId).sort()).toEqual(["x1", "x2"]);
+    const tx = rows.find((r) => r.externalId === "x1")!;
+    expect(tx).toMatchObject({ companyName: "Texas Roofing", state: "TX", trade: "Roofing", attempts: 1 });
+    expect(tx.reason).toMatch(/Florida|FL/);
+    await ingestBotLeads([{ externalId: "x1", companyName: "Texas Roofing", email: "t@t.com", phone: "305-555-0101", state: "TX" }]);
+    expect(await db.rejectedLead.count()).toBe(2);
+    expect((await db.rejectedLead.findFirst({ where: { externalId: "x1" } }))?.attempts).toBe(2);
+  });
+
+  it("does not log duplicates, and viewers see them but can't add notes", async () => {
+    await ingestBotLeads([{ externalId: "d1", companyName: "A", email: "a@a.com", phone: "305-555-0101", state: "FL" }]);
+    await ingestBotLeads([{ externalId: "d1", companyName: "A", email: "a@a.com", phone: "305-555-0101", state: "FL" }]);
+    expect(await db.rejectedLead.count()).toBe(0);
+    await ingestBotLeads([{ externalId: "n1", companyName: "No Phone", email: "n@n.com", state: "FL" }]);
+    const [row] = await listRejectedLeads();
+    sessionRef.current = VIEWER;
+    expect((await listRejectedLeads()).length).toBe(1);
+    expect((await addRejectedNote(row.id, "hi")).ok).toBe(false);
+    sessionRef.current = ALBERT;
+    expect((await addRejectedNote(row.id, "  Call anyway, owner is a friend  ")).ok).toBe(true);
+    expect((await addRejectedNote(row.id, "   ")).ok).toBe(false);
+    const notes = await db.rejectedLeadNote.findMany();
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ text: "Call anyway, owner is a friend", authorName: "Albert Assad" });
+    expect((await deleteRejectedLead(row.id)).ok).toBe(true);
+    expect(await db.rejectedLeadNote.count()).toBe(0);
   });
 });
 

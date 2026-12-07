@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addLeadAction, addNoteAction, addPartnerAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, updateLeadAction, type LeadFormResult } from "./actions";
+import { addLeadAction, addNoteAction, addRejectedNoteAction, deleteRejectedAction, addPartnerAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, updateLeadAction, type LeadFormResult } from "./actions";
 import { STAGES } from "@/leads/domain";
 
 type Opt = { id: string; name: string };
@@ -57,6 +57,29 @@ export function NoteForm({ leadId }: { leadId: string }) {
       <input type="hidden" name="leadId" value={leadId} />
       <label className="grow">Add a note<input name="text" placeholder="Called, left voicemail…" required /></label>
       <button disabled={pending}>Save note</button>
+      <Msg s={s} />
+    </form>
+  );
+}
+
+export function RejectedNoteForm({ rejectedId }: { rejectedId: string }) {
+  const [s, action, pending] = useForm(addRejectedNoteAction);
+  return (
+    <form action={action} className="inline-form" key={s.ok ? "done" : "form"}>
+      <input type="hidden" name="rejectedId" value={rejectedId} />
+      <label className="grow">Add a note<input name="text" placeholder="Why it was right to skip, or that it should be re-sent…" required /></label>
+      <button disabled={pending}>Save note</button>
+      <Msg s={s} />
+    </form>
+  );
+}
+
+export function DeleteRejectedButton({ rejectedId }: { rejectedId: string }) {
+  const [s, action, pending] = useForm(deleteRejectedAction);
+  return (
+    <form action={action} style={{ display: "inline" }} onSubmit={(e) => { if (!window.confirm("Remove this from the rejected list? Its notes go with it.")) e.preventDefault(); }}>
+      <input type="hidden" name="rejectedId" value={rejectedId} />
+      <button className="secondary" disabled={pending} style={{ padding: "2px 8px" }}>Remove</button>
       <Msg s={s} />
     </form>
   );

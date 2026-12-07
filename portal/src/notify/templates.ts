@@ -210,6 +210,23 @@ export const templates = {
     };
   },
 
+  /** Portal staff invite: sign-in page, email and a one-time temporary password. */
+  staffInvite(i: { name: string; email: string; password: string; loginUrl: string; roleLabel: string }): Message {
+    return {
+      subject: "Your Book Clarity portal sign-in",
+      html: html(
+        [
+          `Hi ${esc(firstName(i.name))},`,
+          `You've been given access to the Book Clarity portal as <strong>${esc(i.roleLabel)}</strong>. Sign in with your email and this temporary password, then change it right away from the Account page.`,
+          `<span style="font-size:14px">Email: <strong>${esc(i.email)}</strong><br>Temporary password: <strong style="font-family:ui-monospace,Menlo,monospace">${esc(i.password)}</strong></span>`,
+          `Any earlier password no longer works. If you need an authenticator code to sign in, your administrator will give it to you separately.`,
+        ],
+        { label: "Sign in", url: i.loginUrl },
+      ),
+      sms: sms(`Book Clarity: you've been invited to the portal. Sign in at ${i.loginUrl}. Your administrator will share your temporary password.`),
+    };
+  },
+
   onboardingInvite(i: { name: string; url: string; ace?: boolean }): Message {
     return {
       subject: "Welcome to Book Clarity: let's get you set up",

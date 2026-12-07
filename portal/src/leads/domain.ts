@@ -89,3 +89,10 @@ export function revenueToCents(raw: string | number | null | undefined): number 
   const n = typeof raw === "number" ? raw : Number(raw.replace(/[$,\s]/g, ""));
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
 }
+
+/** The tag shown on a lead: where it came from. */
+export function leadTag(l: { source: "MANUAL" | "PARTNER" | "BOT"; partner?: { name: string } | null }): { label: string; kind: "referral" | "bot" | "manual" } {
+  if (l.source === "BOT") return { label: "Bot lead", kind: "bot" };
+  if (l.source === "PARTNER") return { label: `Referral from ${l.partner?.name ?? "a partner"}`, kind: "referral" };
+  return { label: "Added by hand", kind: "manual" };
+}

@@ -1,9 +1,10 @@
 import { can, requirePermission } from "@/auth/permissions";
 import { db } from "@/lib/db";
 import { PortalHeader } from "@/app/PortalHeader";
-import { listLeads, stageCounts, type LeadFilter } from "@/leads/queries";
+import { listLeads, stageCounts, tagCounts, type LeadFilter } from "@/leads/queries";
+import { rejectedCount } from "@/leads/rejected";
 import { canWorkPipeline, getLeadSettings } from "@/leads/service";
-import { STAGES, STAGE_LABEL, SOURCE_LABEL, TARGET_STATES, daysBetween } from "@/leads/domain";
+import { STAGES, STAGE_LABEL, TARGET_STATES, daysBetween, leadTag } from "@/leads/domain";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
 import { AddLeadForm, BulkEmailForm, SettingsForm } from "./Forms";
@@ -21,7 +22,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const viewer = await requirePermission("leads.view");
   const sp = await searchParams;
   const filter: LeadFilter = { stage: sp.stage, source: sp.source, partnerId: sp.partner, website: sp.website === "yes" || sp.website === "no" ? sp.website : undefined, state: sp.state, q: sp.q };
-  const [leads, counts, settings, partners] = await Promise.all([listLeads(filter), stageCounts(), getLeadSettings(), db.referralPartner.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } })]);
+  const [leads, counts, settings, partners, tags, rejected] = await Promise.all([listLeads(filter), stageCounts(), getLeadSettings(), db.referralPartner.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }), tagCounts(), rejectedCount()]);
   const work = canWorkPipeline(viewer, settings);
   const canAdd = can(viewer.role, "leads.add");
   const superAdmin = can(viewer.role, "settings.manage");
@@ -36,7 +37,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       <main>
         <p><a href="/">← All clients</a></p>
         <h2>Leads</h2>
-        <p className="muted">The sales pipeline in front of onboarding. {owner ? <>{owner.name} works the pipeline; everyone with access can see it.</> : "Any Owner can work the pipeline until the Super Admin picks an owner."} <a href="/leads/weekly">Weekly update</a> · <a href="/leads/partners">Referral partners</a> · <a href="/leads/profile">Ideal lead profile</a></p>
+        <p className="muted">The sales pipeline in front of onboarding. {owner ? <>{owner.name} works the pipeline; everyone with access can see it.</> : "Any Owner can work the pipeline until the Super Admin picks an owner."} <a href="/leads/weekly">Weekly update</a> · <a href="/leads/partners">Referral partners</a> · <a href="/leads/rejected">Rejected leads</a> · <a href="/leads/profile">Ideal lead profile</a></p>
         {canAdd && (
           <section className="panel pad">
             <h3>Add a lead</h3>
@@ -46,6 +47,13 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         )}
         <section className="panel pad">
           <h3>Pipeline: {total} lead{total === 1 ? "" : "s"}</h3>
+          <div className="chips">
+            <a className={`chip${!sp.source && !sp.partner ? " on" : ""}`} href={href(sp, { source: undefined, partner: undefined })}>All leads</a>
+            {partners.filter((p) => tags.byPartner.has(p.id)).map((p) => <a key={p.id} className={`chip${sp.partner === p.id ? " on" : ""}`} href={href(sp, sp.partner === p.id ? { source: undefined, partner: undefined } : { source: "PARTNER", partner: p.id })}>Referral from {p.name} ({tags.byPartner.get(p.id)})</a>)}
+            <a className={`chip${sp.source === "BOT" ? " on" : ""}`} href={href(sp, sp.source === "BOT" ? { source: undefined, partner: undefined } : { source: "BOT", partner: undefined })}>Bot leads ({tags.bot})</a>
+            <a className={`chip${sp.source === "MANUAL" ? " on" : ""}`} href={href(sp, sp.source === "MANUAL" ? { source: undefined, partner: undefined } : { source: "MANUAL", partner: undefined })}>Added by hand ({tags.manual})</a>
+            <a className="chip" href="/leads/rejected">Rejected leads ({rejected})</a>
+          </div>
           <div className="strip">
             {STAGES.map((s) => (
               <a key={s.key} href={href(sp, { stage: sp.stage === s.key ? undefined : s.key })} className={`stage${sp.stage === s.key ? " on" : ""}`} title={s.help}>
@@ -56,7 +64,6 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           <div className="chips">
             <a className={`chip${!filtered ? " on" : ""}`} href="/leads">All</a>
             <a className={`chip${sp.stage === "active" ? " on" : ""}`} href={href(sp, { stage: sp.stage === "active" ? undefined : "active" })}>Being worked</a>
-            {(["MANUAL", "PARTNER", "BOT"] as const).map((k) => <a key={k} className={`chip${sp.source === k ? " on" : ""}`} href={href(sp, { source: sp.source === k ? undefined : k })}>{SOURCE_LABEL[k]}</a>)}
             {TARGET_STATES.map((st) => <a key={st} className={`chip${sp.state === st ? " on" : ""}`} href={href(sp, { state: sp.state === st ? undefined : st })}>{st}</a>)}
             <a className={`chip${sp.website === "yes" ? " on" : ""}`} href={href(sp, { website: sp.website === "yes" ? undefined : "yes" })}>Has a website</a>
             <a className={`chip${sp.website === "no" ? " on" : ""}`} href={href(sp, { website: sp.website === "no" ? undefined : "no" })}>No website</a>
@@ -77,7 +84,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                       <td><a href={`/leads/${l.id}`}><strong>{l.companyName || l.contactName}</strong></a>{l.companyName && <div>{l.contactName}</div>}<div className="muted">{[l.trade, l.state, l.estimatedRevenueCents ? `~${formatUsd(l.estimatedRevenueCents)}/yr` : null].filter(Boolean).join(" · ")}</div></td>
                       <td>{l.email ?? "—"}<div className="muted">{l.phone ?? ""}</div></td>
                       <td>{l.website ? <a href={l.website} target="_blank" rel="noreferrer">{l.website.replace(/^https?:\/\//, "")}</a> : <span className="muted">none</span>}</td>
-                      <td>{SOURCE_LABEL[l.source]}{l.partner && <div className="muted">{l.partner.name}</div>}{l.sourceTag && !l.partner && <div className="muted">{l.sourceTag}</div>}</td>
+                      <td><span className="plan-badge">{leadTag(l).label}</span>{l.sourceTag && !l.partner && <div className="muted">{l.sourceTag}</div>}</td>
                       <td>{STAGE_LABEL[l.stage]}{l.stage === "LOST" && l.lostReason && <div className="muted">{l.lostReason}</div>}{l.convertedClientId && <div className="muted">client</div>}</td>
                       <td>{days === 0 ? "today" : `${days}d`}</td>
                       <td>{l.nextFollowUpOn ? <span className={overdue ? "days bad" : undefined}>{fmtDate(l.nextFollowUpOn)}</span> : "—"}</td>
