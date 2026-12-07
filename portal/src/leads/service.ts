@@ -5,7 +5,7 @@ import { writeAudit } from "@/audit/log";
 import { startOnboarding } from "@/onboarding/start";
 import { setClientCommission } from "@/commissions/splits";
 import type { ActionResult } from "@/billing/discounts";
-import { cleanEmail, cleanWebsite, defaultShares, isNotNow, phoneKey, validShares, STAGE_LABEL, type ShareInput } from "@/leads/domain";
+import { cleanEmail, cleanWebsite, defaultShares, isNotNow, normalizeState, phoneKey, validShares, STAGE_LABEL, type ShareInput } from "@/leads/domain";
 import { enrollInNurture, removeFromNurture } from "@/leads/nurture";
 import { notifyOwnerOfNewLead } from "@/leads/notify";
 
@@ -80,6 +80,9 @@ export type NewLead = {
   email?: string | null;
   phone?: string | null;
   website?: string | null;
+  state?: string | null;
+  trade?: string | null;
+  estimatedRevenueCents?: number | null;
   source: LeadSource;
   sourceTag?: string | null;
   externalId?: string | null;
@@ -115,6 +118,9 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
       phone: key ? `${key.slice(0, 3)}-${key.slice(3, 6)}-${key.slice(6)}` : null,
       phoneKey: key,
       website,
+      state: normalizeState(i.state),
+      trade: i.trade?.trim().slice(0, 80) || null,
+      estimatedRevenueCents: i.estimatedRevenueCents ?? null,
       source: i.source,
       sourceTag: i.sourceTag?.trim() || null,
       externalId: i.externalId?.trim() || null,

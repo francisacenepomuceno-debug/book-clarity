@@ -675,6 +675,10 @@ model Lead {
   /// Normalised 10-digit US number, for finding duplicates.
   phoneKey          String?
   website           String?
+  /// Two-letter state ("FL", "GA"), kind of business ("Roofing") and the lead finder's estimate of yearly revenue.
+  state             String?
+  trade             String?
+  estimatedRevenueCents Int?
   source            LeadSource      @default(MANUAL)
   /// Where a bot or partner found it ("lead-finder:roofing-fl", "Albert referral link").
   sourceTag         String?
@@ -701,6 +705,7 @@ model Lead {
   @@index([stage])
   @@index([phoneKey])
   @@index([email])
+  @@index([state])
 }
 
 /// A lead's history and notes.
