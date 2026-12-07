@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { cardFeeAction, checkAction, historyAction, noticesAction, packageMatchAction, type HistoryResult, type LaunchResult, type PackageMatchResult } from "./actions";
+import { cardFeeAction, checkAction, historyAction, noticesAction, receiptsAction, packageMatchAction, type HistoryResult, type LaunchResult, type PackageMatchResult } from "./actions";
 
 const Msg = ({ s }: { s: LaunchResult }) => (s.error ? <p className="form-error">{s.error}</p> : null);
 
@@ -73,6 +73,17 @@ export function PackageMatchForm() {
           </tbody>
         </table>
       ))}
+    </form>
+  );
+}
+
+export function ReceiptsForm() {
+  const [s, action, pending] = useActionState<HistoryResult, FormData>(receiptsAction, {});
+  return (
+    <form action={action} className="inline-form">
+      <button disabled={pending}>{pending ? "Filing… (up to a minute)" : "Create and file past receipts"}</button>
+      {s.error && <p className="form-error">{s.error}</p>}
+      {s.ok && <p className="form-ok">{s.summary}</p>}
     </form>
   );
 }

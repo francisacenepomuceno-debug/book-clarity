@@ -5,13 +5,17 @@ import type { PaidMethod } from "@/stripe/handlers/invoice";
 import { applyCardFeeToDraft, reconcileCardFee } from "@/stripe/handlers/cardFee";
 import { recordPaymentCommission, recordRefundClawback } from "@/commissions/engine";
 import { db } from "@/lib/db";
+import { methodLabel } from "@/receipts/lines";
+import { issueReceipt } from "@/receipts/issue";
 
 function methodFromCharge(ch: Stripe.Charge | null | undefined): PaidMethod | null {
   const d = ch?.payment_method_details;
   if (!ch || !d) return null;
   const bt = ch.balance_transaction;
   const feeCents = bt && typeof bt === "object" ? bt.fee : null;
-  return { type: d.type, funding: d.type === "card" ? d.card?.funding ?? "unknown" : null, chargeId: ch.id, feeCents };
+  const funding = d.type === "card" ? d.card?.funding ?? "unknown" : null;
+  const label = methodLabel({ type: d.type, funding, brand: d.type === "card" ? d.card?.brand : null, last4: d.type === "card" ? d.card?.last4 : d.type === "us_bank_account" ? d.us_bank_account?.last4 : null });
+  return { type: d.type, funding, chargeId: ch.id, feeCents, label };
 }
 
 /** Finds the successful charge behind a paid invoice (invoice payments → payment intent → latest charge). */
@@ -55,7 +59,9 @@ export function defaultWebhookDeps(over: Partial<WebhookDeps> = {}): WebhookDeps
       // Commission first: it is idempotent and must not be skipped if the fee reconcile throws (Stripe retries).
       const row = await db.invoice.findUnique({ where: { stripeInvoiceId: inv.id! }, select: { id: true } });
       if (row) await recordPaymentCommission(row.id);
-      await reconcileCardFee(inv, paid, getStripe());
+      const fee = await reconcileCardFee(inv, paid, getStripe());
+      // The client's receipt (email + PDF in Drive). Once per invoice, so Stripe retrying this event can't send it twice.
+      if (row) await issueReceipt(row.id, { stripeInvoice: inv, paid, feeRefunded: fee === "refunded", sendEmail: true });
     },
     getInvoiceIdForCharge: (charge) => getInvoiceIdForCharge(charge),
     getInvoiceIdForPaymentIntent: async (pi) => {

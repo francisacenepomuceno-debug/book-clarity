@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 import type { Client } from "@prisma/client";
 import { db } from "@/lib/db";
+import { issueReceipt } from "@/receipts/issue";
 import { getStripe } from "@/stripe/client";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
@@ -184,5 +185,7 @@ export async function markPaidOutside(invoiceId: string, i: { paidOn: string; me
   await writeAudit({ actorId: actor.id, action: "invoice_paid_outside_stripe", entity: "Invoice", entityId: inv.id, after: { stripeInvoiceId: inv.stripeInvoiceId, paidOn: i.paidOn, method, reference: i.reference.trim() || null, amountCents: inv.totalCents } });
   await recordPaymentCommission(inv.id);
   await refreshClientStatus(inv.clientId);
+  // Paid outside Stripe still gets a receipt (nothing else would tell the client we got it).
+  await issueReceipt(inv.id, { sendEmail: true }).catch((e) => console.error("[receipts] outside payment:", (e as Error).message));
   return { ok: true };
 }

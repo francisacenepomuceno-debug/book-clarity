@@ -2,6 +2,9 @@
  * Client and Owner message copy (draft for Book Clarity's approval). Plain, warm, short; always signed Book Clarity.
  * Each returns an email subject + HTML body and an SMS (≤ 320 chars).
  */
+import { formatUsd } from "@/lib/money";
+import { fmtDate } from "@/lib/format";
+import { nextPaymentText } from "@/receipts/lines";
 export type Message = { subject: string; html: string; sms: string };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -20,6 +23,30 @@ function html(paragraphs: string[], button?: { label: string; url: string }): st
 const sms = (text: string) => (text.length <= 320 ? text : `${text.slice(0, 317)}...`);
 
 export const templates = {
+  paymentReceipt(i: { name: string; amount: string; paidOn: Date; paidWith: string; invoiceNumber: string | null; lines: { label: string; detail?: string; cents: number }[]; nextChargeOn: Date | null; nextChargeCents: number | null; nextIsFirstBill: boolean; downloadUrl: string; invoiceUrl: string | null }): Message {
+    const next = nextPaymentText({ nextChargeOn: i.nextChargeOn, nextChargeCents: i.nextChargeCents, nextIsFirstBill: i.nextIsFirstBill });
+    const row = (k: string, v: string, strong = false) => `<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:14px"><span style="color:#5b6573">${esc(k)}</span><span${strong ? ' style="font-weight:700"' : ""}>${esc(v)}</span></div>`;
+    const summary = `<div style="background:#f6f7fb;border-radius:8px;padding:14px 16px;margin:0 0 18px">${row("Amount paid", i.amount, true)}${row("Date paid", fmtDate(i.paidOn))}${row("Paid with", i.paidWith)}${i.invoiceNumber ? row("Invoice", i.invoiceNumber) : ""}</div>`;
+    const items = i.lines.map((l) => `<tr><td style="padding:7px 0;border-bottom:1px solid #e6e9ee">${esc(l.label)}${l.detail ? `<br><span style="font-size:12px;color:#5b6573">${esc(l.detail)}</span>` : ""}</td><td style="padding:7px 0;border-bottom:1px solid #e6e9ee;text-align:right">${esc(formatUsd(l.cents))}</td></tr>`).join("");
+    const table = `<table style="width:100%;border-collapse:collapse;margin:6px 0 18px;font-size:14px">${items}<tr><td style="padding:10px 0 0;border-top:2px solid #1b1f24;font-weight:700;font-size:16px">Total paid</td><td style="padding:10px 0 0;border-top:2px solid #1b1f24;text-align:right;font-weight:700;font-size:16px">${esc(i.amount)}</td></tr></table>`;
+    const invoiceLink = i.invoiceUrl ? `<p style="margin:0 0 14px;font-size:13px"><a href="${esc(i.invoiceUrl)}">View your invoice</a></p>` : "";
+    const body = [
+      `<p style="margin:0 0 14px">Hi ${esc(firstName(i.name))},</p>`,
+      `<p style="margin:0 0 14px">Thank you, we received your payment. Here is your receipt.</p>`,
+      summary,
+      table,
+      next ? `<p style="margin:0 0 14px">${esc(next)}</p>` : "",
+      `<p style="margin:18px 0"><a href="${esc(i.downloadUrl)}" style="background:#1f2386;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">Download receipt (PDF)</a></p>`,
+      invoiceLink,
+      `<p style="margin:0 0 14px;font-size:12px;color:#5b6573">Questions about this payment? Just reply to this email.</p>`,
+      `<p style="margin:18px 0 0">Thank you,<br>Book Clarity</p>`,
+    ].join("");
+    return {
+      subject: `Receipt: your Book Clarity payment of ${i.amount}`,
+      html: `<div style="font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#1b1f24;max-width:560px">${body}</div>`,
+      sms: `Book Clarity: we received your payment of ${i.amount}. Thank you!`,
+    };
+  },
   upcomingCharge(i: { name: string; amount: string; date: string; updateUrl: string }): Message {
     return {
       subject: "Your Book Clarity payment is coming up",

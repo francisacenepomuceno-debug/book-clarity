@@ -210,6 +210,8 @@ model Client {
   discounts                    Discount[]
 
   @@index([stripeCustomerId])
+  /// The client's folder in the receipts Google Drive (kept even if the company is renamed).
+  driveFolderId String?
 }
 
 model Invoice {
@@ -257,6 +259,7 @@ model Invoice {
   outsideMethod        String?
   outsideReference     String?
   outsideMarkedById    String?
+  receipt              Receipt?
 
   @@index([paidAt])
   @@index([billedAt])
@@ -591,4 +594,38 @@ model ContinuationAgreement {
   createdAt             DateTime  @default(now())
 
   @@index([clientId])
+}
+
+/**
+ * A payment receipt: one per paid invoice, a snapshot of what the client paid. Emailed to the client (payments from the
+ * day receipts went live) and filed as a PDF in the client's folder in Google Drive (past payments too).
+ */
+model Receipt {
+  id               String    @id @default(cuid())
+  invoiceId        String    @unique
+  invoice          Invoice   @relation(fields: [invoiceId], references: [id])
+  clientId         String
+  paidOn           DateTime
+  amountCents      Int
+  /// "Visa ending 4242", "Bank account ending 6789", "Check", ...
+  paidWith         String
+  invoiceNumber    String?
+  hostedInvoiceUrl String?
+  /// What it was for: "Monthly package: Essentials", "Onboarding fee".
+  description      String
+  /// "Dec 1 – Dec 31, 2026"
+  periodLabel      String?
+  /// [{ label, detail?, cents }]
+  lines            Json
+  nextChargeOn     DateTime?
+  nextChargeCents  Int?
+  nextIsFirstBill  Boolean   @default(false)
+  driveFileId      String?
+  driveUploadedAt  DateTime?
+  driveError       String?
+  driveAttempts    Int       @default(0)
+  createdAt        DateTime  @default(now())
+
+  @@index([clientId])
+  @@index([driveUploadedAt])
 }
