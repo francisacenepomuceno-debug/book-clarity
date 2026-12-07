@@ -10,6 +10,7 @@ import { runOutsidePaymentReminders } from "@/billing/outsidePayments";
 import { syncOpenInvoices } from "@/billing/invoiceSync";
 import { fillStripeFees } from "@/stripe/fees";
 import { fileWaitingReceipts } from "@/receipts/drive";
+import { runWeeklyLeadsEmail } from "@/leads/weekly";
 
 async function safely<T>(name: string, f: () => Promise<T>): Promise<T | { error: string }> {
   try {
@@ -30,6 +31,8 @@ export async function runDaily(now: Date = new Date()) {
   const stripeFees = await safely("stripeFees", () => fillStripeFees());
   // Receipts that missed Google Drive (it was down, or not set up yet) are filed here.
   const receipts = await safely("receipts", () => fileWaitingReceipts(60));
+  // Mondays only, and only when the pipeline had news.
+  const leadsWeekly = await safely("leadsWeekly", () => runWeeklyLeadsEmail(now));
   const payments = await safely("payments", () => runPaymentReminders(now));
   const ace = await safely("ace", () => runAceNotices(now));
   const aceBatches = await safely("aceBatches", () => runAceBatchReminders(now));
@@ -44,5 +47,5 @@ export async function runDaily(now: Date = new Date()) {
   // because the message may have gone out — surfaced here instead.
   const stuckNotices = await db.notification.count({ where: { status: "PENDING", createdAt: { lt: new Date(now.getTime() - 3600_000) } } });
   if (stuckNotices > 0) console.warn(`[daily] ${stuckNotices} notice(s) stuck mid-send; check the Notification log`);
-  return { invoiceSubscriptions, invoiceSync, stripeFees, receipts, onboardingCalls, payments, ace, aceBatches, onboarding, priceChanges, outsidePayments, suspensions, stuckNotices };
+  return { invoiceSubscriptions, invoiceSync, stripeFees, receipts, leadsWeekly, onboardingCalls, payments, ace, aceBatches, onboarding, priceChanges, outsidePayments, suspensions, stuckNotices };
 }

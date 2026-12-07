@@ -189,3 +189,5 @@ The portal writes to Stripe for discounts, price changes, onboarding payments, A
 If a permission is missing, that one action shows an error in the portal and nothing else is changed.
 
 Before the card fee is switched on, it must be checked end to end with a Stripe test-mode key, and the surcharge rules confirmed.
+
+**Weekly leads email.** The daily job (13:00 UTC, which is 8 or 9 am in New York) emails the weekly leads update to every Owner and the Super Admin on Mondays, but only if something happened in the past 7 days (a lead added, moved or noted, a lead committed, a client onboarded). Weeks with no news send nothing. It goes through GHL, so it needs "Client notices" ON. The **Email this update** button on the Weekly update page sends it on demand.

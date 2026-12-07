@@ -324,3 +324,26 @@ describe("emailing the weekly update", () => {
     expect(weeklyUpdateHtml("Leads update: x\n\n*Older pipeline*\n• <b>")).toContain("&lt;b&gt;");
   });
 });
+
+describe("Monday weekly email", () => {
+  const MONDAY = new Date("2026-12-07T13:00:00Z"); // 8am Monday in New York
+  const TUESDAY = new Date("2026-12-08T13:00:00Z");
+  it("only sends on Monday, only when there was news, and never twice the same day", async () => {
+    const { runWeeklyLeadsEmail } = await import("@/leads/weekly");
+    const weekly = () => sent.list.filter((n) => n.kind === "leads_weekly");
+    expect(await runWeeklyLeadsEmail(TUESDAY)).toEqual({ status: "not_monday" });
+    expect(await runWeeklyLeadsEmail(MONDAY)).toEqual({ status: "no_update" });
+    expect(weekly()).toHaveLength(0);
+    await db.lead.create({ data: { contactName: "Maria", email: "m@valle.com", events: { create: { kind: "CREATED", createdAt: new Date("2026-12-04T15:00:00Z") } } } });
+    expect(await runWeeklyLeadsEmail(MONDAY)).toMatchObject({ status: "sent", sent: 3, total: 3 });
+    expect(weekly().map((n) => n.to.email).sort()).toEqual(["albert@bc.test", "jose@bc.test", "super@bc.test"]);
+    await runWeeklyLeadsEmail(MONDAY);
+    expect(weekly().length).toBe(6); // the mock records every call; the real notice log drops a repeated key
+    expect(new Set(weekly().map((n) => n.key)).size).toBe(3);
+  });
+  it("stays quiet when the only activity is older than a week", async () => {
+    const { runWeeklyLeadsEmail } = await import("@/leads/weekly");
+    await db.lead.create({ data: { contactName: "Old", email: "o@o.com", events: { create: { kind: "CREATED", createdAt: new Date("2026-11-20T15:00:00Z") } } } });
+    expect(await runWeeklyLeadsEmail(MONDAY)).toEqual({ status: "no_update" });
+  });
+});
