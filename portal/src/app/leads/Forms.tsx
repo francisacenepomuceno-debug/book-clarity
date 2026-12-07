@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addLeadAction, addNoteAction, addRejectedNoteAction, deleteRejectedAction, addPartnerAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, updateLeadAction, type LeadFormResult } from "./actions";
+import { addLeadAction, addNoteAction, addRejectedNoteAction, deleteRejectedAction, emailWeeklyAction, addPartnerAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, updateLeadAction, type LeadFormResult } from "./actions";
 import { STAGES } from "@/leads/domain";
 
 type Opt = { id: string; name: string };
@@ -57,6 +57,16 @@ export function NoteForm({ leadId }: { leadId: string }) {
       <input type="hidden" name="leadId" value={leadId} />
       <label className="grow">Add a note<input name="text" placeholder="Called, left voicemail…" required /></label>
       <button disabled={pending}>Save note</button>
+      <Msg s={s} />
+    </form>
+  );
+}
+
+export function EmailWeeklyButton() {
+  const [s, action, pending] = useForm(emailWeeklyAction);
+  return (
+    <form action={action} onSubmit={(e) => { if (!window.confirm("Email this update to every Owner and the Super Admin?")) e.preventDefault(); }}>
+      <button disabled={pending}>{pending ? "Sending…" : "Email this update"}</button>
       <Msg s={s} />
     </form>
   );
