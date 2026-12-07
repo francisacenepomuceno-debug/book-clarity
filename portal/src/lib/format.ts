@@ -15,3 +15,8 @@ export const fmtMonth = (m: string) => {
 /** Today's date as "YYYY-MM-DD" in the business timezone (for date inputs). */
 export const todayInTz = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+/** The business-timezone calendar day of a moment, as YYYY-MM-DD. */
+export const dayInTz = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+/** The business-timezone weekday of a moment: 0 = Sunday … 1 = Monday … 6 = Saturday. */
+export const weekdayInTz = (d: Date) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short" }).format(d));

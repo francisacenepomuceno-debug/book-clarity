@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { randomUUID } from "node:crypto";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
-import { fmtDate } from "@/lib/format";
+import { dayInTz, fmtDate, weekdayInTz } from "@/lib/format";
 import { sendNotice } from "@/notify/send";
 import { writeAudit } from "@/audit/log";
 import type { ActionResult } from "@/billing/discounts";
@@ -37,6 +37,11 @@ const lastNote = (events: { kind: string; text: string | null }[]) => events.fin
 
 export async function buildWeekly(now: Date = new Date()): Promise<WeeklyData> {
   await requirePermission("leads.view");
+  return loadWeekly(now);
+}
+
+/** The recap without a sign-in check, for the Monday job. */
+async function loadWeekly(now: Date): Promise<WeeklyData> {
   const since = new Date(now.getTime() - 14 * 86400_000);
   const [leads, partners, done] = await Promise.all([
     db.lead.findMany({ include: { events: { orderBy: { createdAt: "desc" }, take: 8 } } }),
@@ -67,8 +72,24 @@ export function weeklyUpdateHtml(text: string): string {
   return `<div style="font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#1b1f24;max-width:600px">${blocks.join("")}</div>`;
 }
 
+type Delivery = { sent: number; total: number };
+
+async function deliver(now: Date, keyPrefix: string, actorId: string | null): Promise<Delivery | null> {
+  const people = await db.user.findMany({ where: { role: { in: ["OWNER", "SUPER_ADMIN"] } }, orderBy: { name: "asc" } });
+  if (people.length === 0) return null;
+  const text = weeklyUpdateText(await loadWeekly(now), now);
+  const html = weeklyUpdateHtml(text);
+  let sent = 0;
+  for (const u of people) {
+    const r = await sendNotice({ key: `${keyPrefix}:${u.id}`, kind: "leads_weekly", to: { name: u.name, email: u.email }, email: { subject: `Leads update: ${fmtDate(now)}`, html } });
+    if (r === "SENT") sent++;
+  }
+  await writeAudit({ actorId, action: "leads_weekly_email", entity: "Lead", entityId: keyPrefix, after: { sent, total: people.length } });
+  return { sent, total: people.length };
+}
+
 /** Emails the weekly recap to every Owner and the Super Admin (Jose, Albert and you). Each press sends a fresh copy. */
-export async function emailWeeklyUpdate(now: Date = new Date()): Promise<ActionResult<{ sent: number; total: number }>> {
+export async function emailWeeklyUpdate(now: Date = new Date()): Promise<ActionResult<Delivery>> {
   let actor;
   try {
     actor = await requirePermission("leads.add");
@@ -76,16 +97,30 @@ export async function emailWeeklyUpdate(now: Date = new Date()): Promise<ActionR
     if (e instanceof ForbiddenError) return { ok: false, error: "You don't have permission to do that." };
     throw e;
   }
-  const people = await db.user.findMany({ where: { role: { in: ["OWNER", "SUPER_ADMIN"] } }, orderBy: { name: "asc" } });
-  if (people.length === 0) return { ok: false, error: "No Owners to send it to." };
-  const text = weeklyUpdateText(await buildWeekly(now), now);
-  const html = weeklyUpdateHtml(text);
-  const batch = randomUUID();
-  let sent = 0;
-  for (const u of people) {
-    const r = await sendNotice({ key: `leads-weekly:${batch}:${u.id}`, kind: "leads_weekly", to: { name: u.name, email: u.email }, email: { subject: `Leads update: ${fmtDate(now)}`, html } });
-    if (r === "SENT") sent++;
-  }
-  await writeAudit({ actorId: actor.id, action: "leads_weekly_email", entity: "Lead", entityId: batch, after: { sent, total: people.length } });
-  return { ok: true, sent, total: people.length };
+  const r = await deliver(now, `leads-weekly:${randomUUID()}`, actor.id);
+  return r ? { ok: true, ...r } : { ok: false, error: "No Owners to send it to." };
+}
+
+/** True when something happened in the last 7 days: a lead added, moved or noted, a lead committed, or a client onboarded. */
+export async function weeklyHasUpdate(now: Date): Promise<boolean> {
+  const since = new Date(now.getTime() - 7 * 86400_000);
+  const [events, committed, onboarded] = await Promise.all([
+    db.leadEvent.count({ where: { createdAt: { gte: since } } }),
+    db.lead.count({ where: { committedAt: { gte: since } } }),
+    db.onboarding.count({ where: { completedAt: { gte: since } } }),
+  ]);
+  return events + committed + onboarded > 0;
+}
+
+export type MondayResult = { status: "not_monday" | "no_update" | "no_owners" | "sent"; sent?: number; total?: number };
+
+/**
+ * Part of the daily job: on Mondays (business time), emails the weekly recap to the Owners and the Super Admin, but only
+ * when something happened in the past week. The notice key includes the date, so a re-run the same day never doubles it.
+ */
+export async function runWeeklyLeadsEmail(now: Date = new Date()): Promise<MondayResult> {
+  if (weekdayInTz(now) !== 1) return { status: "not_monday" };
+  if (!(await weeklyHasUpdate(now))) return { status: "no_update" };
+  const r = await deliver(now, `leads-weekly-auto:${dayInTz(now)}`, null);
+  return r ? { status: "sent", ...r } : { status: "no_owners" };
 }
