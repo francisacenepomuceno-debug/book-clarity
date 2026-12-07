@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanEmail, cleanWebsite, defaultShares, formatPhone, inTargetState, isNotNow, normalizeState, phoneKey, revenueToCents, validShares } from "@/leads/domain";
+import { cleanEmail, cleanWebsite, defaultShares, formatPhone, inTargetState, isNotNow, normalizeState, parseBotCommission, phoneKey, revenueToCents, validShares } from "@/leads/domain";
 import { weeklyUpdateText } from "@/leads/weekly";
 
 describe("targeting: state and revenue", () => {
@@ -46,12 +46,17 @@ describe("phone, email and website cleanup", () => {
 });
 
 describe("commission defaults", () => {
-  it("gives the pipeline owner the usual 10% alone, or 5% each with a referrer", () => {
-    expect(defaultShares({ ownerExecutiveId: "jose", referrerExecutiveId: null })).toEqual([{ executiveId: "jose", ratePercent: 10 }]);
-    expect(defaultShares({ ownerExecutiveId: "jose", referrerExecutiveId: "albert" })).toEqual([{ executiveId: "jose", ratePercent: 5 }, { executiveId: "albert", ratePercent: 5 }]);
-    expect(defaultShares({ ownerExecutiveId: "jose", referrerExecutiveId: "jose" })).toEqual([{ executiveId: "jose", ratePercent: 10 }]);
-    expect(defaultShares({ ownerExecutiveId: null, referrerExecutiveId: "albert" })).toEqual([{ executiveId: "albert", ratePercent: 10 }]);
-    expect(defaultShares({ ownerExecutiveId: null, referrerExecutiveId: null })).toEqual([]);
+  it("gives a partner's executive all 10%, the owner 10% otherwise, and bot leads the chosen split", () => {
+    const base = { ownerExecutiveId: "jose", referrerExecutiveId: null as string | null };
+    expect(defaultShares({ ...base, source: "MANUAL" })).toEqual([{ executiveId: "jose", ratePercent: 10 }]);
+    expect(defaultShares({ ...base, source: "PARTNER", referrerExecutiveId: "albert" })).toEqual([{ executiveId: "albert", ratePercent: 10 }]);
+    expect(defaultShares({ ...base, source: "PARTNER" })).toEqual([{ executiveId: "jose", ratePercent: 10 }]);
+    expect(defaultShares({ ...base, source: "BOT" })).toEqual([{ executiveId: "jose", ratePercent: 10 }]);
+    expect(defaultShares({ ...base, source: "BOT", botCommission: "exec:albert" })).toEqual([{ executiveId: "albert", ratePercent: 10 }]);
+    expect(defaultShares({ ...base, source: "BOT", botCommission: "split:jose,albert" })).toEqual([{ executiveId: "jose", ratePercent: 5 }, { executiveId: "albert", ratePercent: 5 }]);
+    expect(defaultShares({ ...base, source: "BOT", botCommission: "junk" })).toEqual([{ executiveId: "jose", ratePercent: 10 }]);
+    expect(defaultShares({ ownerExecutiveId: null, referrerExecutiveId: null, source: "MANUAL" })).toEqual([]);
+    expect(parseBotCommission("split:a,b,a")).toEqual(["a", "b"]);
   });
   it("validates a split", () => {
     expect(validShares([{ executiveId: "a", ratePercent: 5 }, { executiveId: "b", ratePercent: 5 }])).toBeNull();

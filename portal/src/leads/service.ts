@@ -5,22 +5,22 @@ import { writeAudit } from "@/audit/log";
 import { startOnboarding } from "@/onboarding/start";
 import { setClientCommission } from "@/commissions/splits";
 import type { ActionResult } from "@/billing/discounts";
-import { cleanEmail, cleanWebsite, defaultShares, isNotNow, normalizeState, phoneKey, validShares, STAGE_LABEL, type ShareInput } from "@/leads/domain";
+import { cleanEmail, cleanWebsite, defaultShares, parseBotCommission, isNotNow, normalizeState, phoneKey, validShares, STAGE_LABEL, type ShareInput } from "@/leads/domain";
 import { enrollInNurture, removeFromNurture } from "@/leads/nurture";
 import { notifyOwnerOfNewLead } from "@/leads/notify";
 
 const SETTING = "leads";
 const FORBIDDEN = { ok: false as const, error: "You don't have permission to do that." };
 
-export type LeadSettings = { ownerUserId: string | null; ownerExecutiveId: string | null };
+export type LeadSettings = { ownerUserId: string | null; ownerExecutiveId: string | null; /** Who earns commission on bot leads: "" = the owner, "exec:<id>", or "split:<id>,<id>". */ botCommission: string };
 
 export async function getLeadSettings(): Promise<LeadSettings> {
   const v = ((await db.setting.findUnique({ where: { key: SETTING } }))?.value ?? {}) as Partial<LeadSettings>;
-  return { ownerUserId: v.ownerUserId ?? null, ownerExecutiveId: v.ownerExecutiveId ?? null };
+  return { ownerUserId: v.ownerUserId ?? null, ownerExecutiveId: v.ownerExecutiveId ?? null, botCommission: v.botCommission ?? "" };
 }
 
 /** Super Admin: who owns the pipeline (works the leads) and which executive earns commission as that owner. */
-export async function setLeadSettings(i: LeadSettings): Promise<ActionResult> {
+export async function setLeadSettings(input: Omit<LeadSettings, "botCommission"> & { botCommission?: string }): Promise<ActionResult> {
   let actor: SessionUser;
   try {
     actor = await requirePermission("settings.manage");
@@ -28,9 +28,13 @@ export async function setLeadSettings(i: LeadSettings): Promise<ActionResult> {
     if (e instanceof ForbiddenError) return FORBIDDEN;
     throw e;
   }
+  const before = await getLeadSettings();
+  const i: LeadSettings = { ...input, botCommission: input.botCommission ?? before.botCommission };
   if (i.ownerUserId && !(await db.user.findUnique({ where: { id: i.ownerUserId } }))) return { ok: false, error: "Choose the pipeline owner from the list." };
   if (i.ownerExecutiveId && !(await db.executive.findUnique({ where: { id: i.ownerExecutiveId } }))) return { ok: false, error: "Choose the executive from the list." };
-  const before = await getLeadSettings();
+  const botIds = parseBotCommission(i.botCommission);
+  if (i.botCommission && botIds.length === 0) return { ok: false, error: "Choose who earns commission on bot leads from the list." };
+  if (botIds.length && (await db.executive.count({ where: { id: { in: botIds } } })) !== botIds.length) return { ok: false, error: "Choose who earns commission on bot leads from the list." };
   await db.setting.upsert({ where: { key: SETTING }, create: { key: SETTING, value: i }, update: { value: i } });
   await writeAudit({ actorId: actor.id, action: "lead_settings_set", entity: "Setting", entityId: SETTING, before, after: i });
   return { ok: true };
@@ -108,7 +112,7 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
 
   const [settings, partner] = await Promise.all([getLeadSettings(), i.partnerId ? db.referralPartner.findUnique({ where: { id: i.partnerId } }) : null]);
   if (i.partnerId && !partner) return { ok: false, error: "Choose the referral partner from the list." };
-  const shares = defaultShares({ ownerExecutiveId: settings.ownerExecutiveId, referrerExecutiveId: partner?.executiveId ?? null });
+  const shares = defaultShares({ source: i.source, ownerExecutiveId: settings.ownerExecutiveId, referrerExecutiveId: partner?.executiveId ?? null, botCommission: settings.botCommission });
   const lead = await db.lead.create({
     data: {
       stage: i.stage ?? (partner ? "PENDING_INTRO" : "NEW_LEAD"),

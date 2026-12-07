@@ -45,14 +45,31 @@ export function cleanWebsite(raw: string | null | undefined): string | null {
 export type ShareInput = { executiveId: string; ratePercent: number };
 
 /**
- * Who earns commission when the lead becomes a client. The total is the usual 10%: Jose alone, or split with the
- * referrer (5% each) when there is one. Owners can change this on the lead.
+ * Who earns commission when the lead becomes a client. The total is the usual 10%.
+ * - A lead a referral partner sent: all 10% goes to that partner's executive (Albert gets all of it). A partner with no
+ *   executive set falls back to the pipeline owner.
+ * - A lead the lead finder sent: whatever the Super Admin picked for bot leads (one person, or split evenly), else the owner.
+ * - Anything else (typed in by hand): the pipeline owner.
+ * Owners can change it on the lead.
  */
-export function defaultShares(i: { ownerExecutiveId: string | null; referrerExecutiveId: string | null }): ShareInput[] {
+export function defaultShares(i: { source?: "MANUAL" | "PARTNER" | "BOT"; ownerExecutiveId: string | null; referrerExecutiveId: string | null; botCommission?: string | null }): ShareInput[] {
   const { ownerExecutiveId: o, referrerExecutiveId: r } = i;
-  if (o && r && o !== r) return [{ executiveId: o, ratePercent: 5 }, { executiveId: r, ratePercent: 5 }];
-  const only = o ?? r;
-  return only ? [{ executiveId: only, ratePercent: 10 }] : [];
+  if (i.source === "PARTNER" && r) return [{ executiveId: r, ratePercent: 10 }];
+  if (i.source === "BOT") {
+    const ids = parseBotCommission(i.botCommission);
+    if (ids.length === 1) return [{ executiveId: ids[0], ratePercent: 10 }];
+    if (ids.length > 1) return ids.map((executiveId) => ({ executiveId, ratePercent: 10 / ids.length }));
+  }
+  return o ? [{ executiveId: o, ratePercent: 10 }] : r ? [{ executiveId: r, ratePercent: 10 }] : [];
+}
+
+/** The bot-lead commission choice: "" (the pipeline owner), "exec:<id>" (one person) or "split:<id>,<id>" (shared evenly). */
+export function parseBotCommission(v: string | null | undefined): string[] {
+  if (!v) return [];
+  const m = /^(exec|split):(.+)$/.exec(v);
+  if (!m) return [];
+  const ids = [...new Set(m[2].split(",").map((x) => x.trim()).filter(Boolean))];
+  return m[1] === "exec" ? ids.slice(0, 1) : ids.slice(0, 3);
 }
 
 export function validShares(shares: ShareInput[]): string | null {
