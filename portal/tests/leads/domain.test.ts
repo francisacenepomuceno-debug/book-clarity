@@ -1,6 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { cleanEmail, cleanWebsite, defaultShares, formatPhone, isNotNow, phoneKey, validShares } from "@/leads/domain";
+import { cleanEmail, cleanWebsite, defaultShares, formatPhone, inTargetState, isNotNow, normalizeState, phoneKey, revenueToCents, validShares } from "@/leads/domain";
 import { weeklyUpdateText } from "@/leads/weekly";
+
+describe("targeting: state and revenue", () => {
+  it("normalizes states and only targets FL and GA", () => {
+    expect(normalizeState("fl")).toBe("FL");
+    expect(normalizeState(" Florida ")).toBe("FL");
+    expect(normalizeState("Georgia")).toBe("GA");
+    expect(normalizeState("tx")).toBe("TX");
+    expect(normalizeState("")).toBeNull();
+    expect(normalizeState(null)).toBeNull();
+    expect(inTargetState("GA")).toBe(true);
+    expect(inTargetState("TX")).toBe(false);
+    expect(inTargetState(null)).toBe(false);
+  });
+  it("turns revenue into cents", () => {
+    expect(revenueToCents(250000)).toBe(25_000_000);
+    expect(revenueToCents("$250,000")).toBe(25_000_000);
+    expect(revenueToCents("lots")).toBeNull();
+    expect(revenueToCents(null)).toBeNull();
+  });
+});
 
 describe("phone, email and website cleanup", () => {
   it("turns any US number into 10 digits", () => {

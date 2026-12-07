@@ -21,9 +21,9 @@ describe("POST /api/leads/intake", () => {
   });
 
   it("takes one lead or a list and reports each result", async () => {
-    const one = await call({ externalId: "a1", companyName: "Valle Roofing", email: "m@valle.com", phone: "305-555-0142" }, "bot-token-123");
+    const one = await call({ externalId: "a1", companyName: "Valle Roofing", email: "m@valle.com", phone: "305-555-0142", state: "FL" }, "bot-token-123");
     expect(await one.json()).toMatchObject({ created: 1, duplicates: 0, rejected: 0 });
-    const list = await call({ leads: [{ externalId: "a1", email: "m@valle.com", phone: "305-555-0142", companyName: "Valle Roofing" }, { externalId: "a2", companyName: "No Phone", email: "x@x.com" }] }, "bot-token-123");
+    const list = await call({ leads: [{ externalId: "a1", email: "m@valle.com", phone: "305-555-0142", companyName: "Valle Roofing", state: "FL" }, { externalId: "a2", companyName: "No Phone", email: "x@x.com", state: "FL" }] }, "bot-token-123");
     const body = await list.json();
     expect(body).toMatchObject({ created: 0, duplicates: 1, rejected: 1 });
     expect(body.results[1].reason).toMatch(/mobile/i);

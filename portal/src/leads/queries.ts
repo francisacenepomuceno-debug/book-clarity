@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { requirePermission } from "@/auth/permissions";
 import { ACTIVE_STAGES } from "@/leads/domain";
 
-export type LeadFilter = { stage?: string; source?: string; partnerId?: string; q?: string; website?: "yes" | "no" };
+export type LeadFilter = { stage?: string; source?: string; partnerId?: string; q?: string; website?: "yes" | "no"; state?: string };
 
 function where(f: LeadFilter): Prisma.LeadWhereInput {
   const w: Prisma.LeadWhereInput = {};
@@ -11,6 +11,7 @@ function where(f: LeadFilter): Prisma.LeadWhereInput {
   else if (f.stage) w.stage = f.stage as LeadStage;
   if (f.source) w.source = f.source as LeadSource;
   if (f.partnerId) w.partnerId = f.partnerId;
+  if (f.state) w.state = f.state;
   if (f.website === "yes") w.website = { not: null };
   if (f.website === "no") w.website = null;
   const q = f.q?.trim();

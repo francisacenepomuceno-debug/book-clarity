@@ -76,7 +76,7 @@ export async function leadSettingsAction(_: LeadFormResult, f: FormData): Promis
 
 export async function bulkEmailAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
   if (f.get("confirm") !== "1") return { error: "Tick the box to confirm you want to email this whole list." };
-  const r = await emailLeads({ stage: str(f.get("stage")) || undefined, source: str(f.get("source")) || undefined, partnerId: str(f.get("partnerId")) || undefined, website: f.get("website") === "yes" || f.get("website") === "no" ? (f.get("website") as "yes" | "no") : undefined, q: str(f.get("q")) || undefined }, { subject: str(f.get("subject")), message: str(f.get("message")) });
+  const r = await emailLeads({ stage: str(f.get("stage")) || undefined, source: str(f.get("source")) || undefined, partnerId: str(f.get("partnerId")) || undefined, website: f.get("website") === "yes" || f.get("website") === "no" ? (f.get("website") as "yes" | "no") : undefined, state: str(f.get("state")) || undefined, q: str(f.get("q")) || undefined }, { subject: str(f.get("subject")), message: str(f.get("message")) });
   if (!r.ok) return { error: r.error };
   revalidatePath("/leads");
   return { ok: true, message: `Emailed ${r.sent} of ${r.total} lead${r.total === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} skipped: notices are off, or GHL isn't connected)` : ""}.` };

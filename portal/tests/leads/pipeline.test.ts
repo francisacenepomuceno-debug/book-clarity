@@ -163,14 +163,15 @@ describe("handing a committed lead to onboarding", () => {
 
 describe("the lead-finder bot", () => {
   it("accepts leads with a mobile and an email, with or without a website, and rejects the rest", async () => {
+    const fl = { state: "FL" };
     const res = await ingestBotLeads([
-      { externalId: "1", companyName: "Valle Roofing", contactName: "Maria", email: "maria@valle.com", phone: "(305) 555-0142", phoneType: "mobile", website: "valleroofing.com" },
-      { externalId: "2", companyName: "No Site Co", email: "owner@nosite.com", phone: "305-555-0143" },
-      { externalId: "3", companyName: "No Phone", email: "x@y.com" },
-      { externalId: "4", companyName: "No Email", phone: "305-555-0144" },
-      { externalId: "5", companyName: "Landline Inc", email: "l@landline.com", phone: "305-555-0145", phoneType: "landline" },
-      { externalId: "6", companyName: "Bad Site", email: "b@bad.com", phone: "305-555-0146", website: "not a site" },
-      { externalId: "7", companyName: "Dup", email: "maria@valle.com", phone: "305-555-0150" },
+      { externalId: "1", companyName: "Valle Roofing", contactName: "Maria", email: "maria@valle.com", phone: "(305) 555-0142", phoneType: "mobile", website: "valleroofing.com", ...fl },
+      { externalId: "2", companyName: "No Site Co", email: "owner@nosite.com", phone: "305-555-0143", ...fl },
+      { externalId: "3", companyName: "No Phone", email: "x@y.com", ...fl },
+      { externalId: "4", companyName: "No Email", phone: "305-555-0144", ...fl },
+      { externalId: "5", companyName: "Landline Inc", email: "l@landline.com", phone: "305-555-0145", phoneType: "landline", ...fl },
+      { externalId: "6", companyName: "Bad Site", email: "b@bad.com", phone: "305-555-0146", website: "not a site", ...fl },
+      { externalId: "7", companyName: "Dup", email: "maria@valle.com", phone: "305-555-0150", ...fl },
     ]);
     expect(res.map((r) => r.status)).toEqual(["created", "created", "rejected", "rejected", "rejected", "rejected", "duplicate"]);
     expect(res[2].reason).toMatch(/mobile/i);
@@ -184,10 +185,37 @@ describe("the lead-finder bot", () => {
   });
 
   it("skips a lead it already received, even with a different email", async () => {
-    await ingestBotLeads([{ externalId: "9", companyName: "A", email: "a@a.com", phone: "305-555-0101" }]);
-    const again = await ingestBotLeads([{ externalId: "9", companyName: "A", email: "other@a.com", phone: "305-555-0199" }]);
+    await ingestBotLeads([{ externalId: "9", companyName: "A", email: "a@a.com", phone: "305-555-0101", state: "FL" }]);
+    const again = await ingestBotLeads([{ externalId: "9", companyName: "A", email: "other@a.com", phone: "305-555-0199", state: "FL" }]);
     expect(again[0].status).toBe("duplicate");
     expect(await db.lead.count()).toBe(1);
+  });
+
+  it("only takes leads in Florida or Georgia", async () => {
+    const base = { companyName: "Co", phone: "305-555-0101" };
+    const res = await ingestBotLeads([
+      { ...base, externalId: "s1", email: "a@a.com", state: "Georgia" },
+      { ...base, externalId: "s2", email: "b@b.com", phone: "305-555-0102", state: "TX" },
+      { ...base, externalId: "s3", email: "c@c.com", phone: "305-555-0103" },
+    ]);
+    expect(res.map((r) => r.status)).toEqual(["created", "rejected", "rejected"]);
+    const lead = await db.lead.findFirst({ where: { externalId: "s1" } });
+    expect(lead?.state).toBe("GA");
+  });
+
+  it("rejects businesses under $200k a year, accepts unknown revenue", async () => {
+    const base = { companyName: "Co", state: "FL" };
+    const res = await ingestBotLeads([
+      { ...base, externalId: "r1", email: "a@a.com", phone: "305-555-0101", estimatedAnnualRevenue: 150000 },
+      { ...base, externalId: "r2", email: "b@b.com", phone: "305-555-0102", estimatedAnnualRevenue: "$250,000" },
+      { ...base, externalId: "r3", email: "c@c.com", phone: "305-555-0103" },
+      { ...base, externalId: "r4", email: "d@d.com", phone: "305-555-0104", estimatedAnnualRevenue: "lots" },
+    ]);
+    expect(res.map((r) => r.status)).toEqual(["rejected", "created", "created", "rejected"]);
+    const r2 = await db.lead.findFirst({ where: { externalId: "r2" } });
+    expect(r2?.estimatedRevenueCents).toBe(25_000_000);
+    const r3 = await db.lead.findFirst({ where: { externalId: "r3" } });
+    expect(r3?.estimatedRevenueCents).toBeNull();
   });
 });
 

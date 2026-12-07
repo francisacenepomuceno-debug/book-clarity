@@ -6,6 +6,7 @@ import { canWorkPipeline, getLeadSettings } from "@/leads/service";
 import { listPackages } from "@/packages/packages";
 import { STAGE_LABEL, SOURCE_LABEL } from "@/leads/domain";
 import { fmtDate, fmtDateTime } from "@/lib/format";
+import { formatUsd } from "@/lib/money";
 import { ConvertForm, EditLeadForm, MoveStageForm, NoteForm } from "../Forms";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
         <h2>{lead.companyName || lead.contactName} <span className="badge">{STAGE_LABEL[lead.stage]}</span></h2>
         <p className="muted">
           {lead.companyName ? `${lead.contactName} · ` : ""}{lead.email ?? "no email"} · {lead.phone ?? "no phone"} · {lead.website ? <a href={lead.website} target="_blank" rel="noreferrer">{lead.website.replace(/^https?:\/\//, "")}</a> : "no website"}
+          {(lead.trade || lead.state || lead.estimatedRevenueCents) && <><br />{[lead.trade, lead.state, lead.estimatedRevenueCents ? `about ${formatUsd(lead.estimatedRevenueCents)} a year` : "revenue unknown"].filter(Boolean).join(" · ")}</>}
           <br />{SOURCE_LABEL[lead.source]}{lead.partner ? ` · ${lead.partner.name}` : ""}{lead.sourceTag ? ` · ${lead.sourceTag}` : ""} · added {fmtDate(lead.createdAt)}
           {lead.nurtureEnrolledAt && <> · in the nurture follow-up since {fmtDate(lead.nurtureEnrolledAt)}</>}
           {lead.stage === "LOST" && lead.lostReason && <> · lost: {lead.lostReason}</>}

@@ -67,3 +67,25 @@ export function validShares(shares: ShareInput[]): string | null {
 export const isNotNow = (reason: string | null | undefined) => /^\s*not now\b/i.test(reason ?? "");
 
 export const daysBetween = (a: Date, b: Date) => Math.floor((b.getTime() - a.getTime()) / 86400_000);
+
+/** Who the lead finder should bring in: home-service trades in these states, doing at least this much a year. */
+export const TARGET_STATES = ["FL", "GA"] as const;
+export const MIN_ANNUAL_REVENUE_CENTS = 200_000 * 100;
+
+const STATE_NAMES: Record<string, string> = { florida: "FL", georgia: "GA" };
+/** "fl", "Florida" or " GA " become "FL" / "GA". Any other state comes back as its two letters, or null if unreadable. */
+export function normalizeState(raw: string | null | undefined): string | null {
+  const t = (raw ?? "").trim();
+  if (!t) return null;
+  const named = STATE_NAMES[t.toLowerCase()];
+  if (named) return named;
+  return /^[A-Za-z]{2}$/.test(t) ? t.toUpperCase() : null;
+}
+export const inTargetState = (state: string | null) => !!state && (TARGET_STATES as readonly string[]).includes(state);
+
+/** "$250,000", "250000" or 250000 become cents. Null when it isn't a number. */
+export function revenueToCents(raw: string | number | null | undefined): number | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = typeof raw === "number" ? raw : Number(raw.replace(/[$,\s]/g, ""));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
+}
