@@ -105,8 +105,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         {superAdmin && (
           <section className="panel pad">
             <h3>Who owns the pipeline</h3>
-            <p className="muted">The owner moves leads, edits them and hands them to onboarding. Everyone else with access can look and leave notes. New leads get the owner's commission as default: 10% for the owner alone, or 5% each when a referral partner sent the lead.</p>
-            <SettingsForm users={users} execs={execs} ownerUserId={settings.ownerUserId ?? ""} ownerExecutiveId={settings.ownerExecutiveId ?? ""} />
+            <p className="muted">The owner moves leads, edits them and hands them to onboarding. Everyone else with access can look and leave notes. New leads start with a 10% commission: all to the referral partner's executive when a partner sent it (Albert gets all of it), the choice below for bot leads, and the owner otherwise. Owners can change it on each lead.</p>
+            <SettingsForm users={users} execs={execs} ownerUserId={settings.ownerUserId ?? ""} ownerExecutiveId={settings.ownerExecutiveId ?? ""} botCommission={settings.botCommission} />
           </section>
         )}
       </main>

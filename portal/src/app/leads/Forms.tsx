@@ -171,7 +171,7 @@ export function PartnerToggle({ partnerId, active }: { partnerId: string; active
   );
 }
 
-export function SettingsForm({ users, execs, ownerUserId, ownerExecutiveId }: { users: Opt[]; execs: Opt[]; ownerUserId: string; ownerExecutiveId: string }) {
+export function SettingsForm({ users, execs, ownerUserId, ownerExecutiveId, botCommission }: { users: Opt[]; execs: Opt[]; ownerUserId: string; ownerExecutiveId: string; botCommission: string }) {
   const [s, action, pending] = useForm(leadSettingsAction);
   return (
     <form action={action} className="inline-form">
@@ -180,6 +180,13 @@ export function SettingsForm({ users, execs, ownerUserId, ownerExecutiveId }: { 
       </label>
       <label>Owner earns commission as
         <select name="ownerExecutiveId" defaultValue={ownerExecutiveId}><option value="">Nobody</option>{execs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+      </label>
+      <label>Commission on bot leads
+        <select name="botCommission" defaultValue={botCommission}>
+          <option value="">The owner, 10% (default)</option>
+          {execs.map((e) => <option key={e.id} value={`exec:${e.id}`}>{e.name} only, 10%</option>)}
+          {execs.flatMap((a, i) => execs.slice(i + 1).map((b) => <option key={`${a.id}-${b.id}`} value={`split:${a.id},${b.id}`}>Split: {a.name} 5% + {b.name} 5%</option>))}
+        </select>
       </label>
       <button disabled={pending}>Save</button>
       <Msg s={s} />

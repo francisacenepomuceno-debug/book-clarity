@@ -71,7 +71,7 @@ export async function togglePartnerAction(_: LeadFormResult, f: FormData): Promi
 }
 
 export async function leadSettingsAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
-  const r = await setLeadSettings({ ownerUserId: str(f.get("ownerUserId")) || null, ownerExecutiveId: str(f.get("ownerExecutiveId")) || null });
+  const r = await setLeadSettings({ ownerUserId: str(f.get("ownerUserId")) || null, ownerExecutiveId: str(f.get("ownerExecutiveId")) || null, botCommission: str(f.get("botCommission")) });
   if (!r.ok) return { error: r.error };
   return done();
 }

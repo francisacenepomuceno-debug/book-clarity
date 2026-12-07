@@ -17,7 +17,7 @@ export default async function PartnersPage() {
       <main>
         <p><a href="/leads">← Leads</a></p>
         <h2>Referral partners</h2>
-        <p className="muted">People who send Book Clarity leads, such as Albert. They are relationships, not deals. Each has a private link: anyone who fills it in becomes a lead credited to that partner (starting at "Pending introduction"), and the partner earns commission on it when it becomes a client (5% each with the pipeline owner, by default).</p>
+        <p className="muted">People who send Book Clarity leads, such as Albert. They are relationships, not deals. Each has a private link: anyone who fills it in becomes a lead credited to that partner (starting at "Pending introduction"), and the partner's executive earns the full 10% commission on it when it becomes a client (change it on the lead if needed).</p>
         {work && (
           <section className="panel pad">
             <h3>Add a partner</h3>

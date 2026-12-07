@@ -58,7 +58,7 @@ describe("adding leads and finding duplicates", () => {
     expect((await addLead({ contactName: "Nate", phone: "+1 786 555 0199" })).ok).toBe(false);
   });
 
-  it("gives the pipeline owner's commission by default, and splits it 5% each for a partner's lead", async () => {
+  it("gives the pipeline owner's commission by default, and all of it to the partner's executive for a partner's lead", async () => {
     await db.referralPartner.create({ data: { name: "Albert", executiveId: albertExec } });
     const partnerId = (await db.referralPartner.findFirstOrThrow()).id;
     const a = await createLeadRecord({ contactName: "Direct Lead", email: "d@x.com", source: "MANUAL" });
@@ -67,8 +67,31 @@ describe("adding leads and finding duplicates", () => {
     expect(a.lead.commissionShares).toEqual([{ executiveId: joseExec, ratePercent: 10 }]);
     expect(a.lead.stage).toBe("NEW_LEAD");
     expect(a.lead.ownerUserId).toBe("jose");
-    expect(b.lead.commissionShares).toEqual([{ executiveId: joseExec, ratePercent: 5 }, { executiveId: albertExec, ratePercent: 5 }]);
+    expect(b.lead.commissionShares).toEqual([{ executiveId: albertExec, ratePercent: 10 }]);
     expect(b.lead.stage).toBe("PENDING_INTRO");
+  });
+});
+
+describe("commission on bot leads", () => {
+  const bot = async (id: string) => {
+    const r = await ingestBotLeads([{ externalId: id, companyName: `Co ${id}`, email: `${id}@x.com`, phone: `305-555-01${id.padStart(2, "0")}`, state: "FL" }]);
+    return (await db.lead.findUniqueOrThrow({ where: { id: r[0].leadId! } })).commissionShares;
+  };
+  it("follows the dropdown: owner by default, one person, or split", async () => {
+    sessionRef.current = SUPER;
+    expect(await bot("1")).toEqual([{ executiveId: joseExec, ratePercent: 10 }]);
+    expect((await setLeadSettings({ ownerUserId: "jose", ownerExecutiveId: joseExec, botCommission: `exec:${albertExec}` })).ok).toBe(true);
+    expect(await bot("2")).toEqual([{ executiveId: albertExec, ratePercent: 10 }]);
+    expect((await setLeadSettings({ ownerUserId: "jose", ownerExecutiveId: joseExec, botCommission: `split:${joseExec},${albertExec}` })).ok).toBe(true);
+    expect(await bot("3")).toEqual([{ executiveId: joseExec, ratePercent: 5 }, { executiveId: albertExec, ratePercent: 5 }]);
+    // saving the owner without the dropdown keeps the choice
+    await setLeadSettings({ ownerUserId: "jose", ownerExecutiveId: joseExec });
+    expect(await bot("4")).toHaveLength(2);
+  });
+  it("refuses a choice that isn't a real executive", async () => {
+    sessionRef.current = SUPER;
+    expect((await setLeadSettings({ ownerUserId: "jose", ownerExecutiveId: joseExec, botCommission: "exec:nobody" })).ok).toBe(false);
+    expect((await setLeadSettings({ ownerUserId: "jose", ownerExecutiveId: joseExec, botCommission: "junk" })).ok).toBe(false);
   });
 });
 
@@ -141,7 +164,7 @@ describe("handing a committed lead to onboarding", () => {
     expect(client.companyName).toBe("Valle Roofing");
     expect(client.email).toBe("maria@valle.com");
     const shares = await db.commissionShare.findMany({ where: { clientId: client.id } });
-    expect(shares.map((s) => [s.executiveId, s.rateBp]).sort()).toEqual([[albertExec, 500], [joseExec, 500]].sort());
+    expect(shares.map((s) => [s.executiveId, s.rateBp])).toEqual([[albertExec, 1000]]);
     const lead = await db.lead.findUniqueOrThrow({ where: { id: r.lead.id } });
     expect(lead.convertedClientId).toBe(client.id);
     expect(lead.stage).toBe("COMMITTED");
