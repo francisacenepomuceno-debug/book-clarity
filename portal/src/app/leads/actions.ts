@@ -5,6 +5,7 @@ import type { LeadStage } from "@prisma/client";
 import { addLead, addLeadNote, convertLead, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
 import { addPartner, setPartnerActive } from "@/leads/partners";
 import { emailLeads } from "@/leads/bulk";
+import { addRejectedNote, deleteRejectedLead } from "@/leads/rejected";
 import { STAGES } from "@/leads/domain";
 
 export type LeadFormResult = { ok?: boolean; error?: string; id?: string; message?: string; warning?: string; url?: string };
@@ -80,4 +81,16 @@ export async function bulkEmailAction(_: LeadFormResult, f: FormData): Promise<L
   if (!r.ok) return { error: r.error };
   revalidatePath("/leads");
   return { ok: true, message: `Emailed ${r.sent} of ${r.total} lead${r.total === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} skipped: notices are off, or GHL isn't connected)` : ""}.` };
+}
+
+export async function addRejectedNoteAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const r = await addRejectedNote(str(f.get("rejectedId")), str(f.get("text")));
+  if (!r.ok) return { error: r.error };
+  return done("/leads/rejected");
+}
+
+export async function deleteRejectedAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const r = await deleteRejectedLead(str(f.get("rejectedId")));
+  if (!r.ok) return { error: r.error };
+  return done("/leads/rejected");
 }

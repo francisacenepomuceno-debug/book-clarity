@@ -708,6 +708,43 @@ model Lead {
   @@index([state])
 }
 
+/// A prospect the lead finder sent that the portal turned away (wrong state, no mobile, revenue too low…), kept so
+/// staff can see why, and leave notes. Sending the same externalId again updates the row instead of adding another.
+model RejectedLead {
+  id                    String   @id @default(cuid())
+  externalId            String?
+  companyName           String?
+  contactName           String?
+  email                 String?
+  phone                 String?
+  website               String?
+  state                 String?
+  trade                 String?
+  estimatedRevenueCents Int?
+  sourceTag             String?
+  reason                String
+  /// How many times the bot sent this one.
+  attempts              Int      @default(1)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  notes                 RejectedLeadNote[]
+
+  @@index([createdAt])
+  @@index([externalId])
+}
+
+model RejectedLeadNote {
+  id         String       @id @default(cuid())
+  rejectedId String
+  rejected   RejectedLead @relation(fields: [rejectedId], references: [id], onDelete: Cascade)
+  text       String
+  authorId   String?
+  authorName String?
+  createdAt  DateTime     @default(now())
+
+  @@index([rejectedId, createdAt])
+}
+
 /// A lead's history and notes.
 model LeadEvent {
   id         String    @id @default(cuid())

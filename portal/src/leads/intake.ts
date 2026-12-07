@@ -1,4 +1,5 @@
 import { createLeadRecord } from "@/leads/service";
+import { recordRejectedLead } from "@/leads/rejected";
 import { cleanEmail, cleanWebsite, inTargetState, MIN_ANNUAL_REVENUE_CENTS, normalizeState, phoneKey, revenueToCents, TARGET_STATES } from "@/leads/domain";
 
 /** One prospect from the lead-finder bot. Mobile number and email are required; website is welcome but optional. */
@@ -28,9 +29,13 @@ export const MAX_BATCH = 100;
 
 export async function ingestBotLeads(items: BotLead[]): Promise<BotResult[]> {
   const out: BotResult[] = [];
+  const rejections: Promise<void>[] = [];
   for (const raw of items.slice(0, MAX_BATCH)) {
     const externalId = raw.externalId?.trim() || undefined;
-    const reject = (reason: string): BotResult => ({ externalId, status: "rejected", reason });
+    const reject = (reason: string): BotResult => {
+      rejections.push(recordRejectedLead(raw, reason));
+      return { externalId, status: "rejected", reason };
+    };
     const email = cleanEmail(raw.email);
     const key = phoneKey(raw.phone);
     if (!email) { out.push(reject("A valid email address is required.")); continue; }
@@ -51,6 +56,7 @@ export async function ingestBotLeads(items: BotLead[]): Promise<BotResult[]> {
     else if (r.duplicate || /already received/i.test(r.error)) out.push({ externalId, status: "duplicate", reason: r.error });
     else out.push(reject(r.error));
   }
+  await Promise.all(rejections);
   if (items.length > MAX_BATCH) for (const raw of items.slice(MAX_BATCH)) out.push({ externalId: raw.externalId, status: "rejected", reason: `Only ${MAX_BATCH} leads per request: send the rest again.` });
   return out;
 }

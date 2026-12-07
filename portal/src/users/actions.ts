@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { db } from "@/lib/db";
 import { changeOwnPassword, changeUserRole, setUserPhone, showAuthenticatorSetup, updateOwnDetails } from "@/users/account";
+import { resendInvite } from "@/users/invite";
 import { bootstrapSuperAdmin, provisionUser, type Provisioned } from "@/users/provision";
 
 export type CreateUserState = { error?: string; created?: Provisioned };
@@ -63,6 +64,16 @@ export async function resetUserAction(_: CreateUserState, form: FormData): Promi
   } catch (e) {
     return { error: (e as Error).message };
   }
+}
+
+export type InviteState = CreateUserState & { emailed?: "sent" | "not_sent" };
+
+/** Super Admin: resets the user's temporary password and emails them their sign-in details again. */
+export async function resendInviteAction(_: InviteState, form: FormData): Promise<InviteState> {
+  const r = await resendInvite(String(form.get("userId") ?? ""));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/settings/users");
+  return { created: r.created, emailed: r.email === "SENT" ? "sent" : "not_sent" };
 }
 
 export type AccountState = { ok?: boolean; error?: string };

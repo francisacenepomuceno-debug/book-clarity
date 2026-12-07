@@ -46,3 +46,13 @@ export async function stageCounts(): Promise<Record<string, number>> {
   const rows = await db.lead.groupBy({ by: ["stage"], _count: { _all: true } });
   return Object.fromEntries(rows.map((r) => [r.stage, r._count._all]));
 }
+
+/** How many leads sit under each tag: Bot leads, Manual, and one "Referral from <partner>" per partner. */
+export async function tagCounts() {
+  const rows = await db.lead.groupBy({ by: ["source", "partnerId"], _count: { _all: true } });
+  const bot = rows.filter((r) => r.source === "BOT").reduce((n, r) => n + r._count._all, 0);
+  const manual = rows.filter((r) => r.source === "MANUAL").reduce((n, r) => n + r._count._all, 0);
+  const byPartner = new Map<string, number>();
+  for (const r of rows) if (r.source === "PARTNER" && r.partnerId) byPartner.set(r.partnerId, (byPartner.get(r.partnerId) ?? 0) + r._count._all);
+  return { bot, manual, byPartner };
+}
