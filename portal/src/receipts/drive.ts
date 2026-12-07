@@ -5,15 +5,39 @@ import { fileSafe, type ReceiptLine } from "@/receipts/lines";
 import { formatUsd } from "@/lib/money";
 
 const MAX_ATTEMPTS = 20;
+const ACE_SETTING = "ace";
+
+/** Who a receipt is for, and where their Drive folder id is kept: a client's own record, or ACE's settings. */
+type Payer = { name: string; folderId: string | null; saveFolder: (id: string) => Promise<void> };
+
+async function payerOf(r: { clientId: string | null; batchId: string | null }): Promise<Payer | null> {
+  if (r.clientId) {
+    const c = await db.client.findUnique({ where: { id: r.clientId } });
+    if (!c) return null;
+    return { name: c.companyName || c.name, folderId: c.driveFolderId, saveFolder: async (id) => void (await db.client.update({ where: { id: c.id }, data: { driveFolderId: id } })) };
+  }
+  if (r.batchId) {
+    const row = await db.setting.findUnique({ where: { key: ACE_SETTING } });
+    const value = (row?.value ?? {}) as Record<string, unknown>;
+    return {
+      name: "ACE",
+      folderId: typeof value.driveFolderId === "string" ? value.driveFolderId : null,
+      saveFolder: async (id) => {
+        const next = { ...value, driveFolderId: id };
+        await db.setting.upsert({ where: { key: ACE_SETTING }, create: { key: ACE_SETTING, value: next }, update: { value: next } });
+      },
+    };
+  }
+  return null;
+}
 
 /** The PDF for a saved receipt. */
 export async function receiptPdfFor(receiptId: string): Promise<{ bytes: Uint8Array; filename: string } | null> {
-  const r = await db.receipt.findUnique({ where: { id: receiptId }, include: { invoice: { include: { client: true } } } });
-  const c = r?.invoice.client;
-  if (!r || !c) return null;
-  const clientName = c.companyName || c.name;
+  const r = await db.receipt.findUnique({ where: { id: receiptId } });
+  const payer = r ? await payerOf(r) : null;
+  if (!r || !payer) return null;
   const view: ReceiptView = {
-    clientName,
+    clientName: payer.name,
     paidOn: r.paidOn,
     amountCents: r.amountCents,
     paidWith: r.paidWith,
@@ -35,16 +59,16 @@ export async function receiptPdfFor(receiptId: string): Promise<{ bytes: Uint8Ar
  * a failure is recorded on the receipt and retried by the daily job.
  */
 export async function fileReceiptToDrive(receiptId: string): Promise<"filed" | "already" | "not_configured" | "failed"> {
-  const r = await db.receipt.findUnique({ where: { id: receiptId }, include: { invoice: { include: { client: true } } } });
-  const c = r?.invoice.client;
-  if (!r || !c) return "failed";
+  const r = await db.receipt.findUnique({ where: { id: receiptId } });
+  const payer = r ? await payerOf(r) : null;
+  if (!r || !payer) return "failed";
   if (r.driveUploadedAt) return "already";
   if (!driveConfigured()) return "not_configured";
   try {
-    let folder = c.driveFolderId;
+    let folder = payer.folderId;
     if (!folder) {
-      folder = await ensureFolder(receiptsFolderId(), fileSafe(c.companyName || c.name) || "Client");
-      await db.client.update({ where: { id: c.id }, data: { driveFolderId: folder } });
+      folder = await ensureFolder(receiptsFolderId(), fileSafe(payer.name) || "Client");
+      await payer.saveFolder(folder);
     }
     const pdf = await receiptPdfFor(r.id);
     if (!pdf) return "failed";

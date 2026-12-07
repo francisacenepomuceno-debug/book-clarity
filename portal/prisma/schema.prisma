@@ -418,6 +418,7 @@ model AceBatch {
   commissionRateBp      Int?
   createdById      String
   createdAt        DateTime    @default(now())
+  receipt          Receipt?
 }
 
 model AceBatchLine {
@@ -602,9 +603,12 @@ model ContinuationAgreement {
  */
 model Receipt {
   id               String    @id @default(cuid())
-  invoiceId        String    @unique
-  invoice          Invoice   @relation(fields: [invoiceId], references: [id])
-  clientId         String
+  /// A client's receipt is for one invoice; an ACE batch receipt has a batchId instead.
+  invoiceId        String?   @unique
+  invoice          Invoice?  @relation(fields: [invoiceId], references: [id])
+  batchId          String?   @unique
+  batch            AceBatch? @relation(fields: [batchId], references: [id])
+  clientId         String?
   paidOn           DateTime
   amountCents      Int
   /// "Visa ending 4242", "Bank account ending 6789", "Check", ...

@@ -207,7 +207,7 @@ export async function receiptsStatus() {
   const [waiting, filed, errors] = await Promise.all([
     db.receipt.count({ where: { driveUploadedAt: null } }),
     db.receipt.count({ where: { driveUploadedAt: { not: null } } }),
-    db.receipt.findMany({ where: { driveUploadedAt: null, driveError: { not: null } }, orderBy: { createdAt: "desc" }, take: 5, select: { driveError: true, invoice: { select: { client: { select: { name: true, companyName: true } } } } } }),
+    db.receipt.findMany({ where: { driveUploadedAt: null, driveError: { not: null } }, orderBy: { createdAt: "desc" }, take: 5, select: { driveError: true, batchId: true, invoice: { select: { client: { select: { name: true, companyName: true } } } } } }),
   ]);
-  return { configured: driveConfigured(), waiting, filed, errors: errors.map((e) => ({ client: e.invoice.client?.companyName || e.invoice.client?.name || "", error: e.driveError ?? "" })) };
+  return { configured: driveConfigured(), waiting, filed, errors: errors.map((e) => ({ client: e.batchId ? "ACE" : e.invoice?.client?.companyName || e.invoice?.client?.name || "", error: e.driveError ?? "" })) };
 }

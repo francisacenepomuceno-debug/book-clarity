@@ -43,7 +43,7 @@ export default async function LaunchPage() {
 
         <section className="panel pad">
           <h3>Payment receipts in Google Drive: {rc.configured ? <span className="s-CURRENT">connected</span> : <span className="s-PAST_DUE">not connected</span>}</h3>
-          <p className="muted">Every payment gets a receipt: emailed to the client (payments from now on) and filed as a PDF in that client's own folder in the "Client Receipts" Drive folder. {rc.filed} filed, {rc.waiting} waiting. Receipts that miss Drive are retried every day. This button also makes receipts for past payments (filed to Drive only, never emailed).</p>
+          <p className="muted">Every payment gets a receipt: emailed to the client (payments from now on) and filed as a PDF in that client's own folder in the "Client Receipts" Drive folder. ACE batch payments get one too: emailed to ACE's billing contact, and filed in an "ACE" folder. {rc.filed} filed, {rc.waiting} waiting. Receipts that miss Drive are retried every day. This button also makes receipts for past payments (filed to Drive only, never emailed).</p>
           {rc.errors.length > 0 && <ul className="plain">{rc.errors.map((e, i) => <li key={i} className="form-error">{e.client}: {e.error}</li>)}</ul>}
           <ReceiptsForm />
         </section>
