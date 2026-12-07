@@ -78,8 +78,10 @@ describe("deleting a batch entered by mistake", () => {
     const r = await createBatch({ purchasedOn: "2026-10-29", note: "Wrong", lines: lines(), alreadyPaid: { paidOn: "2026-11-01", method: "check", reference: "" }, commission: { executiveId: exec, rateBp: 1000 } });
     const id = (r as { batchId: string }).batchId;
     expect(await db.commissionEntry.count()).toBe(4);
+    expect(await db.receipt.count()).toBe(1);
     expect(await deleteBatch(id)).toEqual({ ok: true });
     expect(await db.aceBatch.count()).toBe(0);
+    expect(await db.receipt.count()).toBe(0);
     expect(await db.aceSlot.count()).toBe(0);
     expect(await db.commissionEntry.count()).toBe(0);
 

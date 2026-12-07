@@ -117,6 +117,8 @@ Every payment gets a receipt: emailed to the client and filed as a PDF in that c
 6. Optional: `GOOGLE_DRIVE_RECEIPTS_FOLDER_ID` changes which folder receipts go in (the long ID at the end of the folder's link). If you leave it out, the portal uses the Client Receipts folder it was set up with.
 7. As the Super Admin, open **Launch → Payment receipts in Google Drive**. It should say **connected**. Press **Create and file past receipts** to make receipts for payments already in the portal (filed to Drive only, never emailed); press it again until nothing is waiting.
 
+**ACE batches** work the same way: when ACE pays a batch (through Stripe, or when you press **Record payment received**), ACE's billing contact (set on the Packages page) is emailed a receipt and a PDF is filed in an **ACE** folder inside Client Receipts. Batches you enter as already paid, and past batches, are filed to Drive only.
+
 New payments are filed the moment they're paid. If Google is down or not set up, the receipt is kept and the daily job files it later.
 
 **Turn off Stripe's own receipts** so clients don't get two: in Stripe, **Settings → Customer emails**, turn off **Successful payments**.

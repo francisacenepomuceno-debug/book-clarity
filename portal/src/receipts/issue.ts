@@ -127,12 +127,19 @@ export async function issueReceipt(invoiceId: string, ctx: IssueContext): Promis
   return outcome === "created" ? "created" : "exists";
 }
 
-/** Creates (and files in Drive) receipts for paid invoices that have none. No emails. Returns how many were created. */
+/** Creates (and files in Drive) receipts for paid invoices and ACE batches that have none. No emails. Returns how many were created. */
 export async function backfillReceipts(limit = 500): Promise<number> {
   const rows = await db.invoice.findMany({ where: { status: "paid", amountPaidCents: { gt: 0 }, clientId: { not: null }, receipt: { is: null } }, orderBy: { paidAt: "asc" }, take: limit, select: { id: true } });
   let n = 0;
   for (const r of rows) {
     const out = await issueReceipt(r.id, { sendEmail: false, fileNow: false }).catch(() => "skipped" as const);
+    if (out === "created") n++;
+  }
+  // ACE's paid batches have no client or invoice row: their receipts are made the same way.
+  const batches = await db.aceBatch.findMany({ where: { paidAt: { not: null }, receipt: { is: null } }, orderBy: { paidAt: "asc" }, take: limit, select: { id: true } });
+  for (const b of batches) {
+    const { issueBatchReceipt } = await import("@/receipts/ace");
+    const out = await issueBatchReceipt(b.id, { sendEmail: false, fileNow: false }).catch(() => "skipped" as const);
     if (out === "created") n++;
   }
   return n;

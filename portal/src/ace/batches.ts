@@ -8,6 +8,7 @@ import { startOfDayIn } from "@/domain/commission";
 import { writeAudit } from "@/audit/log";
 import { getPaidMethod } from "@/stripe/deps";
 import { postAceCommissionsForBatch } from "@/ace/slots";
+import { issueBatchReceipt } from "@/receipts/ace";
 import type { ActionResult } from "@/billing/discounts";
 
 const tz = () => process.env.BUSINESS_TZ ?? "America/New_York";
@@ -128,6 +129,8 @@ export async function createBatch(i: {
   await writeAudit({ actorId: actor.id, action: "ace_batch_created", entity: "AceBatch", entityId: batch.id, after: { lines: i.lines, totalCents: batch.totalCents, alreadyPaid: !!i.alreadyPaid, historical: !!i.historical, commission: i.commission ?? null } });
   // Already paid with a commission executive: the batch commission posts now.
   if (i.alreadyPaid && i.commission && !i.historical) await postAceCommissionsForBatch(batch.id);
+  // Entered after the fact: the receipt goes to Drive only, ACE isn't emailed about an old payment.
+  if (i.alreadyPaid) await issueBatchReceipt(batch.id, { sendEmail: false }).catch((e) => console.error(`[ace] receipt for batch ${batch.id}:`, (e as Error).message));
   return { ok: true, batchId: batch.id };
 }
 
@@ -233,6 +236,7 @@ export async function deleteBatch(batchId: string): Promise<ActionResult> {
     db.commissionEntry.deleteMany({ where: { invoiceId: { in: keys } } }),
     db.aceSlot.deleteMany({ where: { batchId } }),
     db.aceBatchLine.deleteMany({ where: { batchId } }),
+    db.receipt.deleteMany({ where: { batchId } }),
     db.aceBatch.delete({ where: { id: batchId } }),
   ]);
   await writeAudit({ actorId: actor.id, action: "ace_batch_deleted", entity: "AceBatch", entityId: batchId, before: { ...batch, commissionLines: entries.length } });
@@ -248,8 +252,9 @@ export async function recordBatchPayment(batchId: string, i: { paidOn: string; m
   if (batch.paidAt) return { ok: false, error: "This batch is already marked paid." };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(i.paidOn) || !i.method.trim()) return { ok: false, error: "Enter the payment date and method." };
 
+  let stripeInvoice: Stripe.Invoice | undefined;
   if (batch.stripeInvoiceId) {
-    await getStripe().invoices.pay(batch.stripeInvoiceId, { paid_out_of_band: true }, { idempotencyKey: `bc-ace-oob-${batchId}` });
+    stripeInvoice = await getStripe().invoices.pay(batch.stripeInvoiceId, { paid_out_of_band: true }, { idempotencyKey: `bc-ace-oob-${batchId}` });
   }
   const updated = await db.aceBatch.updateMany({
     where: { id: batchId, paidAt: null },
@@ -258,6 +263,7 @@ export async function recordBatchPayment(batchId: string, i: { paidOn: string; m
   if (updated.count === 0) return { ok: false, error: "This batch is already marked paid." };
   await writeAudit({ actorId: actor.id, action: "ace_batch_paid_manual", entity: "AceBatch", entityId: batchId, after: i });
   await postAceCommissionsForBatch(batchId);
+  await issueBatchReceipt(batchId, { stripeInvoice, sendEmail: true }).catch((e) => console.error(`[ace] receipt for batch ${batchId}:`, (e as Error).message));
   return { ok: true };
 }
 
@@ -276,6 +282,8 @@ export async function onBatchInvoicePaid(inv: Stripe.Invoice): Promise<void> {
     await writeAudit({ actorId: null, action: "ace_batch_paid_stripe", entity: "AceBatch", entityId: batchId, after: { paidAt } });
     await postAceCommissionsForBatch(batchId);
   }
+  // Outside the "just paid" check so a Stripe retry still makes the receipt if it failed the first time (once only).
+  await issueBatchReceipt(batchId, { stripeInvoice: inv, paid: method, sendEmail: true });
 }
 
 export type BatchSummary = {

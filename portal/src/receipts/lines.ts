@@ -48,6 +48,7 @@ export function methodLabel(i: { type: string | null; funding: string | null; br
     return brand ? `${brand}${ending}` : `${kind}${ending}`;
   }
   if (i.type === "us_bank_account") return `Bank account${ending}`;
+  if (i.type === "customer_balance") return "Bank transfer";
   if (i.type === "link") return "Stripe Link";
   return "Card or bank";
 }
