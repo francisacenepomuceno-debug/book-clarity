@@ -20,6 +20,7 @@ export async function PortalHeader(p: { viewerName: string; role: Role; livemode
       title: "Clients",
       links: pick(
         { href: "/", label: "Clients" },
+        can(p.role, "leads.view") && { href: "/leads", label: "Leads" },
         can(p.role, "onboarding.view") && { href: "/onboarding", label: "Onboarding" },
         can(p.role, "ace.manage") && { href: "/ace", label: "ACE" },
       ),

@@ -9,6 +9,8 @@ export const ALL_PERMISSIONS = [
   "onboarding.view",
   "onboarding.manage",
   "reviews.view",
+  "leads.view",
+  "leads.add",
   "discounts.apply",
   "commissions.view",
   "commissions.markPaid",
@@ -24,7 +26,7 @@ export type Permission = (typeof ALL_PERMISSIONS)[number];
 
 const ADMIN: Permission[] = ["clients.view", "payments.view", "onboarding.view", "onboarding.manage", "reviews.view"];
 /** Read-only: looks at payment monitoring, commissions and the onboarding pipeline; changes nothing. */
-const VIEWER: Permission[] = ["clients.view", "payments.view", "payments.viewAmounts", "onboarding.view", "commissions.view"];
+const VIEWER: Permission[] = ["clients.view", "payments.view", "payments.viewAmounts", "onboarding.view", "commissions.view", "leads.view"];
 const OWNER: Permission[] = ALL_PERMISSIONS.filter((p) => p !== "settings.manage" && p !== "users.manage");
 
 const GRANTS: Record<Role, ReadonlySet<Permission>> = {

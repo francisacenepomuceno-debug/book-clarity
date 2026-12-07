@@ -633,3 +633,89 @@ model Receipt {
   @@index([clientId])
   @@index([driveUploadedAt])
 }
+
+enum LeadStage {
+  NEW_LEAD
+  PENDING_INTRO
+  DISCOVERY
+  PROPOSAL_SENT
+  COMMITTED
+  NURTURE
+  LOST
+}
+
+enum LeadSource {
+  MANUAL
+  PARTNER
+  BOT
+}
+
+/// Someone who sends Book Clarity leads (for example Albert). Not a deal: a relationship.
+model ReferralPartner {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  email       String?
+  phone       String?
+  notes       String?
+  /// The executive who earns commission on this partner's referrals, when there is one.
+  executiveId String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  leads       Lead[]
+}
+
+/// A sales lead, before it becomes a client. Hands off to onboarding when committed.
+model Lead {
+  id                String          @id @default(cuid())
+  stage             LeadStage       @default(NEW_LEAD)
+  companyName       String?
+  contactName       String
+  email             String?
+  phone             String?
+  /// Normalised 10-digit US number, for finding duplicates.
+  phoneKey          String?
+  website           String?
+  source            LeadSource      @default(MANUAL)
+  /// Where a bot or partner found it ("lead-finder:roofing-fl", "Albert referral link").
+  sourceTag         String?
+  externalId        String?
+  partnerId         String?
+  partner           ReferralPartner? @relation(fields: [partnerId], references: [id])
+  ownerUserId       String?
+  lostReason        String?
+  nextFollowUpOn    DateTime?
+  ghlContactId      String?
+  nurtureEnrolledAt DateTime?
+  committedAt       DateTime?
+  stageChangedAt    DateTime        @default(now())
+  /// Who earns commission if this becomes a client: [{ executiveId, ratePercent }].
+  commissionShares  Json?
+  /// Discount or fee-waiver exceptions agreed with the lead (a note for whoever starts onboarding; nothing is applied automatically).
+  discountNote      String?
+  convertedClientId String?         @unique
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  events            LeadEvent[]
+
+  @@unique([source, externalId])
+  @@index([stage])
+  @@index([phoneKey])
+  @@index([email])
+}
+
+/// A lead's history and notes.
+model LeadEvent {
+  id         String    @id @default(cuid())
+  leadId     String
+  lead       Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  /// CREATED, STAGE, NOTE, NURTURE, CONVERTED, EDITED
+  kind       String
+  text       String?
+  fromStage  LeadStage?
+  toStage    LeadStage?
+  authorId   String?
+  authorName String?
+  createdAt  DateTime  @default(now())
+
+  @@index([leadId, createdAt])
+}

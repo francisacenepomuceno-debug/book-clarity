@@ -1,0 +1,170 @@
+"use client";
+
+import { useActionState } from "react";
+import { addLeadAction, addNoteAction, addPartnerAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, updateLeadAction, type LeadFormResult } from "./actions";
+import { STAGES } from "@/leads/domain";
+
+type Opt = { id: string; name: string };
+const useForm = (a: (s: LeadFormResult, f: FormData) => Promise<LeadFormResult>) => useActionState<LeadFormResult, FormData>(a, {});
+const Msg = ({ s }: { s: LeadFormResult }) => (
+  <>
+    {s.error && <p className="form-error">{s.error}</p>}
+    {s.ok && s.message && <p className="form-ok">{s.message}</p>}
+    {s.warning && <p className="form-error">{s.warning}</p>}
+  </>
+);
+
+export function AddLeadForm({ partners }: { partners: Opt[] }) {
+  const [s, action, pending] = useForm(addLeadAction);
+  return (
+    <form action={action} className="inline-form" key={s.ok ? s.id : "new"}>
+      <label>Contact name<input name="contactName" placeholder="First and last name" required /></label>
+      <label>Company<input name="companyName" placeholder="optional" /></label>
+      <label>Email<input name="email" type="email" /></label>
+      <label>Mobile phone<input name="phone" type="tel" placeholder="(305) 555-0142" /></label>
+      <label>Website<input name="website" placeholder="optional" /></label>
+      <label>Referred by
+        <select name="partnerId" defaultValue=""><option value="">Nobody (we found them)</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+      </label>
+      <label className="grow">Note<input name="note" placeholder="Where you met, what they need…" /></label>
+      <button disabled={pending}>Add lead</button>
+      <Msg s={s} />
+      {s.ok && <p className="form-ok">Added. <a href={`/leads/${s.id}`}>Open the lead</a></p>}
+    </form>
+  );
+}
+
+export function MoveStageForm({ leadId, stage, compact }: { leadId: string; stage: string; compact?: boolean }) {
+  const [s, action, pending] = useForm(moveStageAction);
+  return (
+    <form action={action} className="inline-form" style={compact ? { margin: 0, flexWrap: "nowrap" } : undefined}>
+      <input type="hidden" name="leadId" value={leadId} />
+      <label>{compact ? <span className="muted">Move to</span> : "Move to"}
+        <select name="stage" defaultValue={stage}>{STAGES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
+      </label>
+      <label>Reason (Lost)<input name="reason" placeholder="e.g. Not now" /></label>
+      {!compact && <label className="grow">Note<input name="note" placeholder="optional" /></label>}
+      <button disabled={pending}>Move</button>
+      <Msg s={s} />
+    </form>
+  );
+}
+
+export function NoteForm({ leadId }: { leadId: string }) {
+  const [s, action, pending] = useForm(addNoteAction);
+  return (
+    <form action={action} className="inline-form" key={s.ok ? "done" : "form"}>
+      <input type="hidden" name="leadId" value={leadId} />
+      <label className="grow">Add a note<input name="text" placeholder="Called, left voicemail…" required /></label>
+      <button disabled={pending}>Save note</button>
+      <Msg s={s} />
+    </form>
+  );
+}
+
+export type LeadValues = { id: string; contactName: string; companyName: string; email: string; phone: string; website: string; nextFollowUpOn: string; discountNote: string; shares: { executiveId: string; ratePercent: number }[] };
+
+export function EditLeadForm({ lead, execs }: { lead: LeadValues; execs: Opt[] }) {
+  const [s, action, pending] = useForm(updateLeadAction);
+  return (
+    <form action={action} className="inline-form">
+      <input type="hidden" name="leadId" value={lead.id} />
+      <label>Contact name<input name="contactName" defaultValue={lead.contactName} required /></label>
+      <label>Company<input name="companyName" defaultValue={lead.companyName} /></label>
+      <label>Email<input name="email" type="email" defaultValue={lead.email} /></label>
+      <label>Mobile phone<input name="phone" type="tel" defaultValue={lead.phone} /></label>
+      <label>Website<input name="website" defaultValue={lead.website} /></label>
+      <label>Follow up on<input name="nextFollowUpOn" type="date" defaultValue={lead.nextFollowUpOn} /></label>
+      <label className="grow">Discount / fee-waiver agreed (a note; nothing is applied automatically)<input name="discountNote" defaultValue={lead.discountNote} placeholder="e.g. Onboarding fee waived, agreed by Jose on Dec 7" /></label>
+      <fieldset style={{ flexBasis: "100%", border: "1px solid var(--line)", borderRadius: 8 }}>
+        <legend className="muted">Commission if they become a client (usually 10% in total)</legend>
+        <div className="inline-form" style={{ margin: 0 }}>
+          {[0, 1, 2].map((i) => (
+            <span key={i} style={{ display: "contents" }}>
+              <label>Person<select name={`exec${i + 1}`} defaultValue={lead.shares[i]?.executiveId ?? ""}><option value="">—</option>{execs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+              <label>Rate (%)<input name={`rate${i + 1}`} type="number" step="0.01" min="0" max="30" defaultValue={lead.shares[i]?.ratePercent ?? ""} /></label>
+            </span>
+          ))}
+        </div>
+      </fieldset>
+      <button disabled={pending}>Save changes</button>
+      <Msg s={s} />
+      {s.ok && <p className="form-ok">Saved.</p>}
+    </form>
+  );
+}
+
+export function ConvertForm({ leadId, packages }: { leadId: string; packages: Opt[] }) {
+  const [s, action, pending] = useForm(convertLeadAction);
+  return (
+    <form action={action} className="inline-form">
+      <input type="hidden" name="leadId" value={leadId} />
+      <label>Package
+        <select name="packageId" defaultValue=""><option value="">Let the client choose</option>{packages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+      </label>
+      <button disabled={pending}>Start onboarding</button>
+      <Msg s={s} />
+      {s.ok && <p className="form-ok">Onboarding started and the link was sent. Their link: <code>{s.url}</code></p>}
+    </form>
+  );
+}
+
+export function AddPartnerForm({ execs }: { execs: Opt[] }) {
+  const [s, action, pending] = useForm(addPartnerAction);
+  return (
+    <form action={action} className="inline-form" key={s.ok ? "done" : "form"}>
+      <label>Name<input name="name" required /></label>
+      <label>Email<input name="email" type="email" placeholder="optional" /></label>
+      <label>Phone<input name="phone" type="tel" placeholder="optional" /></label>
+      <label>Earns commission as
+        <select name="executiveId" defaultValue=""><option value="">Nobody (no commission)</option>{execs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+      </label>
+      <label className="grow">Notes<input name="notes" placeholder="optional" /></label>
+      <button disabled={pending}>Add partner</button>
+      <Msg s={s} />
+    </form>
+  );
+}
+
+export function PartnerToggle({ partnerId, active }: { partnerId: string; active: boolean }) {
+  const [s, action, pending] = useForm(togglePartnerAction);
+  return (
+    <form action={action} style={{ display: "inline" }}>
+      <input type="hidden" name="partnerId" value={partnerId} />
+      <input type="hidden" name="active" value={active ? "0" : "1"} />
+      <button disabled={pending} className="linklike">{active ? "Switch off" : "Switch on"}</button>
+      {s.error && <span className="form-error"> {s.error}</span>}
+    </form>
+  );
+}
+
+export function SettingsForm({ users, execs, ownerUserId, ownerExecutiveId }: { users: Opt[]; execs: Opt[]; ownerUserId: string; ownerExecutiveId: string }) {
+  const [s, action, pending] = useForm(leadSettingsAction);
+  return (
+    <form action={action} className="inline-form">
+      <label>Pipeline owner (works the leads)
+        <select name="ownerUserId" defaultValue={ownerUserId}><option value="">Any Owner</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+      </label>
+      <label>Owner earns commission as
+        <select name="ownerExecutiveId" defaultValue={ownerExecutiveId}><option value="">Nobody</option>{execs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+      </label>
+      <button disabled={pending}>Save</button>
+      <Msg s={s} />
+      {s.ok && <p className="form-ok">Saved.</p>}
+    </form>
+  );
+}
+
+export function BulkEmailForm({ filter, count }: { filter: Record<string, string | undefined>; count: number }) {
+  const [s, action, pending] = useForm(bulkEmailAction);
+  return (
+    <form action={action} className="inline-form">
+      {Object.entries(filter).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
+      <label className="grow">Subject<input name="subject" required /></label>
+      <label className="grow" style={{ flexBasis: "100%" }}>Message (each lead is greeted by first name)<textarea name="message" rows={4} required style={{ font: "inherit", padding: 8, border: "1px solid var(--line)", borderRadius: 6 }} /></label>
+      <label style={{ flexDirection: "row", alignItems: "center", display: "flex", gap: 6 }}><input type="checkbox" name="confirm" value="1" /> Send to the {count} lead{count === 1 ? "" : "s"} shown (those with an email)</label>
+      <button disabled={pending || count === 0}>Send email</button>
+      <Msg s={s} />
+    </form>
+  );
+}
