@@ -5,6 +5,7 @@ import type { LeadStage } from "@prisma/client";
 import { addLead, addLeadNote, convertLead, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
 import { addPartner, setPartnerActive } from "@/leads/partners";
 import { emailLeads } from "@/leads/bulk";
+import { emailWeeklyUpdate } from "@/leads/weekly";
 import { addRejectedNote, deleteRejectedLead } from "@/leads/rejected";
 import { STAGES } from "@/leads/domain";
 
@@ -93,4 +94,11 @@ export async function deleteRejectedAction(_: LeadFormResult, f: FormData): Prom
   const r = await deleteRejectedLead(str(f.get("rejectedId")));
   if (!r.ok) return { error: r.error };
   return done("/leads/rejected");
+}
+
+export async function emailWeeklyAction(): Promise<LeadFormResult> {
+  const r = await emailWeeklyUpdate();
+  if (!r.ok) return { error: r.error };
+  if (r.sent === 0) return { error: "Nothing went out. Client notices may be off (Launch page) or GHL isn't set up." };
+  return { ok: true, message: `Emailed to ${r.sent} of ${r.total} Owners.` };
 }

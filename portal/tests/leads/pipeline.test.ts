@@ -305,3 +305,22 @@ describe("bulk email and the weekly update", () => {
     expect(w.pending.map((x) => x.name)).toEqual(["Pedro"]);
   });
 });
+
+describe("emailing the weekly update", () => {
+  it("sends it to every Owner and the Super Admin, each press fresh, and not to viewers", async () => {
+    sessionRef.current = ALBERT;
+    await addLead({ contactName: "Maria Valle", companyName: "Valle Roofing", email: "m@valle.com", phone: "305-555-0142" });
+    const { emailWeeklyUpdate, weeklyUpdateHtml } = await import("@/leads/weekly");
+    const r = await emailWeeklyUpdate();
+    expect(r).toMatchObject({ ok: true, sent: 3, total: 3 });
+    const mails = sent.list.filter((n) => n.kind === "leads_weekly");
+    expect(mails.map((m) => m.to.email).sort()).toEqual(["albert@bc.test", "jose@bc.test", "super@bc.test"]);
+    expect(mails[0].email?.subject).toMatch(/^Leads update:/);
+    expect(mails[0].email?.html).toContain("Valle Roofing (Maria Valle)");
+    await emailWeeklyUpdate();
+    expect(new Set(sent.list.filter((n) => n.kind === "leads_weekly").map((n) => n.key)).size).toBe(6);
+    sessionRef.current = VIEWER;
+    expect(await emailWeeklyUpdate()).toMatchObject({ ok: false });
+    expect(weeklyUpdateHtml("Leads update: x\n\n*Older pipeline*\n• <b>")).toContain("&lt;b&gt;");
+  });
+});

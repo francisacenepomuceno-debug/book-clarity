@@ -1,6 +1,10 @@
 import { db } from "@/lib/db";
-import { requirePermission } from "@/auth/permissions";
+import { randomUUID } from "node:crypto";
+import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { fmtDate } from "@/lib/format";
+import { sendNotice } from "@/notify/send";
+import { writeAudit } from "@/audit/log";
+import type { ActionResult } from "@/billing/discounts";
 
 /** Jose's recap, in the same order as the pinned "Leads updates" post in the WhatsApp group. */
 export type WeeklyData = {
@@ -48,4 +52,40 @@ export async function buildWeekly(now: Date = new Date()): Promise<WeeklyData> {
     partners: partners.map((p) => ({ name: p.name, leads: p._count.leads })),
     older: leads.filter((l) => l.stage === "NURTURE" || l.stage === "LOST").map((l) => ({ name: label(l), why: l.stage === "NURTURE" ? "nurture" : `lost${l.lostReason ? ` (${l.lostReason})` : ""}` })),
   };
+}
+
+const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The recap as an email body: section titles bold, one bullet per line. */
+export function weeklyUpdateHtml(text: string): string {
+  const blocks = text.split("\n\n").map((b, i) => {
+    const [head, ...rest] = b.split("\n");
+    if (i === 0) return `<p style="margin:0 0 16px;font-size:17px;font-weight:700">${esc(head)}</p>`;
+    const title = head.replace(/^\*|\*$/g, "");
+    return `<p style="margin:0 0 4px;font-weight:700">${esc(title)}</p><p style="margin:0 0 16px">${rest.map((r) => esc(r)).join("<br>")}</p>`;
+  });
+  return `<div style="font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#1b1f24;max-width:600px">${blocks.join("")}</div>`;
+}
+
+/** Emails the weekly recap to every Owner and the Super Admin (Jose, Albert and you). Each press sends a fresh copy. */
+export async function emailWeeklyUpdate(now: Date = new Date()): Promise<ActionResult<{ sent: number; total: number }>> {
+  let actor;
+  try {
+    actor = await requirePermission("leads.add");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false, error: "You don't have permission to do that." };
+    throw e;
+  }
+  const people = await db.user.findMany({ where: { role: { in: ["OWNER", "SUPER_ADMIN"] } }, orderBy: { name: "asc" } });
+  if (people.length === 0) return { ok: false, error: "No Owners to send it to." };
+  const text = weeklyUpdateText(await buildWeekly(now), now);
+  const html = weeklyUpdateHtml(text);
+  const batch = randomUUID();
+  let sent = 0;
+  for (const u of people) {
+    const r = await sendNotice({ key: `leads-weekly:${batch}:${u.id}`, kind: "leads_weekly", to: { name: u.name, email: u.email }, email: { subject: `Leads update: ${fmtDate(now)}`, html } });
+    if (r === "SENT") sent++;
+  }
+  await writeAudit({ actorId: actor.id, action: "leads_weekly_email", entity: "Lead", entityId: batch, after: { sent, total: people.length } });
+  return { ok: true, sent, total: people.length };
 }
