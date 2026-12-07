@@ -26,7 +26,7 @@ export function billedAtOf(inv: Stripe.Invoice): Date {
   return fromTs(t) ?? new Date();
 }
 
-export type PaidMethod = { type: "card" | "us_bank_account" | string; funding: string | null; chargeId: string | null; /** Stripe's processing fee on the charge, when known. */ feeCents?: number | null };
+export type PaidMethod = { type: "card" | "us_bank_account" | string; funding: string | null; chargeId: string | null; /** "Visa ending 4242", for the receipt. */ label?: string | null; /** Stripe's processing fee on the charge, when known. */ feeCents?: number | null };
 
 /** Upserts the portal's copy of a Stripe invoice. Returns null when the customer isn't a known client. */
 export async function upsertInvoiceFromStripe(

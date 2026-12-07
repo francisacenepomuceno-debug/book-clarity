@@ -187,3 +187,27 @@ export async function loadInvoiceHistory(since: string, deps: { stripe?: import(
   await writeAudit({ actorId: actor.id, action: "invoice_history_loaded", entity: "Setting", entityId: KEY, after: { since, ...r } });
   return { ok: true, summary };
 }
+
+/** Super Admin: creates receipts for every paid invoice that has none (no emails) and files a batch in Google Drive. Safe to repeat until nothing is waiting. */
+export async function fileReceiptsToDrive(): Promise<ActionResult<{ summary: string }>> {
+  const actor = await superAdmin();
+  if (!actor) return FORBIDDEN;
+  const { driveConfigured } = await import("@/drive/google");
+  if (!driveConfigured()) return { ok: false, error: "Google Drive isn't connected yet: add GOOGLE_SERVICE_ACCOUNT_JSON in Vercel (see the deploy guide, \"Receipts in Google Drive\")." };
+  const { backfillReceipts } = await import("@/receipts/issue");
+  const { fileWaitingReceipts } = await import("@/receipts/drive");
+  const created = await backfillReceipts();
+  const r = await fileWaitingReceipts(25);
+  return { ok: true, summary: `${created} receipt${created === 1 ? "" : "s"} created from past payments. ${r.filed} filed in Drive${r.failed ? `, ${r.failed} failed (see the list below)` : ""}. ${r.waiting} still waiting${r.waiting ? ": press the button again" : "."}` };
+}
+
+/** Receipts not yet in Drive, for the Launch page. */
+export async function receiptsStatus() {
+  const { driveConfigured } = await import("@/drive/google");
+  const [waiting, filed, errors] = await Promise.all([
+    db.receipt.count({ where: { driveUploadedAt: null } }),
+    db.receipt.count({ where: { driveUploadedAt: { not: null } } }),
+    db.receipt.findMany({ where: { driveUploadedAt: null, driveError: { not: null } }, orderBy: { createdAt: "desc" }, take: 5, select: { driveError: true, invoice: { select: { client: { select: { name: true, companyName: true } } } } } }),
+  ]);
+  return { configured: driveConfigured(), waiting, filed, errors: errors.map((e) => ({ client: e.invoice.client?.companyName || e.invoice.client?.name || "", error: e.driveError ?? "" })) };
+}

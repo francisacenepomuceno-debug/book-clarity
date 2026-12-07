@@ -1,8 +1,8 @@
 import { requirePermission } from "@/auth/permissions";
-import { launchStatus } from "@/settings/launch";
+import { launchStatus, receiptsStatus } from "@/settings/launch";
 import { fmtDate } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
-import { CardFeeForm, CheckToggle, HistoryForm, NoticesSwitch, PackageMatchForm } from "./Forms";
+import { CardFeeForm, CheckToggle, HistoryForm, NoticesSwitch, PackageMatchForm, ReceiptsForm } from "./Forms";
 
 export const dynamic = "force-dynamic";
 // Loading invoice history can take a few minutes on Vercel.
@@ -11,6 +11,7 @@ export const maxDuration = 300;
 export default async function LaunchPage() {
   const viewer = await requirePermission("settings.manage");
   const s = await launchStatus();
+  const rc = await receiptsStatus();
   const autoDone = s.automatic.filter((a) => a.ok).length;
   const manualDone = s.manual.filter((m) => m.done).length;
   return (
@@ -38,6 +39,13 @@ export default async function LaunchPage() {
           <h3>Invoice history</h3>
           <p className="muted">Copies your past Stripe invoices into the portal so Reports and "collected" totals have history. It only reads from Stripe, never changes it, and is safe to run again. Copied invoices never trigger reminders or suspension, and never earn commission (months already paid are set by the commission import).</p>
           <HistoryForm />
+        </section>
+
+        <section className="panel pad">
+          <h3>Payment receipts in Google Drive: {rc.configured ? <span className="s-CURRENT">connected</span> : <span className="s-PAST_DUE">not connected</span>}</h3>
+          <p className="muted">Every payment gets a receipt: emailed to the client (payments from now on) and filed as a PDF in that client's own folder in the "Client Receipts" Drive folder. {rc.filed} filed, {rc.waiting} waiting. Receipts that miss Drive are retried every day. This button also makes receipts for past payments (filed to Drive only, never emailed).</p>
+          {rc.errors.length > 0 && <ul className="plain">{rc.errors.map((e, i) => <li key={i} className="form-error">{e.client}: {e.error}</li>)}</ul>}
+          <ReceiptsForm />
         </section>
 
         <section className="panel pad">

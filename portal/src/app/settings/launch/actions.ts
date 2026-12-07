@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { loadInvoiceHistory, matchMissingPackages, type PackageMatchRow, setCardFee, setManualCheck, setNoticesOn, type CheckKey } from "@/settings/launch";
+import { fileReceiptsToDrive, loadInvoiceHistory, matchMissingPackages, type PackageMatchRow, setCardFee, setManualCheck, setNoticesOn, type CheckKey } from "@/settings/launch";
 
 export type LaunchResult = { ok?: boolean; error?: string };
 const done = (r: { ok: boolean; error?: string }): LaunchResult => {
@@ -37,4 +37,10 @@ export async function packageMatchAction(_: PackageMatchResult, f: FormData): Pr
   const r = await matchMissingPackages(mode);
   revalidatePath("/settings/launch");
   return r.ok ? { rows: r.rows, applied: r.applied, mode } : { error: r.error };
+}
+
+export async function receiptsAction(_: HistoryResult): Promise<HistoryResult> {
+  const r = await fileReceiptsToDrive();
+  revalidatePath("/settings/launch");
+  return r.ok ? { ok: true, summary: r.summary } : { error: r.error };
 }

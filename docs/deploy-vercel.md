@@ -105,6 +105,22 @@ It is designed to be safe on live data:
 - Copied invoices never earn commission or count toward a client's 12 commission months; months paid before the portal are entered on each client ("months before the portal") instead.
 - Clients who have left (all their subscriptions cancelled) are added as ended clients, so past revenue includes them. ACE's own Stripe customer is skipped.
 
+## 7c-2. Receipts in Google Drive
+
+Every payment gets a receipt: emailed to the client and filed as a PDF in that client's own folder inside the **Client Receipts** folder in Google Drive. The portal needs its own Google sign-in for this (a "service account"). Set it up once:
+
+1. Go to <https://console.cloud.google.com/>, create a project (any name, e.g. "Book Clarity Portal"), and under **APIs & Services → Library** enable the **Google Drive API**.
+2. **APIs & Services → Credentials → Create credentials → Service account**. Name it "Book Clarity receipts" and finish (no roles needed).
+3. Open the new service account → **Keys → Add key → Create new key → JSON**. A file downloads. Keep it private.
+4. In Vercel (Settings → Environment Variables), add **`GOOGLE_SERVICE_ACCOUNT_JSON`** and paste the **whole contents** of that JSON file. Redeploy.
+5. In Google Drive, open the **Client Receipts** folder → **Share**, and add the service account's email address (it looks like `book-clarity-receipts@your-project.iam.gserviceaccount.com`, and is in the JSON as `client_email`) as an **Editor**.
+6. Optional: `GOOGLE_DRIVE_RECEIPTS_FOLDER_ID` changes which folder receipts go in (the long ID at the end of the folder's link). If you leave it out, the portal uses the Client Receipts folder it was set up with.
+7. As the Super Admin, open **Launch → Payment receipts in Google Drive**. It should say **connected**. Press **Create and file past receipts** to make receipts for payments already in the portal (filed to Drive only, never emailed); press it again until nothing is waiting.
+
+New payments are filed the moment they're paid. If Google is down or not set up, the receipt is kept and the daily job files it later.
+
+**Turn off Stripe's own receipts** so clients don't get two: in Stripe, **Settings → Customer emails**, turn off **Successful payments**.
+
 ## 7d. Go-live: move existing clients in, then switch on
 
 Do these in order. Nothing here changes anything in Stripe. Client notices, automatic suspension of unpaid clients and the 3% card fee stay **off** until step 9.
