@@ -1,0 +1,106 @@
+import { can, requirePermission } from "@/auth/permissions";
+import { db } from "@/lib/db";
+import { PortalHeader } from "@/app/PortalHeader";
+import { listLeads, stageCounts, type LeadFilter } from "@/leads/queries";
+import { canWorkPipeline, getLeadSettings } from "@/leads/service";
+import { STAGES, STAGE_LABEL, SOURCE_LABEL, daysBetween } from "@/leads/domain";
+import { fmtDate } from "@/lib/format";
+import { AddLeadForm, BulkEmailForm, SettingsForm } from "./Forms";
+
+export const dynamic = "force-dynamic";
+
+type SP = { stage?: string; source?: string; partner?: string; website?: string; q?: string };
+const href = (sp: SP, change: Partial<SP>) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...sp, ...change })) if (v) q.set(k, v);
+  return `/leads${q.toString() ? `?${q}` : ""}`;
+};
+
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<SP> }) {
+  const viewer = await requirePermission("leads.view");
+  const sp = await searchParams;
+  const filter: LeadFilter = { stage: sp.stage, source: sp.source, partnerId: sp.partner, website: sp.website === "yes" || sp.website === "no" ? sp.website : undefined, q: sp.q };
+  const [leads, counts, settings, partners] = await Promise.all([listLeads(filter), stageCounts(), getLeadSettings(), db.referralPartner.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } })]);
+  const work = canWorkPipeline(viewer, settings);
+  const canAdd = can(viewer.role, "leads.add");
+  const superAdmin = can(viewer.role, "settings.manage");
+  const owner = settings.ownerUserId ? await db.user.findUnique({ where: { id: settings.ownerUserId }, select: { name: true } }) : null;
+  const [users, execs] = superAdmin ? await Promise.all([db.user.findMany({ where: { role: { in: ["OWNER", "SUPER_ADMIN"] } }, orderBy: { name: "asc" }, select: { id: true, name: true } }), db.executive.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } })]) : [[], []];
+  const now = new Date();
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const filtered = !!(sp.stage || sp.source || sp.partner || sp.website || sp.q);
+  return (
+    <>
+      <PortalHeader role={viewer.role} viewerName={viewer.name} />
+      <main>
+        <p><a href="/">← All clients</a></p>
+        <h2>Leads</h2>
+        <p className="muted">The sales pipeline in front of onboarding. {owner ? <>{owner.name} works the pipeline; everyone with access can see it.</> : "Any Owner can work the pipeline until the Super Admin picks an owner."} <a href="/leads/weekly">Weekly update</a> · <a href="/leads/partners">Referral partners</a> · <a href="/leads/profile">Ideal lead profile</a></p>
+        {canAdd && (
+          <section className="panel pad">
+            <h3>Add a lead</h3>
+            <p className="muted">An email or a phone number is needed. Leads from the lead finder must have both, and a website is welcome but optional.</p>
+            <AddLeadForm partners={partners.map((p) => ({ id: p.id, name: p.name }))} />
+          </section>
+        )}
+        <section className="panel pad">
+          <h3>Pipeline: {total} lead{total === 1 ? "" : "s"}</h3>
+          <div className="strip">
+            {STAGES.map((s) => (
+              <a key={s.key} href={href(sp, { stage: sp.stage === s.key ? undefined : s.key })} className={`stage${sp.stage === s.key ? " on" : ""}`} title={s.help}>
+                <div className="l">{s.label}</div><div className="n">{counts[s.key] ?? 0}</div>
+              </a>
+            ))}
+          </div>
+          <div className="chips">
+            <a className={`chip${!filtered ? " on" : ""}`} href="/leads">All</a>
+            <a className={`chip${sp.stage === "active" ? " on" : ""}`} href={href(sp, { stage: sp.stage === "active" ? undefined : "active" })}>Being worked</a>
+            {(["MANUAL", "PARTNER", "BOT"] as const).map((k) => <a key={k} className={`chip${sp.source === k ? " on" : ""}`} href={href(sp, { source: sp.source === k ? undefined : k })}>{SOURCE_LABEL[k]}</a>)}
+            <a className={`chip${sp.website === "yes" ? " on" : ""}`} href={href(sp, { website: sp.website === "yes" ? undefined : "yes" })}>Has a website</a>
+            <a className={`chip${sp.website === "no" ? " on" : ""}`} href={href(sp, { website: sp.website === "no" ? undefined : "no" })}>No website</a>
+            <form action="/leads" style={{ marginLeft: "auto" }}>
+              {Object.entries(sp).filter(([k, v]) => v && k !== "q").map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+              <input name="q" defaultValue={sp.q} placeholder="Search name, company, email, phone" />
+            </form>
+          </div>
+          {leads.length === 0 ? <p className="muted">No leads match.</p> : (
+            <table className="pipeline-table">
+              <thead><tr><th>Lead</th><th>Contact</th><th>Website</th><th>Source</th><th>Stage</th><th>In stage</th><th>Follow up</th></tr></thead>
+              <tbody>
+                {leads.map((l) => {
+                  const days = daysBetween(l.stageChangedAt, now);
+                  const overdue = l.nextFollowUpOn && l.nextFollowUpOn <= now && l.stage !== "LOST" && l.stage !== "COMMITTED";
+                  return (
+                    <tr key={l.id}>
+                      <td><a href={`/leads/${l.id}`}><strong>{l.companyName || l.contactName}</strong></a>{l.companyName && <div>{l.contactName}</div>}</td>
+                      <td>{l.email ?? "—"}<div className="muted">{l.phone ?? ""}</div></td>
+                      <td>{l.website ? <a href={l.website} target="_blank" rel="noreferrer">{l.website.replace(/^https?:\/\//, "")}</a> : <span className="muted">none</span>}</td>
+                      <td>{SOURCE_LABEL[l.source]}{l.partner && <div className="muted">{l.partner.name}</div>}{l.sourceTag && !l.partner && <div className="muted">{l.sourceTag}</div>}</td>
+                      <td>{STAGE_LABEL[l.stage]}{l.stage === "LOST" && l.lostReason && <div className="muted">{l.lostReason}</div>}{l.convertedClientId && <div className="muted">client</div>}</td>
+                      <td>{days === 0 ? "today" : `${days}d`}</td>
+                      <td>{l.nextFollowUpOn ? <span className={overdue ? "days bad" : undefined}>{fmtDate(l.nextFollowUpOn)}</span> : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </section>
+        {work && leads.some((l) => l.email) && (
+          <section className="panel pad">
+            <h3>Email these leads</h3>
+            <p className="muted">Sends one email to everyone in the list above who has an email address (use the filters to narrow it). It goes out through GHL like every other notice, and only when Client notices are on.</p>
+            <BulkEmailForm filter={{ stage: sp.stage, source: sp.source, partnerId: sp.partner, website: sp.website, q: sp.q }} count={leads.filter((l) => l.email && !l.convertedClientId).length} />
+          </section>
+        )}
+        {superAdmin && (
+          <section className="panel pad">
+            <h3>Who owns the pipeline</h3>
+            <p className="muted">The owner moves leads, edits them and hands them to onboarding. Everyone else with access can look and leave notes. New leads get the owner's commission as default: 10% for the owner alone, or 5% each when a referral partner sent the lead.</p>
+            <SettingsForm users={users} execs={execs} ownerUserId={settings.ownerUserId ?? ""} ownerExecutiveId={settings.ownerExecutiveId ?? ""} />
+          </section>
+        )}
+      </main>
+    </>
+  );
+}

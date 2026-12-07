@@ -1,0 +1,83 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { LeadStage } from "@prisma/client";
+import { addLead, addLeadNote, convertLead, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
+import { addPartner, setPartnerActive } from "@/leads/partners";
+import { emailLeads } from "@/leads/bulk";
+import { STAGES } from "@/leads/domain";
+
+export type LeadFormResult = { ok?: boolean; error?: string; id?: string; message?: string; warning?: string; url?: string };
+const str = (v: FormDataEntryValue | null) => String(v ?? "").trim();
+const done = (path = "/leads"): LeadFormResult => { revalidatePath(path); return { ok: true }; };
+const stageOf = (v: FormDataEntryValue | null): LeadStage | null => (STAGES.some((s) => s.key === v) ? (v as LeadStage) : null);
+
+export async function addLeadAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const r = await addLead({ contactName: str(f.get("contactName")), companyName: str(f.get("companyName")) || null, email: str(f.get("email")) || null, phone: str(f.get("phone")) || null, website: str(f.get("website")) || null, partnerId: str(f.get("partnerId")) || null, sourceTag: str(f.get("sourceTag")) || null, note: str(f.get("note")) || null });
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/leads");
+  return { ok: true, id: r.leadId };
+}
+
+export async function moveStageAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const to = stageOf(f.get("stage"));
+  if (!to) return { error: "Pick a stage." };
+  const r = await moveLeadStage(str(f.get("leadId")), to, { reason: str(f.get("reason")), note: str(f.get("note")) });
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/leads");
+  revalidatePath(`/leads/${str(f.get("leadId"))}`);
+  return { ok: true, message: r.nurture === "enrolled" ? "Moved, and signed up for the nurture follow-up." : r.nurture === "removed" ? "Moved, and taken out of the nurture follow-up." : r.nurture === "failed" ? "Moved, but the nurture follow-up couldn't be updated in GHL." : undefined };
+}
+
+export async function addNoteAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const r = await addLeadNote(str(f.get("leadId")), str(f.get("text")));
+  if (!r.ok) return { error: r.error };
+  return done(`/leads/${str(f.get("leadId"))}`);
+}
+
+export async function updateLeadAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const shares: { executiveId: string; ratePercent: number }[] = [];
+  for (const i of [1, 2, 3]) {
+    const executiveId = str(f.get(`exec${i}`));
+    const pct = str(f.get(`rate${i}`));
+    if (executiveId && pct) shares.push({ executiveId, ratePercent: Number(pct) });
+  }
+  if (shares.some((s) => !Number.isFinite(s.ratePercent))) return { error: "Enter commission rates as numbers, such as 5." };
+  const r = await updateLead(str(f.get("leadId")), { contactName: str(f.get("contactName")), companyName: str(f.get("companyName")) || null, email: str(f.get("email")) || null, phone: str(f.get("phone")) || null, website: str(f.get("website")) || null, nextFollowUpOn: str(f.get("nextFollowUpOn")) || null, discountNote: str(f.get("discountNote")) || null, shares });
+  if (!r.ok) return { error: r.error };
+  return done(`/leads/${str(f.get("leadId"))}`);
+}
+
+export async function convertLeadAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const r = await convertLead(str(f.get("leadId")), str(f.get("packageId")) || null);
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/leads");
+  revalidatePath("/onboarding");
+  return { ok: true, url: r.url, warning: r.warning };
+}
+
+export async function addPartnerAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const r = await addPartner({ name: str(f.get("name")), email: str(f.get("email")), phone: str(f.get("phone")), executiveId: str(f.get("executiveId")), notes: str(f.get("notes")) });
+  if (!r.ok) return { error: r.error };
+  return done("/leads/partners");
+}
+
+export async function togglePartnerAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const r = await setPartnerActive(str(f.get("partnerId")), f.get("active") === "1");
+  if (!r.ok) return { error: r.error };
+  return done("/leads/partners");
+}
+
+export async function leadSettingsAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const r = await setLeadSettings({ ownerUserId: str(f.get("ownerUserId")) || null, ownerExecutiveId: str(f.get("ownerExecutiveId")) || null });
+  if (!r.ok) return { error: r.error };
+  return done();
+}
+
+export async function bulkEmailAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  if (f.get("confirm") !== "1") return { error: "Tick the box to confirm you want to email this whole list." };
+  const r = await emailLeads({ stage: str(f.get("stage")) || undefined, source: str(f.get("source")) || undefined, partnerId: str(f.get("partnerId")) || undefined, website: f.get("website") === "yes" || f.get("website") === "no" ? (f.get("website") as "yes" | "no") : undefined, q: str(f.get("q")) || undefined }, { subject: str(f.get("subject")), message: str(f.get("message")) });
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/leads");
+  return { ok: true, message: `Emailed ${r.sent} of ${r.total} lead${r.total === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} skipped: notices are off, or GHL isn't connected)` : ""}.` };
+}

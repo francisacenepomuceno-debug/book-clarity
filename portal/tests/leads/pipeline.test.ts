@@ -1,0 +1,241 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { db } from "@/lib/db";
+import { addLead, addLeadNote, convertLead, createLeadRecord, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
+import { addPartner, partnerForToken, referralUrl, submitReferral } from "@/leads/partners";
+import { ingestBotLeads } from "@/leads/intake";
+import { emailLeads } from "@/leads/bulk";
+import { buildWeekly } from "@/leads/weekly";
+import { resetDb } from "../helpers/db";
+
+const sessionRef: { current: unknown } = { current: null };
+vi.mock("@/auth/current", () => ({ getCurrentSession: async () => sessionRef.current }));
+vi.mock("next/navigation", () => ({ redirect: (u: string) => { throw new Error(`REDIRECT:${u}`); } }));
+const sent = vi.hoisted(() => ({ list: [] as { key: string; kind: string; to: { email?: string | null }; email?: { subject: string; html: string } }[] }));
+vi.mock("@/notify/send", () => ({ sendNotice: vi.fn(async (n: (typeof sent.list)[number]) => { sent.list.push(n); return "SENT"; }) }));
+const ghl = vi.hoisted(() => ({ added: [] as string[], removed: [] as string[], configured: true }));
+vi.mock("@/ghl/client", () => ({
+  ghlConfigured: () => ghl.configured,
+  ghlUpsertContact: vi.fn(async () => "ghl_contact_1"),
+  ghlAddToWorkflow: vi.fn(async (c: string, w: string) => { ghl.added.push(`${c}:${w}`); }),
+  ghlRemoveFromWorkflow: vi.fn(async (c: string, w: string) => { ghl.removed.push(`${c}:${w}`); }),
+}));
+
+const mk = (id: string, role: string, name: string) => ({ user: { id, email: `${id}@bc.test`, name, role, totpEnabled: true }, twoFactorVerified: true });
+const JOSE = mk("jose", "OWNER", "Jose Cortes");
+const ALBERT = mk("albert", "OWNER", "Albert Assad");
+const SUPER = mk("super", "SUPER_ADMIN", "Francis");
+const VIEWER = mk("viewer", "VIEWER", "Viewer");
+let joseExec: string;
+let albertExec: string;
+
+beforeEach(async () => {
+  await resetDb();
+  sent.list = []; ghl.added = []; ghl.removed = []; ghl.configured = true;
+  process.env.GHL_NURTURE_WORKFLOW_ID = "wf_nurture";
+  process.env.PORTAL_BASE_URL = "https://portal.test";
+  process.env.AUTH_SECRET = "test-secret-test-secret-test-secret";
+  for (const u of [JOSE, ALBERT, SUPER, VIEWER]) await db.user.create({ data: { id: u.user.id, email: u.user.email, name: u.user.name, role: u.user.role as never } });
+  joseExec = (await db.executive.create({ data: { name: "Jose" } })).id;
+  albertExec = (await db.executive.create({ data: { name: "Albert" } })).id;
+  sessionRef.current = SUPER;
+  await setLeadSettings({ ownerUserId: "jose", ownerExecutiveId: joseExec });
+  sessionRef.current = JOSE;
+});
+
+describe("adding leads and finding duplicates", () => {
+  it("needs a name and an email or phone, and never makes a duplicate of a lead or a client", async () => {
+    expect((await addLead({ contactName: "", email: "a@x.com" })).ok).toBe(false);
+    expect((await addLead({ contactName: "Maria" })).ok).toBe(false);
+    expect((await addLead({ contactName: "Maria", phone: "123" })).ok).toBe(false);
+    const first = await addLead({ contactName: "Maria Valle", companyName: "Valle Roofing", email: "Maria@Valle.com", phone: "(305) 555-0142" });
+    expect(first.ok).toBe(true);
+    const sameEmail = await addLead({ contactName: "Someone", email: "maria@valle.com" });
+    expect(sameEmail).toEqual({ ok: false, error: "Already a lead: Valle Roofing." });
+    expect((await addLead({ contactName: "Someone", phone: "305-555-0142" })).ok).toBe(false);
+    await db.client.create({ data: { name: "Nathan", companyName: "ideal siding", email: "n@ideal.com", phone: "(786) 555-0199", status: "CURRENT" } });
+    expect(await addLead({ contactName: "Nate", email: "N@ideal.com" })).toEqual({ ok: false, error: "Already a client: ideal siding." });
+    expect((await addLead({ contactName: "Nate", phone: "+1 786 555 0199" })).ok).toBe(false);
+  });
+
+  it("gives the pipeline owner's commission by default, and splits it 5% each for a partner's lead", async () => {
+    await db.referralPartner.create({ data: { name: "Albert", executiveId: albertExec } });
+    const partnerId = (await db.referralPartner.findFirstOrThrow()).id;
+    const a = await createLeadRecord({ contactName: "Direct Lead", email: "d@x.com", source: "MANUAL" });
+    const b = await createLeadRecord({ contactName: "Referred Lead", email: "r@x.com", source: "PARTNER", partnerId });
+    if (!a.ok || !b.ok) throw new Error("not created");
+    expect(a.lead.commissionShares).toEqual([{ executiveId: joseExec, ratePercent: 10 }]);
+    expect(a.lead.stage).toBe("NEW_LEAD");
+    expect(a.lead.ownerUserId).toBe("jose");
+    expect(b.lead.commissionShares).toEqual([{ executiveId: joseExec, ratePercent: 5 }, { executiveId: albertExec, ratePercent: 5 }]);
+    expect(b.lead.stage).toBe("PENDING_INTRO");
+  });
+});
+
+describe("who can work the pipeline", () => {
+  it("lets Jose and the Super Admin move leads; Albert and viewers can only look (Albert can add and note)", async () => {
+    const id = ((await addLead({ contactName: "Maria", email: "m@x.com" })) as { leadId: string }).leadId;
+    sessionRef.current = ALBERT;
+    expect((await moveLeadStage(id, "DISCOVERY")).ok).toBe(false);
+    expect((await updateLead(id, { contactName: "Maria", companyName: null, email: "m@x.com", phone: null, website: null, nextFollowUpOn: null, discountNote: null, shares: [] })).ok).toBe(false);
+    expect((await addLeadNote(id, "Met at the chamber event")).ok).toBe(true);
+    expect((await addLead({ contactName: "Albert's lead", email: "al@x.com" })).ok).toBe(true);
+    sessionRef.current = VIEWER;
+    expect((await addLeadNote(id, "x")).ok).toBe(false);
+    expect((await addLead({ contactName: "No", email: "no@x.com" })).ok).toBe(false);
+    sessionRef.current = SUPER;
+    expect((await moveLeadStage(id, "DISCOVERY")).ok).toBe(true);
+    sessionRef.current = JOSE;
+    expect((await moveLeadStage(id, "PROPOSAL_SENT")).ok).toBe(true);
+    expect((await db.lead.findUniqueOrThrow({ where: { id } })).stage).toBe("PROPOSAL_SENT");
+  });
+});
+
+describe("stages", () => {
+  it("records every move, needs a reason for Lost, and stamps when it was committed", async () => {
+    const id = ((await addLead({ contactName: "Maria", email: "m@x.com" })) as { leadId: string }).leadId;
+    expect(await moveLeadStage(id, "LOST")).toEqual({ ok: false, error: expect.stringMatching(/why/i) });
+    expect((await moveLeadStage(id, "LOST", { reason: "Went with someone else" })).ok).toBe(true);
+    expect((await db.lead.findUniqueOrThrow({ where: { id } })).lostReason).toBe("Went with someone else");
+    expect(ghl.added).toEqual([]);
+    expect((await moveLeadStage(id, "COMMITTED")).ok).toBe(true);
+    const lead = await db.lead.findUniqueOrThrow({ where: { id }, include: { events: true } });
+    expect(lead.lostReason).toBeNull();
+    expect(lead.committedAt).not.toBeNull();
+    expect(lead.events.filter((e) => e.kind === "STAGE")).toHaveLength(2);
+  });
+
+  it("signs a 'not now' lead up for the GHL follow-up, and takes them out when they are worked again", async () => {
+    const id = ((await addLead({ contactName: "Maria", email: "m@x.com", phone: "305-555-0142" })) as { leadId: string }).leadId;
+    const r = await moveLeadStage(id, "LOST", { reason: "Not now" });
+    expect(r).toEqual({ ok: true, nurture: "enrolled" });
+    expect(ghl.added).toEqual(["ghl_contact_1:wf_nurture"]);
+    expect((await db.lead.findUniqueOrThrow({ where: { id } })).nurtureEnrolledAt).not.toBeNull();
+    const back = await moveLeadStage(id, "DISCOVERY");
+    expect(back).toEqual({ ok: true, nurture: "removed" });
+    expect(ghl.removed).toEqual(["ghl_contact_1:wf_nurture"]);
+    expect((await db.lead.findUniqueOrThrow({ where: { id } })).nurtureEnrolledAt).toBeNull();
+    await moveLeadStage(id, "NURTURE");
+    expect(ghl.added).toHaveLength(2);
+  });
+
+  it("still moves the lead when the nurture workflow isn't set up", async () => {
+    delete process.env.GHL_NURTURE_WORKFLOW_ID;
+    const id = ((await addLead({ contactName: "Maria", email: "m@x.com" })) as { leadId: string }).leadId;
+    expect((await moveLeadStage(id, "NURTURE")).ok).toBe(true);
+    expect(ghl.added).toEqual([]);
+  });
+});
+
+describe("handing a committed lead to onboarding", () => {
+  it("creates the client, sends the link, and sets the commission split on the client", async () => {
+    await db.referralPartner.create({ data: { name: "Albert", executiveId: albertExec } });
+    const partnerId = (await db.referralPartner.findFirstOrThrow()).id;
+    const r = await createLeadRecord({ contactName: "Maria Valle", companyName: "Valle Roofing", email: "maria@valle.com", phone: "305-555-0142", source: "PARTNER", partnerId });
+    if (!r.ok) throw new Error("x");
+    const out = await convertLead(r.lead.id, null);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.warning).toBeUndefined();
+    const client = await db.client.findUniqueOrThrow({ where: { id: out.clientId } });
+    expect(client.companyName).toBe("Valle Roofing");
+    expect(client.email).toBe("maria@valle.com");
+    const shares = await db.commissionShare.findMany({ where: { clientId: client.id } });
+    expect(shares.map((s) => [s.executiveId, s.rateBp]).sort()).toEqual([[albertExec, 500], [joseExec, 500]].sort());
+    const lead = await db.lead.findUniqueOrThrow({ where: { id: r.lead.id } });
+    expect(lead.convertedClientId).toBe(client.id);
+    expect(lead.stage).toBe("COMMITTED");
+    expect(sent.list.some((n) => n.to.email === "maria@valle.com")).toBe(true);
+    expect((await convertLead(r.lead.id, null)).ok).toBe(false);
+    expect((await moveLeadStage(r.lead.id, "LOST", { reason: "x" })).ok).toBe(false);
+  });
+
+  it("needs an email, refuses existing clients, and is for the pipeline owner only", async () => {
+    const noEmail = await createLeadRecord({ contactName: "Phone Only", phone: "305-555-0100", source: "MANUAL" });
+    if (!noEmail.ok) throw new Error("x");
+    expect(await convertLead(noEmail.lead.id, null)).toEqual({ ok: false, error: expect.stringMatching(/email/i) });
+    const ok = await createLeadRecord({ contactName: "Maria", email: "m@x.com", source: "MANUAL" });
+    if (!ok.ok) throw new Error("x");
+    sessionRef.current = ALBERT;
+    expect((await convertLead(ok.lead.id, null)).ok).toBe(false);
+    expect(await db.client.count()).toBe(0);
+  });
+});
+
+describe("the lead-finder bot", () => {
+  it("accepts leads with a mobile and an email, with or without a website, and rejects the rest", async () => {
+    const res = await ingestBotLeads([
+      { externalId: "1", companyName: "Valle Roofing", contactName: "Maria", email: "maria@valle.com", phone: "(305) 555-0142", phoneType: "mobile", website: "valleroofing.com" },
+      { externalId: "2", companyName: "No Site Co", email: "owner@nosite.com", phone: "305-555-0143" },
+      { externalId: "3", companyName: "No Phone", email: "x@y.com" },
+      { externalId: "4", companyName: "No Email", phone: "305-555-0144" },
+      { externalId: "5", companyName: "Landline Inc", email: "l@landline.com", phone: "305-555-0145", phoneType: "landline" },
+      { externalId: "6", companyName: "Bad Site", email: "b@bad.com", phone: "305-555-0146", website: "not a site" },
+      { externalId: "7", companyName: "Dup", email: "maria@valle.com", phone: "305-555-0150" },
+    ]);
+    expect(res.map((r) => r.status)).toEqual(["created", "created", "rejected", "rejected", "rejected", "rejected", "duplicate"]);
+    expect(res[2].reason).toMatch(/mobile/i);
+    expect(res[3].reason).toMatch(/email/i);
+    expect(res[4].reason).toMatch(/landline/i);
+    const leads = await db.lead.findMany({ orderBy: { createdAt: "asc" } });
+    expect(leads).toHaveLength(2);
+    expect(leads[0]).toMatchObject({ source: "BOT", website: "https://valleroofing.com", externalId: "1", sourceTag: "lead-finder", stage: "NEW_LEAD" });
+    expect(leads[1].website).toBeNull();
+    expect(sent.list.filter((n) => n.kind === "lead_new").map((n) => n.to.email)).toEqual(["jose@bc.test", "jose@bc.test"]);
+  });
+
+  it("skips a lead it already received, even with a different email", async () => {
+    await ingestBotLeads([{ externalId: "9", companyName: "A", email: "a@a.com", phone: "305-555-0101" }]);
+    const again = await ingestBotLeads([{ externalId: "9", companyName: "A", email: "other@a.com", phone: "305-555-0199" }]);
+    expect(again[0].status).toBe("duplicate");
+    expect(await db.lead.count()).toBe(1);
+  });
+});
+
+describe("referral partners and their links", () => {
+  it("turns a partner's link into a lead credited to them, and ignores bad or switched-off links", async () => {
+    sessionRef.current = SUPER;
+    expect((await addPartner({ name: "Albert", executiveId: albertExec })).ok).toBe(true);
+    expect((await addPartner({ name: "albert" })).ok).toBe(false);
+    const p = await db.referralPartner.findFirstOrThrow();
+    const token = referralUrl(p.id, "https://portal.test").split("/refer/")[1];
+    expect((await partnerForToken(token))?.name).toBe("Albert");
+    expect(await partnerForToken(`${p.id}.forged`)).toBeNull();
+    expect(await submitReferral(token, { contactName: "Pat Smith", email: "pat@x.com", phone: "305-555-0177" })).toEqual({ ok: true });
+    const lead = await db.lead.findFirstOrThrow();
+    expect(lead).toMatchObject({ source: "PARTNER", partnerId: p.id, stage: "PENDING_INTRO", sourceTag: "Referral link: Albert" });
+    // A known person looks the same to the sender: no way to learn who is already a client or lead.
+    expect(await submitReferral(token, { contactName: "Pat Again", email: "pat@x.com" })).toEqual({ ok: true });
+    expect(await db.lead.count()).toBe(1);
+    expect((await submitReferral(token, { contactName: "No Contact" })).ok).toBe(false);
+    expect((await submitReferral("bad.token", { contactName: "X", email: "x@x.com" })).ok).toBe(false);
+    await db.referralPartner.update({ where: { id: p.id }, data: { active: false } });
+    expect((await submitReferral(token, { contactName: "Late", email: "late@x.com" })).ok).toBe(false);
+  });
+});
+
+describe("bulk email and the weekly update", () => {
+  it("emails every lead in the filter that has an email, once, and notes it on the lead", async () => {
+    await createLeadRecord({ contactName: "Maria Valle", email: "m@x.com", source: "MANUAL" });
+    await createLeadRecord({ contactName: "Phone Only", phone: "305-555-0188", source: "MANUAL" });
+    await createLeadRecord({ contactName: "Pedro Ruiz", email: "p@x.com", source: "MANUAL", stage: "DISCOVERY" });
+    sent.list = [];
+    expect(await emailLeads({ stage: "NEW_LEAD" }, { subject: "", message: "" })).toEqual({ ok: false, error: expect.stringMatching(/subject/i) });
+    const r = await emailLeads({ stage: "NEW_LEAD" }, { subject: "Quick hello", message: "We help small businesses with their books." });
+    expect(r).toEqual({ ok: true, sent: 1, skipped: 0, total: 1 });
+    expect(sent.list.map((n) => n.to.email)).toEqual(["m@x.com"]);
+    expect(sent.list[0].email!.html).toContain("Hi Maria,");
+    sessionRef.current = ALBERT;
+    expect((await emailLeads({}, { subject: "x", message: "y" })).ok).toBe(false);
+  });
+
+  it("builds the recap from the pipeline", async () => {
+    const a = await createLeadRecord({ contactName: "Maria", companyName: "Valle Roofing", email: "m@x.com", source: "MANUAL" });
+    const b = await createLeadRecord({ contactName: "Pedro", email: "p@x.com", source: "MANUAL" });
+    if (!a.ok || !b.ok) throw new Error("x");
+    await moveLeadStage(a.lead.id, "PROPOSAL_SENT");
+    await addLeadNote(a.lead.id, "Wants 10% off");
+    const w = await buildWeekly(new Date());
+    expect(w.active).toEqual([{ name: "Valle Roofing (Maria)", stage: "proposal sent", note: "Wants 10% off" }]);
+    expect(w.pending.map((x) => x.name)).toEqual(["Pedro"]);
+  });
+});

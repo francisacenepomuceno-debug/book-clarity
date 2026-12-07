@@ -134,3 +134,22 @@ export async function ghlCreateAppointment(
   const r = await call<{ id: string; address?: string | null }>("/calendars/events/appointments", body, f);
   return { id: r.id, address: r.address ?? null };
 }
+
+/** Puts a contact into a GHL workflow (for example the lead nurture sequence). */
+export async function ghlAddToWorkflow(contactId: string, workflowId: string, f: typeof fetch = fetch): Promise<void> {
+  await call<unknown>(`/contacts/${encodeURIComponent(contactId)}/workflow/${encodeURIComponent(workflowId)}`, {}, f);
+}
+
+/** Takes a contact out of a GHL workflow. */
+export async function ghlRemoveFromWorkflow(contactId: string, workflowId: string, f: typeof fetch = fetch): Promise<void> {
+  const path = `/contacts/${encodeURIComponent(contactId)}/workflow/${encodeURIComponent(workflowId)}`;
+  const res = await f(`${BASE}${path}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${ghlToken()}`, Version: VERSION, Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new GhlError(res.status, `GHL ${path.split("?")[0]} failed (${res.status}): ${text.slice(0, 300)}`);
+  }
+}

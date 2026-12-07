@@ -1,0 +1,298 @@
+import type { Lead, LeadSource, LeadStage, Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
+import { ForbiddenError, requirePermission, type SessionUser } from "@/auth/permissions";
+import { writeAudit } from "@/audit/log";
+import { startOnboarding } from "@/onboarding/start";
+import { setClientCommission } from "@/commissions/splits";
+import type { ActionResult } from "@/billing/discounts";
+import { cleanEmail, cleanWebsite, defaultShares, isNotNow, phoneKey, validShares, STAGE_LABEL, type ShareInput } from "@/leads/domain";
+import { enrollInNurture, removeFromNurture } from "@/leads/nurture";
+import { notifyOwnerOfNewLead } from "@/leads/notify";
+
+const SETTING = "leads";
+const FORBIDDEN = { ok: false as const, error: "You don't have permission to do that." };
+
+export type LeadSettings = { ownerUserId: string | null; ownerExecutiveId: string | null };
+
+export async function getLeadSettings(): Promise<LeadSettings> {
+  const v = ((await db.setting.findUnique({ where: { key: SETTING } }))?.value ?? {}) as Partial<LeadSettings>;
+  return { ownerUserId: v.ownerUserId ?? null, ownerExecutiveId: v.ownerExecutiveId ?? null };
+}
+
+/** Super Admin: who owns the pipeline (works the leads) and which executive earns commission as that owner. */
+export async function setLeadSettings(i: LeadSettings): Promise<ActionResult> {
+  let actor: SessionUser;
+  try {
+    actor = await requirePermission("settings.manage");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return FORBIDDEN;
+    throw e;
+  }
+  if (i.ownerUserId && !(await db.user.findUnique({ where: { id: i.ownerUserId } }))) return { ok: false, error: "Choose the pipeline owner from the list." };
+  if (i.ownerExecutiveId && !(await db.executive.findUnique({ where: { id: i.ownerExecutiveId } }))) return { ok: false, error: "Choose the executive from the list." };
+  const before = await getLeadSettings();
+  await db.setting.upsert({ where: { key: SETTING }, create: { key: SETTING, value: i }, update: { value: i } });
+  await writeAudit({ actorId: actor.id, action: "lead_settings_set", entity: "Setting", entityId: SETTING, before, after: i });
+  return { ok: true };
+}
+
+/**
+ * Everyone allowed to see leads can look; only the pipeline owner (Jose) and the Super Admin move leads, change
+ * them or hand them to onboarding. With no owner chosen yet, any Owner can.
+ */
+export function canWorkPipeline(u: { id: string; role: string }, s: LeadSettings): boolean {
+  if (u.role === "SUPER_ADMIN") return true;
+  if (u.role !== "OWNER") return false;
+  return s.ownerUserId === null || s.ownerUserId === u.id;
+}
+
+export async function pipelineWorker(): Promise<SessionUser | null> {
+  try {
+    const u = await requirePermission("leads.add");
+    return canWorkPipeline(u, await getLeadSettings()) ? u : null;
+  } catch (e) {
+    if (e instanceof ForbiddenError) return null;
+    throw e;
+  }
+}
+
+export type Duplicate = { kind: "lead" | "client"; id: string; label: string };
+
+/** An existing lead or client with this email or phone. */
+export async function findDuplicate(i: { email: string | null; phoneKey: string | null }, exceptLeadId?: string): Promise<Duplicate | null> {
+  const ors: Prisma.LeadWhereInput[] = [];
+  if (i.email) ors.push({ email: { equals: i.email, mode: "insensitive" } });
+  if (i.phoneKey) ors.push({ phoneKey: i.phoneKey });
+  if (ors.length === 0) return null;
+  const lead = await db.lead.findFirst({ where: { OR: ors, ...(exceptLeadId ? { id: { not: exceptLeadId } } : {}) }, select: { id: true, contactName: true, companyName: true } });
+  if (lead) return { kind: "lead", id: lead.id, label: lead.companyName || lead.contactName };
+  const cors: Prisma.ClientWhereInput[] = [];
+  if (i.email) cors.push({ email: { equals: i.email, mode: "insensitive" } });
+  if (i.phoneKey) cors.push({ phone: { contains: i.phoneKey.slice(-4) } });
+  const clients = await db.client.findMany({ where: { OR: cors }, select: { id: true, name: true, companyName: true, email: true, phone: true, stripeSubscriptionId: true }, take: 25 });
+  const hit = clients.find((c) => (i.email && c.email?.toLowerCase() === i.email) || (i.phoneKey && phoneKey(c.phone) === i.phoneKey));
+  return hit ? { kind: "client", id: hit.stripeSubscriptionId ?? hit.id, label: hit.companyName || hit.name } : null;
+}
+
+export type NewLead = {
+  contactName: string;
+  companyName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  website?: string | null;
+  source: LeadSource;
+  sourceTag?: string | null;
+  externalId?: string | null;
+  partnerId?: string | null;
+  stage?: LeadStage;
+  note?: string | null;
+};
+
+/** Creates a lead (no permission check: callers decide who may). Never makes a duplicate. */
+export async function createLeadRecord(i: NewLead, author?: { id: string; name: string } | null): Promise<{ ok: true; lead: Lead } | { ok: false; error: string; duplicate?: Duplicate }> {
+  const contactName = i.contactName.trim().replace(/\s+/g, " ");
+  const email = cleanEmail(i.email);
+  const key = phoneKey(i.phone);
+  if (!contactName) return { ok: false, error: "Enter the contact's name." };
+  if (i.email?.trim() && !email) return { ok: false, error: "That email address doesn't look right." };
+  if (i.phone?.trim() && !key) return { ok: false, error: "Enter a 10-digit US phone number." };
+  if (!email && !key) return { ok: false, error: "Enter an email address or a phone number." };
+  const website = i.website?.trim() ? cleanWebsite(i.website) : null;
+  if (i.website?.trim() && !website) return { ok: false, error: "That website address doesn't look right." };
+  const dup = await findDuplicate({ email, phoneKey: key });
+  if (dup) return { ok: false, error: `Already ${dup.kind === "lead" ? "a lead" : "a client"}: ${dup.label}.`, duplicate: dup };
+  if (i.externalId && (await db.lead.findUnique({ where: { source_externalId: { source: i.source, externalId: i.externalId } } }))) return { ok: false, error: "Already received (same id)." };
+
+  const [settings, partner] = await Promise.all([getLeadSettings(), i.partnerId ? db.referralPartner.findUnique({ where: { id: i.partnerId } }) : null]);
+  if (i.partnerId && !partner) return { ok: false, error: "Choose the referral partner from the list." };
+  const shares = defaultShares({ ownerExecutiveId: settings.ownerExecutiveId, referrerExecutiveId: partner?.executiveId ?? null });
+  const lead = await db.lead.create({
+    data: {
+      stage: i.stage ?? (partner ? "PENDING_INTRO" : "NEW_LEAD"),
+      contactName,
+      companyName: i.companyName?.trim() || null,
+      email,
+      phone: key ? `${key.slice(0, 3)}-${key.slice(3, 6)}-${key.slice(6)}` : null,
+      phoneKey: key,
+      website,
+      source: i.source,
+      sourceTag: i.sourceTag?.trim() || null,
+      externalId: i.externalId?.trim() || null,
+      partnerId: partner?.id ?? null,
+      ownerUserId: settings.ownerUserId,
+      commissionShares: shares.length ? (shares as unknown as Prisma.InputJsonValue) : undefined,
+      events: { create: [{ kind: "CREATED", text: i.sourceTag?.trim() || null, authorId: author?.id ?? null, authorName: author?.name ?? null }, ...(i.note?.trim() ? [{ kind: "NOTE", text: i.note.trim().slice(0, 2000), authorId: author?.id ?? null, authorName: author?.name ?? null }] : [])] },
+    },
+  });
+  await notifyOwnerOfNewLead(lead, partner?.name ?? null).catch((e) => console.error("[leads] owner notice:", (e as Error).message));
+  return { ok: true, lead };
+}
+
+/** Staff: add a lead by hand (Albert's leads are tagged to his partner record). */
+export async function addLead(i: Omit<NewLead, "source"> & { partnerId?: string | null }): Promise<ActionResult<{ leadId: string }>> {
+  let actor: SessionUser;
+  try {
+    actor = await requirePermission("leads.add");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return FORBIDDEN;
+    throw e;
+  }
+  const r = await createLeadRecord({ ...i, source: i.partnerId ? "PARTNER" : "MANUAL" }, actor);
+  if (!r.ok) return { ok: false, error: r.error };
+  await writeAudit({ actorId: actor.id, action: "lead_added", entity: "Lead", entityId: r.lead.id, after: { source: r.lead.source } });
+  return { ok: true, leadId: r.lead.id };
+}
+
+const authorOf = (u: SessionUser) => ({ authorId: u.id, authorName: u.name });
+
+/** Moves a lead to another stage. Lost needs a reason; "not now" and Nurture start the follow-up sequence. */
+export async function moveLeadStage(leadId: string, to: LeadStage, i: { reason?: string; note?: string } = {}): Promise<ActionResult<{ nurture?: string }>> {
+  const actor = await pipelineWorker();
+  if (!actor) return FORBIDDEN;
+  const lead = await db.lead.findUnique({ where: { id: leadId } });
+  if (!lead) return { ok: false, error: "Lead not found." };
+  if (lead.convertedClientId) return { ok: false, error: "This lead already became a client. Follow them on the Onboarding page." };
+  if (lead.stage === to) return { ok: true };
+  const reason = i.reason?.trim() ?? "";
+  if (to === "LOST" && !reason) return { ok: false, error: "Say why this lead was lost (for example \"Not now\" or \"Went with someone else\")." };
+  const now = new Date();
+  const updated = await db.lead.update({
+    where: { id: leadId },
+    data: {
+      stage: to,
+      stageChangedAt: now,
+      lostReason: to === "LOST" ? reason.slice(0, 300) : null,
+      ...(to === "COMMITTED" && !lead.committedAt ? { committedAt: now } : {}),
+      events: { create: { kind: "STAGE", fromStage: lead.stage, toStage: to, text: [to === "LOST" ? reason : "", i.note?.trim()].filter(Boolean).join(" · ") || null, ...authorOf(actor) } },
+    },
+  });
+  let nurture: string | undefined;
+  if (to === "NURTURE" || (to === "LOST" && isNotNow(reason))) {
+    nurture = await enrollInNurture(updated);
+  } else if (updated.nurtureEnrolledAt && to !== "LOST") {
+    nurture = await removeFromNurture(updated);
+  }
+  if (nurture && nurture !== "not_set_up" && nurture !== "unchanged") await db.leadEvent.create({ data: { leadId, kind: "NURTURE", text: nurture, ...authorOf(actor) } });
+  await writeAudit({ actorId: actor.id, action: "lead_stage_changed", entity: "Lead", entityId: leadId, before: { stage: lead.stage }, after: { stage: to, reason: reason || null } });
+  return { ok: true, nurture };
+}
+
+/** Anyone who can add leads can leave a note (Albert too). */
+export async function addLeadNote(leadId: string, text: string): Promise<ActionResult> {
+  let actor: SessionUser;
+  try {
+    actor = await requirePermission("leads.add");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return FORBIDDEN;
+    throw e;
+  }
+  const clean = text.trim().slice(0, 2000);
+  if (!clean) return { ok: false, error: "Write the note first." };
+  if (!(await db.lead.findUnique({ where: { id: leadId }, select: { id: true } }))) return { ok: false, error: "Lead not found." };
+  await db.leadEvent.create({ data: { leadId, kind: "NOTE", text: clean, ...authorOf(actor) } });
+  await db.lead.update({ where: { id: leadId }, data: { updatedAt: new Date() } });
+  return { ok: true };
+}
+
+export type LeadEdit = {
+  contactName: string;
+  companyName: string | null;
+  email: string | null;
+  phone: string | null;
+  website: string | null;
+  nextFollowUpOn: string | null; // YYYY-MM-DD
+  discountNote: string | null;
+  shares: ShareInput[];
+};
+
+export async function updateLead(leadId: string, i: LeadEdit): Promise<ActionResult> {
+  const actor = await pipelineWorker();
+  if (!actor) return FORBIDDEN;
+  const lead = await db.lead.findUnique({ where: { id: leadId } });
+  if (!lead) return { ok: false, error: "Lead not found." };
+  const contactName = i.contactName.trim();
+  const email = cleanEmail(i.email);
+  const key = phoneKey(i.phone);
+  if (!contactName) return { ok: false, error: "Enter the contact's name." };
+  if (i.email?.trim() && !email) return { ok: false, error: "That email address doesn't look right." };
+  if (i.phone?.trim() && !key) return { ok: false, error: "Enter a 10-digit US phone number." };
+  if (!email && !key) return { ok: false, error: "Keep an email address or a phone number." };
+  const website = i.website?.trim() ? cleanWebsite(i.website) : null;
+  if (i.website?.trim() && !website) return { ok: false, error: "That website address doesn't look right." };
+  const bad = validShares(i.shares);
+  if (bad) return { ok: false, error: bad };
+  if (i.shares.length) {
+    const found = await db.executive.count({ where: { id: { in: i.shares.map((s) => s.executiveId) }, active: true } });
+    if (found !== i.shares.length) return { ok: false, error: "Pick the commission people from the list." };
+  }
+  const dup = await findDuplicate({ email, phoneKey: key }, leadId);
+  if (dup && dup.kind === "lead") return { ok: false, error: `Another lead already has that email or phone: ${dup.label}.` };
+  if (i.nextFollowUpOn && !/^\d{4}-\d{2}-\d{2}$/.test(i.nextFollowUpOn)) return { ok: false, error: "Pick a valid follow-up date." };
+  await db.lead.update({
+    where: { id: leadId },
+    data: {
+      contactName,
+      companyName: i.companyName?.trim() || null,
+      email,
+      phone: key ? `${key.slice(0, 3)}-${key.slice(3, 6)}-${key.slice(6)}` : null,
+      phoneKey: key,
+      website,
+      nextFollowUpOn: i.nextFollowUpOn ? new Date(`${i.nextFollowUpOn}T12:00:00Z`) : null,
+      discountNote: i.discountNote?.trim() || null,
+      commissionShares: i.shares.length ? (i.shares as unknown as Prisma.InputJsonValue) : (null as unknown as undefined),
+      events: { create: { kind: "EDITED", ...authorOf(actor) } },
+    },
+  });
+  await writeAudit({ actorId: actor.id, action: "lead_edited", entity: "Lead", entityId: leadId });
+  return { ok: true };
+}
+
+/**
+ * A committed lead becomes a client: the onboarding link is sent, and the lead's commission split is set on the
+ * client (the usual 10%, Jose alone or split with the referrer).
+ */
+export async function convertLead(leadId: string, packageId: string | null): Promise<ActionResult<{ clientId: string; url: string; warning?: string }>> {
+  const actor = await pipelineWorker();
+  if (!actor) return FORBIDDEN;
+  const lead = await db.lead.findUnique({ where: { id: leadId } });
+  if (!lead) return { ok: false, error: "Lead not found." };
+  if (lead.convertedClientId) return { ok: false, error: "This lead is already a client." };
+  if (!lead.email) return { ok: false, error: "Add the lead's email address first: the onboarding link is sent there." };
+  const dup = await findDuplicate({ email: lead.email, phoneKey: null });
+  if (dup?.kind === "client") return { ok: false, error: `${dup.label} is already a client with this email.` };
+  let started;
+  try {
+    started = await startOnboarding({ name: lead.contactName, companyName: lead.companyName, email: lead.email, phone: lead.phone, type: "DIRECT", packageId });
+  } catch (e) {
+    if (e instanceof ForbiddenError) return FORBIDDEN;
+    throw e;
+  }
+  if (!started.ok) return { ok: false, error: started.error };
+  const now = new Date();
+  const removed = await removeFromNurture(lead);
+  await db.lead.update({
+    where: { id: leadId },
+    data: {
+      convertedClientId: started.clientId,
+      stage: "COMMITTED",
+      stageChangedAt: now,
+      committedAt: lead.committedAt ?? now,
+      lostReason: null,
+      events: { create: { kind: "CONVERTED", text: removed === "removed" ? "Onboarding started; removed from nurture" : "Onboarding started", ...authorOf(actor) } },
+    },
+  });
+  let warning: string | undefined;
+  const shares = ((lead.commissionShares ?? []) as unknown as ShareInput[]) ?? [];
+  if (shares.length) {
+    try {
+      const r = await setClientCommission(started.clientId, { shares, effectiveFrom: now });
+      if (!r.ok) warning = `Onboarding started, but the commission split wasn't saved: ${r.error} Set it on the client page.`;
+    } catch (e) {
+      warning = `Onboarding started, but the commission split wasn't saved (${(e as Error).message}). Set it on the client page.`;
+    }
+  } else {
+    warning = "Onboarding started. No commission split was set on this lead: set who earns commission on the client page.";
+  }
+  await writeAudit({ actorId: actor.id, action: "lead_converted", entity: "Lead", entityId: leadId, after: { clientId: started.clientId, stage: STAGE_LABEL.COMMITTED } });
+  return { ok: true, clientId: started.clientId, url: started.url, ...(warning ? { warning } : {}) };
+}
