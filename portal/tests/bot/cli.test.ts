@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseArgs, pickRotation, run, TRADES } from "../../bot/lead-finder/cli";
+import { citiesFor, parseArgs, pickRotation, run, TRADES } from "../../bot/lead-finder/cli";
 
 describe("parseArgs", () => {
   it("defaults to discover, limit 50, no dry run", () => {
@@ -29,6 +29,17 @@ describe("pickRotation", () => {
       seen.add(k);
     }
     expect(seen.size).toBe(TRADES.length * 2);
+  });
+});
+
+describe("citiesFor", () => {
+  it("starts from a different city each 16-day cycle so repeats go deeper, and keeps every city", () => {
+    const day = (n: number) => new Date((16 * 1280 + n) * 86_400_000);
+    const a = citiesFor("FL", day(0));
+    const b = citiesFor("FL", day(16));
+    expect(a[0]).not.toBe(b[0]);
+    expect([...a].sort()).toEqual([...b].sort());
+    expect(citiesFor("FL", day(0))[0]).toBe(citiesFor("FL", day(15))[0]);
   });
 });
 

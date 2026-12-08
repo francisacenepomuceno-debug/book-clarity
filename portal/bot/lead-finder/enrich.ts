@@ -1,4 +1,4 @@
-import { extractContactName, extractEmails } from "./extract";
+import { extractContactName, extractEmails, isSameDomain } from "./extract";
 
 const UA = "BookClarityLeadFinder/1.0";
 const PAGES = ["/", "/contact", "/about"];
@@ -36,6 +36,7 @@ export async function enrichSite(website: string, fetchFn: typeof fetch = fetch)
     /* no robots.txt: allowed */
   }
   let contactName: string | undefined;
+  let fallback: string | undefined;
   for (const path of PAGES) {
     if (blocked.some((p) => path.startsWith(p))) continue;
     try {
@@ -44,10 +45,11 @@ export async function enrichSite(website: string, fetchFn: typeof fetch = fetch)
       const html = await r.text();
       contactName ??= extractContactName(html);
       const email = extractEmails(html, origin.hostname)[0];
-      if (email) return { email, ...(contactName ? { contactName } : {}) };
+      if (email && isSameDomain(email, origin.hostname)) return { email, ...(contactName ? { contactName } : {}) };
+      fallback ??= email;
     } catch {
       /* timeout or network error: try the next page */
     }
   }
-  return contactName ? { contactName } : {};
+  return { ...(fallback ? { email: fallback } : {}), ...(contactName ? { contactName } : {}) };
 }

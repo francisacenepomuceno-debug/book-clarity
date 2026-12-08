@@ -41,4 +41,12 @@ describe("enrichSite", () => {
     await enrichSite("https://acme.com", f.fn);
     expect(f.calls.every((c) => c.ua === "BookClarityLeadFinder/1.0")).toBe(true);
   });
+  it("keeps reading pages when only an off-domain email is found, and prefers a same-domain one later", async () => {
+    const f = fakeFetch({ "/": { body: "acmeroofing@gmail.com" }, "/contact": { body: "owner@acmeroofing.com" } });
+    expect(await enrichSite("https://acmeroofing.com", f.fn)).toEqual({ email: "owner@acmeroofing.com" });
+  });
+  it("falls back to the off-domain email when no page has a same-domain one", async () => {
+    const f = fakeFetch({ "/": { body: "acmeroofing@gmail.com" } });
+    expect(await enrichSite("https://acmeroofing.com", f.fn)).toEqual({ email: "acmeroofing@gmail.com" });
+  });
 });

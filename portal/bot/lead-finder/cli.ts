@@ -20,6 +20,13 @@ export function pickRotation(today: Date): { trade: string; state: State } {
   return pairs[Math.floor(today.getTime() / 86_400_000) % pairs.length];
 }
 
+/** The state's cities, started from a different one each 16-day cycle, so a repeated pair digs into new places. */
+export function citiesFor(state: State, today: Date): string[] {
+  const cities = DEFAULT_CITIES[state];
+  const offset = Math.floor(today.getTime() / 86_400_000 / (TRADES.length * STATES.length)) % cities.length;
+  return [...cities.slice(offset), ...cities.slice(0, offset)];
+}
+
 export function parseArgs(argv: string[], today: Date = new Date()): Args {
   const flag = (name: string) => {
     const i = argv.indexOf(`--${name}`);
@@ -49,7 +56,7 @@ export async function run(argv: string[], env: Record<string, string | undefined
     const tag = `lead-finder:${args.mode === "import-sellbird" ? "sellbird-" : ""}${args.trade.replace(/\s+/g, "-")}-${args.state}`.toLowerCase();
     let prospects: Prospect[];
     if (args.mode === "discover") {
-      const found = await discover({ trade: args.trade, state: args.state, cities: DEFAULT_CITIES[args.state], limit: args.limit, apiKey: env.GOOGLE_PLACES_API_KEY! }, fetchFn);
+      const found = await discover({ trade: args.trade, state: args.state, cities: citiesFor(args.state, new Date()), limit: args.limit, apiKey: env.GOOGLE_PLACES_API_KEY! }, fetchFn);
       found.sort((a, b) => Number(!!b.website) - Number(!!a.website));
       prospects = [];
       for (const p of found) {

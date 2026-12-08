@@ -22,7 +22,21 @@ describe("extractEmails", () => {
   });
 });
 
+describe("extractEmails: junk from page builders", () => {
+  it("drops Sentry/Wix DSN addresses", () => {
+    expect(extractEmails("https://605a1b2c3d4e5f60718293a4b5c6d7e8@sentry-next.wixpress.com/68 x@o1.ingest.sentry.io", "acme.com")).toEqual([]);
+  });
+  it("strips URL-encoded and JSON-escaped prefixes", () => {
+    expect(extractEmails("mailto:%20info@acme.com", "acme.com")).toEqual(["info@acme.com"]);
+    expect(extractEmails("\\u003einfo@acme.com", "acme.com")).toEqual(["info@acme.com"]);
+  });
+});
+
 describe("extractContactName", () => {
+  it("does not take navigation text as a name", () => {
+    expect(extractContactName("<a>Contact Us Today</a>")).toBeUndefined();
+    expect(extractContactName("<a>Contact Us</a><h1>Free Roof Quote</h1>")).toBeUndefined();
+  });
   it("reads a labelled owner or contact", () => {
     expect(extractContactName("<p>Owner: Jane Smith</p>")).toBe("Jane Smith");
     expect(extractContactName("<p>Contact Jane Smith today</p>")).toBe("Jane Smith");

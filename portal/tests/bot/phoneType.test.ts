@@ -28,4 +28,9 @@ describe("makePhoneLookup", () => {
     const boom = (async () => { throw new Error("down"); }) as unknown as typeof fetch;
     expect(await makePhoneLookup(env, boom)!("9045550100")).toBeUndefined();
   });
+  it("maps Twilio's VoIP and toll-free names to the ones the portal rejects", async () => {
+    expect(await makePhoneLookup(env, json({ line_type_intelligence: { type: "nonFixedVoip" } }))!("9045550100")).toBe("voip");
+    expect(await makePhoneLookup(env, json({ line_type_intelligence: { type: "fixedVoip" } }))!("9045550100")).toBe("voip");
+    expect(await makePhoneLookup(env, json({ line_type_intelligence: { type: "tollFree" } }))!("9045550100")).toBe("tollfree");
+  });
 });
