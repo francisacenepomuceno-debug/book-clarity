@@ -1,0 +1,5 @@
+﻿email,first_name,last_name,company_name,title,website,linkedin_url,industry,personalization,email_status,score,seniority,source,status,created_at
+jane@acmeroofing.com,Jane,Smith,"Acme Roofing, LLC",Owner,https://www.acmeroofing.com,,Roofing,"Line one
+line two",verified,80,owner,osm,new,2026-12-01
+bob@coolair.com,Bob,Lee,Cool Air HVAC,Manager,https://coolair.com,,HVAC,,risky,60,manager,osm,new,2026-12-01
+no@site.com,,,"Quote ""Co""",,,,,,verified,50,,osm,new,2026-12-01
