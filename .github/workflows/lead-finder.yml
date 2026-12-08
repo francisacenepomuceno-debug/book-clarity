@@ -1,0 +1,58 @@
+name: lead-finder
+on:
+  schedule:
+    - cron: "17 11 * * *" # daily; rotates through trade x state pairs
+  workflow_dispatch:
+    inputs:
+      trade:
+        description: "Trade, e.g. roofing (leave empty to use today's rotation)"
+        required: false
+      state:
+        description: "FL or GA (leave empty to use today's rotation)"
+        required: false
+      dry_run:
+        description: "Print what would be sent without sending"
+        type: boolean
+        default: false
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: portal
+    env:
+      GOOGLE_PLACES_API_KEY: ${{ secrets.GOOGLE_PLACES_API_KEY }}
+      LEADS_INTAKE_TOKEN: ${{ secrets.LEADS_INTAKE_TOKEN }}
+      PORTAL_URL: ${{ secrets.PORTAL_URL }}
+      TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+      TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          if [ -z "$GOOGLE_PLACES_API_KEY" ] || [ -z "$LEADS_INTAKE_TOKEN" ] || [ -z "$PORTAL_URL" ]; then
+            echo "Secrets not set yet; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.skip != 'true'
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip != 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - name: Install
+        if: steps.check.outputs.skip != 'true'
+        run: npm ci --ignore-scripts
+      - name: Find leads
+        if: steps.check.outputs.skip != 'true'
+        env:
+          TRADE: ${{ inputs.trade }}
+          STATE: ${{ inputs.state }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          if [ -n "$TRADE" ] && [ -n "$STATE" ]; then args+=(--trade "$TRADE" --state "$STATE"); else args+=(--rotate); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          npm run lead-finder -- "${args[@]}"
