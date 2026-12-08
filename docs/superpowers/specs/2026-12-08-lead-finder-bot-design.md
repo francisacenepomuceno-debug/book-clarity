@@ -14,6 +14,7 @@ Book Clarity has no paid prospecting tool (no Apollo). We want an automated bot 
 - No changes to the portal's intake rules, schema, or UI.
 - No scraping of Yelp, BBB or other sites whose terms forbid it. Directories can be added later as extra source modules returning the same lead shape.
 - No paid data providers (Apollo, Clay, Lusha).
+- Sellbird's cold-email, sending and reply features are never used (decided). Only its discovery/enrichment output is read.
 - No sending of texts or email from the bot. Outreach stays in the portal (nurture, "Client notices" gating).
 
 ## Anti-goals
@@ -38,6 +39,7 @@ Book Clarity has no paid prospecting tool (no Apollo). We want an automated bot 
   3. **Filter:** drop with a logged reason only if there is no email or no phone. A website is optional but preferred: it is the main source of emails, so businesses with one are enriched first and sent first, and the website is passed to the portal when present. A business with no website is still kept if an email is available from another source (the Places listing itself has none, so in practice these are rare).
   4. **Phone type:** optional Twilio Lookup, enabled only if its env vars are set; sets `phoneType` so the portal can reject landlines/VoIP. If not configured, `phoneType` is omitted and staff verify (**my call**, since you didn't pick; it avoids a paid service by default).
   5. **Send:** batches of up to 100 to the intake; print created / duplicate / rejected counts and reasons.
+- **Sellbird CSV import (optional second source):** `import-sellbird --file export.csv --trade roofing --state FL` reads the CSV from `sellbird export` (a separate Python/AGPL tool, run by hand; none of its code is copied into this repo), maps rows to the portal lead shape, applies the same filter (email and phone required, only addresses Sellbird marked deliverable), tags `sourceTag: "lead-finder:sellbird-<trade>-<state>"`, and sends through the same batch sender. Column mapping is confirmed against a real export; unknown columns are ignored.
 - `--dry-run` prints what would be sent and sends nothing.
 - Optional GitHub Actions workflow (manual trigger plus weekly schedule), reading secrets from repo secrets. Off until you add the secrets.
 
