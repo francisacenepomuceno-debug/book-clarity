@@ -1,4 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
+import { ForbiddenError, requirePermission } from "@/auth/permissions";
+import { writeAudit } from "@/audit/log";
 import { clientForStripe } from "@/clients/subscriptions";
 import type { Client } from "@prisma/client";
 import { inManualPipeline } from "@/onboarding/manual";
@@ -105,4 +108,44 @@ export async function runPaymentReminders(now: Date = new Date()): Promise<{ fol
     }
   }
   return { followUps, ownerAlerts };
+}
+
+export type ResendReminderResult = { ok: true; sentTo: string } | { ok: false; error: string };
+
+/**
+ * Staff button: sends the unpaid-invoice reminder again, right now. Each press uses a fresh key (a notice key sends
+ * once, even one recorded as skipped), so it always goes out. Goes to the client's latest unpaid monthly invoice with
+ * the same pay-with-a-new-method link. Still refuses clients who must not be chased (ended, paused, prepaid ACE, pays outside Stripe).
+ */
+export async function resendPaymentReminder(clientId: string, now: Date = new Date()): Promise<ResendReminderResult> {
+  let actor;
+  try {
+    actor = await requirePermission("ace.manage");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false, error: "Only Owners can resend payment reminders." };
+    throw e;
+  }
+  const client = await db.client.findUnique({ where: { id: clientId } });
+  if (!client) return { ok: false, error: "Client not found." };
+  if (!remindable(client, now)) return { ok: false, error: "This client can't be sent payment reminders right now (ended, paused, prepaid by ACE, or pays outside Stripe)." };
+  const inv = await db.invoice.findFirst({ where: { clientId, kind: "SUBSCRIPTION", status: "open" }, orderBy: { periodEnd: "desc" } });
+  if (!inv) return { ok: false, error: "There's no unpaid monthly invoice for this client." };
+  if (inv.processingSince) return { ok: false, error: "A bank payment for this invoice is already on its way." };
+  if (!client.email && !client.phone) return { ok: false, error: "This client has no email or phone on file." };
+  const days = inv.firstFailedAt ? Math.floor((now.getTime() - inv.firstFailedAt.getTime()) / DAY) : 0;
+  const t = templates.paymentFailed({
+    name: client.name,
+    amount: formatUsd(inv.totalCents - inv.amountPaidCents),
+    day: days >= 14 ? 14 : 3,
+    updateUrl: retryPaymentLink(inv.id, baseUrl()),
+    period: `${fmtDate(inv.periodStart)} – ${fmtDate(inv.periodEnd)}`,
+  });
+  const key = `failed-manual:${inv.id}:${randomUUID()}`;
+  const r = await sendNotice({ key, kind: "payment_reminder_manual", clientId: client.id, to: recipient(client), email: { subject: t.subject, html: t.html }, sms: t.sms });
+  if (r !== "SENT") {
+    const row = await db.notification.findUnique({ where: { key }, select: { error: true } });
+    return { ok: false, error: `Not sent${row?.error ? `: ${row.error}` : "."}` };
+  }
+  await writeAudit({ actorId: actor.id, action: "payment.reminder_resent", entity: "Client", entityId: client.id, after: { invoiceId: inv.id } });
+  return { ok: true, sentTo: [client.email, client.phone].filter(Boolean).join(" / ") };
 }

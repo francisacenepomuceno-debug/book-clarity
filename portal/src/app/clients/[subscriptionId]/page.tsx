@@ -13,6 +13,7 @@ import { NotesSection } from "./NotesSection";
 import { ImportedIntakeSection, OnboardingSection } from "./OnboardingSection";
 import { MergeSection } from "./MergeSection";
 import { SuspensionSection } from "./SuspensionSection";
+import { PaymentReminderSection } from "./PaymentReminderSection";
 import { PauseSection } from "./PauseSection";
 import { CancelSection } from "./CancelSection";
 import { PortalClientPage } from "./PortalClientPage";
@@ -195,6 +196,7 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
           <p className="muted">ACE client · prepaid until {fmtDate(client.acePrepaidUntil)}</p>
         )}
         {client && <SuspensionSection clientId={client.id} role={viewer.role} />}
+        {client && <PaymentReminderSection clientId={client.id} role={viewer.role} />}
         {client && <PauseSection clientId={client.id} role={viewer.role} />}
         {client && <CancelSection clientId={client.id} role={viewer.role} />}
         {client && <OnboardingSection clientId={client.id} role={viewer.role} />}
