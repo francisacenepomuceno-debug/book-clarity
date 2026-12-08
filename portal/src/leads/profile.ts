@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { requirePermission } from "@/auth/permissions";
+import { inTargetState, normalizeState } from "@/leads/domain";
 
 export type LeadProfile = {
   clients: number;
@@ -13,7 +14,7 @@ export type LeadProfile = {
 
 const STOP = new Set(["llc", "inc", "co", "corp", "company", "the", "and", "of", "services", "service", "group", "enterprises", "solutions", "ltd", "pllc", "lp", "pa", "dba"]);
 
-/** What the current clients have in common, to point the lead finder at the same kind of business. */
+/** What the current clients have in common, to point the lead finder at the same kind of business. States: FL and GA by name, any other state grouped as "Other". */
 export async function buildProfile(): Promise<LeadProfile> {
   await requirePermission("leads.view");
   const clients = await db.client.findMany({ where: { status: { in: ["CURRENT", "PAST_DUE", "UNPAID", "AT_RISK", "PREPAID_ACE", "ONBOARDING"] } }, include: { package: { select: { name: true, monthlyPriceCents: true } } } });
@@ -28,7 +29,7 @@ export async function buildProfile(): Promise<LeadProfile> {
     clients: clients.length,
     withPhoneAndEmail: clients.filter((c) => c.email && c.phone).length,
     byPackage: tally(clients.map((c) => c.package?.name)).map(([name, count]) => ({ name, count })),
-    byState: tally(clients.map((c) => c.billingState?.toUpperCase())).map(([state, count]) => ({ state, count })),
+    byState: tally(clients.map((c) => (c.billingState?.trim() ? (inTargetState(normalizeState(c.billingState)) ? normalizeState(c.billingState) : "Other") : null))).map(([state, count]) => ({ state, count })).sort((a, b) => Number(a.state === "Other") - Number(b.state === "Other")),
     keywords: tally(words).filter(([, n]) => n >= 2).slice(0, 12).map(([word, count]) => ({ word, count })),
     avgMonthlyCents: prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : null,
   };
