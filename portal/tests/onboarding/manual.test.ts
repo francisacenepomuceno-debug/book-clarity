@@ -70,3 +70,21 @@ describe("adding a client to the onboarding pipeline by hand", () => {
     expect(sent.list).toEqual([]);
   });
 });
+
+describe("an ACE client added to a slot", () => {
+  it("can go in the pipeline, skips the fee step, and finishes after intake and the call", async () => {
+    await db.client.update({ where: { id: clientId }, data: { type: "ACE", acePrepaidUntil: new Date("2027-06-07T23:59:59Z"), stripeCustomerId: null, stripeSubscriptionId: null } });
+    expect((await addToPipeline(clientId)).ok).toBe(true);
+    const o = await db.onboarding.findUniqueOrThrow({ where: { clientId } });
+    const steps: string[] = [];
+    for (;;) {
+      const r = await completeStepManually(o.id);
+      if (!r.ok) throw new Error(r.error);
+      steps.push(r.step);
+      if (r.next === "done") break;
+    }
+    expect(steps).toEqual(["details", "contract", "intake", "call"]);
+    expect(sent.list).toEqual([]);
+  });
+});
+

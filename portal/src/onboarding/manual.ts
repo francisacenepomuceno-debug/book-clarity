@@ -25,7 +25,6 @@ export async function addToPipeline(clientId: string): Promise<ActionResult<{ on
   const c = await db.client.findUnique({ where: { id: clientId }, include: { onboarding: true, package: true } });
   if (!c) return { ok: false, error: "Client not found." };
   if (c.endedAt) return { ok: false, error: "This client has ended." };
-  if (c.type === "ACE") return { ok: false, error: "ACE clients are onboarded from their ACE slot." };
   if (c.onboarding) return { ok: false, error: "This client is already in the onboarding pipeline." };
   const o = await db.onboarding.create({
     data: {
