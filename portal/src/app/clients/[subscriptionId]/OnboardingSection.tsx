@@ -36,11 +36,11 @@ export async function OnboardingSection({ clientId, role }: { clientId: string; 
   const owner = can(role, "discounts.apply");
   if (!o) {
     const c = await db.client.findUnique({ where: { id: clientId }, select: { type: true, endedAt: true } });
-    if (!owner || !c || c.type === "ACE" || c.endedAt) return null;
+    if (!owner || !c || c.endedAt) return null;
     return (
       <section className="panel pad">
         <h3>Onboarding</h3>
-        <p className="muted">This client isn't in the onboarding pipeline. If they were signed up outside the portal (DocuSign and Stripe by hand), add them: they start at "Not started", nothing is sent to them, and you mark each step done as it happens.</p>
+        <p className="muted">This client isn't in the onboarding pipeline. If they were signed up outside the portal (DocuSign and Stripe by hand), or they're an ACE client added to a slot, add them: they start at "Not started", nothing is sent to them, and you mark each step done as it happens.</p>
         <AddToPipelineButton clientId={clientId} />
       </section>
     );
