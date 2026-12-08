@@ -47,6 +47,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         <p><a href="/">← All clients</a></p>
         <h2>Onboarding</h2>
         {owner && <p><a href="/contracts">Signed agreements</a> · <a href="/settings/onboarding">Onboarding settings</a> (questionnaire, countersigner, booking link, signed-copy email, suspension)</p>}
+        {manage && <p><a href="/settings/import/intake">Import client intake answers</a> from the intake form spreadsheet</p>}
         {manage && (
         <section className="panel pad">
           <h3>New client</h3>
