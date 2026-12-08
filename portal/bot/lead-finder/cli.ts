@@ -10,9 +10,11 @@ import type { IntakeLead, Prospect } from "./types";
 
 export const TRADES = ["roofing", "hvac", "plumbing", "electrical", "landscaping", "painting", "pest control", "cleaning"];
 const STATES = ["FL", "GA"] as const;
+/** Most new leads one run adds to the portal. The daily job runs once a day, so this is the daily limit. */
+export const DAILY_LIMIT = 10;
 type State = (typeof STATES)[number];
 
-export type Args = { mode: "discover" | "import-sellbird"; trade: string; state: State; limit: number; dryRun: boolean; file?: string };
+export type Args = { mode: "discover" | "import-sellbird"; trade: string; state: State; limit: number; dryRun: boolean; maxNew: number; file?: string };
 
 /** The trade and state for a day: walks all trade x state pairs, one per UTC day. */
 export function pickRotation(today: Date): { trade: string; state: State } {
@@ -38,7 +40,7 @@ export function parseArgs(argv: string[], today: Date = new Date()): Args {
   if (!STATES.includes(picked.state as State)) throw new Error("--state must be FL or GA.");
   const file = flag("file");
   if (mode === "import-sellbird" && !file) throw new Error("import-sellbird needs --file <export.csv>.");
-  return { mode, trade: picked.trade, state: picked.state as State, limit: Number(flag("limit") ?? 50) || 50, dryRun: argv.includes("--dry-run"), ...(file ? { file } : {}) };
+  return { mode, trade: picked.trade, state: picked.state as State, limit: Number(flag("limit") ?? 50) || 50, dryRun: argv.includes("--dry-run"), maxNew: Number(flag("max-new") ?? DAILY_LIMIT) || DAILY_LIMIT, ...(file ? { file } : {}) };
 }
 
 type Deps = { fetchFn?: typeof fetch; log?: (msg: string) => void };
@@ -86,8 +88,9 @@ export async function run(argv: string[], env: Record<string, string | undefined
       for (const l of leads) log(`  ${l.companyName} <${l.email}> ${l.phone}${l.website ? ` ${l.website}` : ""}`);
       return 0;
     }
-    const s = await sendLeads(leads, { portalUrl: env.PORTAL_URL!, token: env.LEADS_INTAKE_TOKEN! }, fetchFn);
+    const s = await sendLeads(leads, { portalUrl: env.PORTAL_URL!, token: env.LEADS_INTAKE_TOKEN!, maxCreated: args.maxNew }, fetchFn);
     log(`Sent: created ${s.created}, duplicates ${s.duplicates}, rejected ${s.rejected}.`);
+    if (s.unsent) log(`Reached the limit of ${args.maxNew} new leads; ${s.unsent} found leads were left unsent.`);
     for (const [reason, n] of Object.entries(s.reasons)) log(`  rejected (${n}): ${reason}`);
     return 0;
   } catch (e) {

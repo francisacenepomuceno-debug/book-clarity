@@ -25,4 +25,4 @@ export type IntakeLead = {
   sourceTag: string;
 };
 
-export type SendSummary = { created: number; duplicates: number; rejected: number; reasons: Record<string, number> };
+export type SendSummary = { created: number; duplicates: number; rejected: number; reasons: Record<string, number>; unsent?: number };

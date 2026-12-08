@@ -48,4 +48,26 @@ describe("sendLeads", () => {
     expect(await sendLeads([], opts, f.fn)).toEqual({ created: 0, duplicates: 0, rejected: 0, reasons: {} });
     expect(f.calls.length).toBe(0);
   });
+
+  describe("maxCreated", () => {
+    it("sends only as many as are still wanted and stops once that many are created", async () => {
+      const f = fakePortal();
+      const r = await sendLeads(leads(25), { ...opts, maxCreated: 10 }, f.fn);
+      expect(f.calls.map((c) => c.body.leads.length)).toEqual([10]);
+      expect(r).toMatchObject({ created: 10, unsent: 15 });
+    });
+    it("lets duplicates and rejects not count, and keeps going until enough are created", async () => {
+      const f = fakePortal((n, body) => {
+        const results = body.leads.map((_, i) => (n === 1 && i < 4 ? { status: "duplicate" } : { status: "created" }));
+        return new Response(JSON.stringify({ created: results.filter((x) => x.status === "created").length, duplicates: results.filter((x) => x.status === "duplicate").length, rejected: 0, results }));
+      });
+      const r = await sendLeads(leads(25), { ...opts, maxCreated: 10 }, f.fn);
+      expect(f.calls.map((c) => c.body.leads.length)).toEqual([10, 4]);
+      expect(r).toMatchObject({ created: 10, duplicates: 4, unsent: 11 });
+    });
+    it("has no unsent count when everything was sent", async () => {
+      const r = await sendLeads(leads(5), { ...opts, maxCreated: 10 }, fakePortal().fn);
+      expect(r.unsent).toBeUndefined();
+    });
+  });
 });

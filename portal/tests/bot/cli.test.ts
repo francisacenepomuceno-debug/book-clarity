@@ -3,7 +3,7 @@ import { citiesFor, parseArgs, pickRotation, run, TRADES } from "../../bot/lead-
 
 describe("parseArgs", () => {
   it("defaults to discover, limit 50, no dry run", () => {
-    expect(parseArgs(["--trade", "roofing", "--state", "FL"])).toEqual({ mode: "discover", trade: "roofing", state: "FL", limit: 50, dryRun: false });
+    expect(parseArgs(["--trade", "roofing", "--state", "FL"])).toEqual({ mode: "discover", trade: "roofing", state: "FL", limit: 50, dryRun: false, maxNew: 10 });
   });
   it("parses import-sellbird", () => {
     expect(parseArgs(["import-sellbird", "--file", "x.csv", "--trade", "roofing", "--state", "GA", "--dry-run"])).toMatchObject({ mode: "import-sellbird", file: "x.csv", state: "GA", dryRun: true });
@@ -84,6 +84,23 @@ describe("run", () => {
     expect(intake).toHaveLength(1);
     expect(out.join("\n")).toMatch(/no email: 1/);
     expect(out.join("\n")).toMatch(/created 1/);
+  });
+  it("stops at 10 new leads by default, and --max-new changes the cap", async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i), displayName: { text: `Co ${i}` }, nationalPhoneNumber: "(904) 555-0100", websiteUri: `https://co${i}.test` }));
+    const calls: number[] = [];
+    const fn = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("places.googleapis.com")) return new Response(JSON.stringify({ places: many(30) }));
+      if (url.endsWith("/api/leads/intake")) { const b = JSON.parse(String(init?.body)); calls.push(b.leads.length); return new Response(JSON.stringify({ created: b.leads.length, duplicates: 0, rejected: 0, results: b.leads.map(() => ({ status: "created" })) })); }
+      return new Response(url.endsWith("robots.txt") ? "" : "hello@" + new URL(url).hostname, { headers: { "content-type": url.endsWith("robots.txt") ? "text/plain" : "text/html" } });
+    }) as unknown as typeof fetch;
+    const out: string[] = [];
+    await run(["--trade", "roofing", "--state", "FL", "--limit", "30"], env, { fetchFn: fn, log: (m) => out.push(m) });
+    expect(calls).toEqual([10]);
+    expect(out.join("\n")).toMatch(/limit of 10 new leads/i);
+    calls.length = 0;
+    await run(["--trade", "roofing", "--state", "FL", "--limit", "30", "--max-new", "4"], env, { fetchFn: fn, log: () => {} });
+    expect(calls).toEqual([4]);
   });
   it("names a missing env var without printing any secret value", async () => {
     const out: string[] = [];
