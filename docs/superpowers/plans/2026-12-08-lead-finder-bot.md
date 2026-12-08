@@ -195,16 +195,17 @@ Pure helpers `phoneKey`, `cleanEmail`, `cleanWebsite`, `normalizeState` are impo
 
 **Interfaces:**
 - Consumes: everything above.
-- Produces: `parseArgs(argv: string[]): { mode: "discover" | "import-sellbird"; trade: string; state: "FL" | "GA"; limit: number; dryRun: boolean; file?: string }` and `run(argv: string[], env: Record<string, string | undefined>, deps?: { fetchFn?: typeof fetch }): Promise<number>` (exit code).
+- Produces: `parseArgs(argv: string[], today?: Date): { mode: "discover" | "import-sellbird"; trade: string; state: "FL" | "GA"; limit: number; dryRun: boolean; file?: string }` and `pickRotation(today: Date): { trade: string; state: "FL" | "GA" }` (day-of-year index over `TRADES x ["FL","GA"]`, `TRADES = ["roofing","hvac","plumbing","electrical","landscaping","painting","pest control","cleaning"]`) and `run(argv: string[], env: Record<string, string | undefined>, deps?: { fetchFn?: typeof fetch }): Promise<number>` (exit code).
 
 - [ ] **Step 1: Write failing tests**:
+  - `--rotate` (no `--trade`/`--state`) uses `pickRotation(today)`; two consecutive days give different pairs and the cycle covers all 16 pairs.
   - `parseArgs(["--trade","roofing","--state","FL"])` defaults to `mode: "discover"`, `limit: 50`, `dryRun: false`; `import-sellbird --file x.csv --trade roofing --state GA` parses; a state other than FL/GA throws.
   - `run` with `--dry-run` and a fake fetch makes **no** call to the intake and prints a summary of what would be sent.
   - `run` returns `1` and prints which env var is missing (never its value) when `GOOGLE_PLACES_API_KEY`, `PORTAL_URL` or `LEADS_INTAKE_TOKEN` is absent.
   - Discovery path: prospects with websites are enriched and sent before those without; a drop reason summary is printed.
 - [ ] **Step 2: Run to confirm failure.**
 - [ ] **Step 3: Implement the CLI** (discover, enrich with the phone lookup if configured, filter with `toIntakeLead`, send). Write a README covering env vars, both commands, `--dry-run`, and the manual Sellbird export flow.
-- [ ] **Step 4: Add the workflow**: `workflow_dispatch` with `trade` and `state` inputs plus a weekly `schedule`; it runs `npm ci && npm run lead-finder` in `portal/` using repo secrets `GOOGLE_PLACES_API_KEY`, `LEADS_INTAKE_TOKEN`, `PORTAL_URL`; guard the scheduled run with `if: secrets.GOOGLE_PLACES_API_KEY != ''` so it stays inert until secrets exist.
+- [ ] **Step 4: Add the workflow**: `workflow_dispatch` with `trade` and `state` inputs plus a **daily** `schedule` (cron `17 11 * * *`, running `npm run lead-finder -- --rotate`); it runs `npm ci && npm run lead-finder` in `portal/` using repo secrets `GOOGLE_PLACES_API_KEY`, `LEADS_INTAKE_TOKEN`, `PORTAL_URL`; guard the scheduled run with `if: secrets.GOOGLE_PLACES_API_KEY != ''` so it stays inert until secrets exist.
 - [ ] **Step 5: Run** `npx tsc --noEmit` and `npx vitest run`. Expected: no type errors, all tests pass.
 - [ ] **Step 6: Commit**, push, open a **draft** PR against `claude/wizardly-euler-r5nznu` with the PR footer, then subscribe to its activity.
 
