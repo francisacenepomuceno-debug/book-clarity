@@ -12,6 +12,7 @@ import { updatePaymentLink } from "@/notify/paymentLink";
 import { retryPaymentLink } from "@/notify/retryPayment";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
+import { getStripe } from "@/stripe/client";
 import { idOf, subscriptionIdOf } from "@/stripe/lines";
 
 const DAY = 86400_000;
@@ -117,7 +118,7 @@ export type ResendReminderResult = { ok: true; sentTo: string } | { ok: false; e
  * once, even one recorded as skipped), so it always goes out. Goes to the client's latest unpaid monthly invoice with
  * the same pay-with-a-new-method link. Still refuses clients who must not be chased (ended, paused, prepaid ACE, pays outside Stripe).
  */
-export async function resendPaymentReminder(clientId: string, now: Date = new Date()): Promise<ResendReminderResult> {
+export async function resendPaymentReminder(clientId: string, now: Date = new Date(), subscriptionId?: string | null, stripe?: Stripe): Promise<ResendReminderResult> {
   let actor;
   try {
     actor = await requirePermission("ace.manage");
@@ -128,24 +129,49 @@ export async function resendPaymentReminder(clientId: string, now: Date = new Da
   const client = await db.client.findUnique({ where: { id: clientId } });
   if (!client) return { ok: false, error: "Client not found." };
   if (!remindable(client, now)) return { ok: false, error: "This client can't be sent payment reminders right now (ended, paused, prepaid by ACE, or pays outside Stripe)." };
-  const inv = await db.invoice.findFirst({ where: { clientId, kind: "SUBSCRIPTION", status: "open" }, orderBy: { periodEnd: "desc" } });
-  if (!inv) return { ok: false, error: "There's no unpaid monthly invoice for this client." };
-  if (inv.processingSince) return { ok: false, error: "A bank payment for this invoice is already on its way." };
   if (!client.email && !client.phone) return { ok: false, error: "This client has no email or phone on file." };
-  const days = inv.firstFailedAt ? Math.floor((now.getTime() - inv.firstFailedAt.getTime()) / DAY) : 0;
-  const t = templates.paymentFailed({
-    name: client.name,
-    amount: formatUsd(inv.totalCents - inv.amountPaidCents),
-    day: days >= 14 ? 14 : 3,
-    updateUrl: retryPaymentLink(inv.id, baseUrl()),
-    period: `${fmtDate(inv.periodStart)} – ${fmtDate(inv.periodEnd)}`,
-  });
-  const key = `failed-manual:${inv.id}:${randomUUID()}`;
+  const inv = await db.invoice.findFirst({ where: { clientId, kind: "SUBSCRIPTION", status: "open" }, orderBy: { periodEnd: "desc" } });
+  if (inv?.processingSince) return { ok: false, error: "A bank payment for this invoice is already on its way." };
+  let amount: string;
+  let updateUrl: string;
+  let period: string | undefined;
+  let day: 3 | 14 = 3;
+  let hosted = false;
+  let invoiceRef: string;
+  if (inv) {
+    const days = inv.firstFailedAt ? Math.floor((now.getTime() - inv.firstFailedAt.getTime()) / DAY) : 0;
+    day = days >= 14 ? 14 : 3;
+    amount = formatUsd(inv.totalCents - inv.amountPaidCents);
+    updateUrl = retryPaymentLink(inv.id, baseUrl());
+    period = `${fmtDate(inv.periodStart)} – ${fmtDate(inv.periodEnd)}`;
+    invoiceRef = inv.id;
+  } else {
+    // Not in the portal's own records (e.g. an emailed invoice it hasn't synced): read it from Stripe and send Stripe's page for it.
+    const sub = subscriptionId ?? client.stripeSubscriptionId;
+    if (!sub) return { ok: false, error: "There's no unpaid invoice for this client." };
+    const st = stripe ?? getStripe();
+    let open: Stripe.Invoice | undefined;
+    try {
+      const subscription = await st.subscriptions.retrieve(sub);
+      if (client.stripeCustomerId && idOf(subscription.customer as string | { id: string }) !== client.stripeCustomerId) return { ok: false, error: "That subscription belongs to a different customer." };
+      open = (await st.invoices.list({ subscription: sub, status: "open", limit: 5 })).data[0];
+    } catch (e) {
+      return { ok: false, error: `Couldn't read the invoice from Stripe: ${(e as Error).message}` };
+    }
+    if (!open) return { ok: false, error: "There's no unpaid invoice for this client." };
+    if (!open.hosted_invoice_url) return { ok: false, error: "Stripe has no payment page for this invoice yet." };
+    amount = formatUsd(open.amount_remaining);
+    updateUrl = open.hosted_invoice_url;
+    hosted = true;
+    invoiceRef = open.id!;
+  }
+  const t = templates.paymentFailed({ name: client.name, amount, day, updateUrl, period, hosted });
+  const key = `failed-manual:${invoiceRef}:${randomUUID()}`;
   const r = await sendNotice({ key, kind: "payment_reminder_manual", clientId: client.id, to: recipient(client), email: { subject: t.subject, html: t.html }, sms: t.sms });
   if (r !== "SENT") {
     const row = await db.notification.findUnique({ where: { key }, select: { error: true } });
     return { ok: false, error: `Not sent${row?.error ? `: ${row.error}` : "."}` };
   }
-  await writeAudit({ actorId: actor.id, action: "payment.reminder_resent", entity: "Client", entityId: client.id, after: { invoiceId: inv.id } });
+  await writeAudit({ actorId: actor.id, action: "payment.reminder_resent", entity: "Client", entityId: client.id, after: { invoiceId: invoiceRef, viaStripePage: hosted } });
   return { ok: true, sentTo: [client.email, client.phone].filter(Boolean).join(" / ") };
 }
