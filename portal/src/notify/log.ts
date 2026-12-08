@@ -13,6 +13,7 @@ export const MESSAGE_KIND_LABEL: Record<string, string> = {
   "contract-executed": "Signed agreement",
   "contract-executed-copy": "Signed agreement copy (staff)",
   "contract-executed-staff": "Signed agreement copy (staff)",
+  payment_reminder_manual: "Payment reminder (resent by staff)",
   upcoming_charge: "Upcoming charge",
   price_increase: "Price increase notice",
   suspended: "Service suspended",
