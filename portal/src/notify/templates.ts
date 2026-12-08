@@ -62,7 +62,7 @@ export const templates = {
     };
   },
 
-  paymentFailed(i: { name: string; amount: string; day: 0 | 3 | 7 | 14; updateUrl: string; period?: string }): Message {
+  paymentFailed(i: { name: string; amount: string; day: 0 | 3 | 7 | 14; updateUrl: string; period?: string; /** updateUrl is Stripe's own page for this invoice (emailed invoices), not the new-payment-method link. */ hosted?: boolean }): Message {
     const lead =
       i.day === 0
         ? `We attempted to collect <strong>${esc(i.amount)}</strong> for your Book Clarity bookkeeping service${i.period ? ` (service period ${esc(i.period)})` : ""}, but the payment was not successful. This can happen when a card has expired or has insufficient funds, or when a bank declines the debit.`
@@ -80,13 +80,17 @@ export const templates = {
         [
           `Hi ${esc(firstName(i.name))},`,
           lead,
-          `To resolve this, please use the secure link below to add a new payment method (credit or debit card, or bank account via ACH, which has no processing fee). We will bill this invoice to the new method right away, and it will be used for your automatic monthly payments going forward.`,
+          i.hosted
+            ? `To pay, please use the secure link below to open your invoice and pay it by credit or debit card, or by bank account via ACH, which has no processing fee.`
+            : `To resolve this, please use the secure link below to add a new payment method (credit or debit card, or bank account via ACH, which has no processing fee). We will bill this invoice to the new method right away, and it will be used for your automatic monthly payments going forward.`,
           `If you have already taken care of this, thank you, and please disregard this message. If you have any questions, simply reply to this email and we will be glad to help.`,
         ],
-        { label: "Pay invoice with a new payment method", url: i.updateUrl },
+        { label: i.hosted ? "View and pay invoice" : "Pay invoice with a new payment method", url: i.updateUrl },
       ),
       sms: sms(
-        i.day === 0
+        i.hosted
+          ? `Book Clarity reminder: your ${i.amount} invoice is unpaid. View and pay it here: ${i.updateUrl}`
+          : i.day === 0
           ? `Book Clarity: your ${i.amount} payment was unsuccessful. Please pay with a new payment method (it becomes your autopay): ${i.updateUrl}`
           : `Book Clarity reminder: your ${i.amount} invoice is unpaid. Pay with a new payment method (it becomes your autopay): ${i.updateUrl}`,
       ),

@@ -196,7 +196,7 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
           <p className="muted">ACE client · prepaid until {fmtDate(client.acePrepaidUntil)}</p>
         )}
         {client && <SuspensionSection clientId={client.id} role={viewer.role} />}
-        {client && <PaymentReminderSection clientId={client.id} role={viewer.role} />}
+        {client && <PaymentReminderSection clientId={client.id} role={viewer.role} subscriptionId={subscriptionId} openInStripe={invoices.some((i) => i.status === "open")} />}
         {client && <PauseSection clientId={client.id} role={viewer.role} />}
         {client && <CancelSection clientId={client.id} role={viewer.role} />}
         {client && <OnboardingSection clientId={client.id} role={viewer.role} />}

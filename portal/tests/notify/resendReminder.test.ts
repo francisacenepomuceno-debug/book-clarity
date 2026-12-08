@@ -11,6 +11,8 @@ vi.mock("@/notify/send", () => ({ sendNotice: vi.fn(async (n: (typeof sent.list)
 
 const mk = (id: string, role: string) => ({ user: { id, email: `${id}@bc.test`, name: id, role, totpEnabled: true }, twoFactorVerified: true });
 const now = new Date("2026-12-08T15:00:00Z");
+const fakeStripe = (open: unknown[], customer = "cus_1") =>
+  ({ subscriptions: { retrieve: async () => ({ customer }) }, invoices: { list: async () => ({ data: open }) } }) as never;
 let clientId: string;
 
 const openInvoice = (data: Record<string, unknown> = {}) =>
@@ -42,12 +44,29 @@ describe("resendPaymentReminder", () => {
     expect(sent.list).toHaveLength(0);
   });
   it("refuses with nothing unpaid, a payment on its way, or a prepaid ACE client", async () => {
-    expect(await resendPaymentReminder(clientId, now)).toMatchObject({ ok: false, error: expect.stringContaining("no unpaid") });
+    expect(await resendPaymentReminder(clientId, now, null, fakeStripe([]))).toMatchObject({ ok: false, error: expect.stringContaining("no unpaid") });
     const inv = await openInvoice({ processingSince: now });
     expect(await resendPaymentReminder(clientId, now)).toMatchObject({ ok: false, error: expect.stringContaining("on its way") });
     await db.invoice.update({ where: { id: inv.id }, data: { processingSince: null } });
     await db.client.update({ where: { id: clientId }, data: { type: "ACE", acePrepaidUntil: new Date("2027-03-01") } });
     expect(await resendPaymentReminder(clientId, now)).toMatchObject({ ok: false });
+    expect(sent.list).toHaveLength(0);
+  });
+});
+
+describe("resendPaymentReminder for an invoice the portal doesn't have", () => {
+  const stripeInv = { id: "in_x", amount_remaining: 35000, hosted_invoice_url: "https://pay.stripe.test/i/in_x" };
+
+  it("sends Stripe's own invoice page, with wording that doesn't mention a new payment method", async () => {
+    const r = await resendPaymentReminder(clientId, now, "sub_1", fakeStripe([stripeInv]));
+    expect(r).toMatchObject({ ok: true });
+    expect(sent.list).toHaveLength(1);
+    expect(JSON.stringify(sent.list[0])).toContain("https://pay.stripe.test/i/in_x");
+    expect(JSON.stringify(sent.list[0])).not.toContain("/pay/retry/");
+  });
+  it("refuses when Stripe has nothing open or the subscription is another customer's", async () => {
+    expect(await resendPaymentReminder(clientId, now, "sub_1", fakeStripe([]))).toMatchObject({ ok: false, error: expect.stringContaining("no unpaid") });
+    expect(await resendPaymentReminder(clientId, now, "sub_1", fakeStripe([stripeInv], "cus_other"))).toMatchObject({ ok: false });
     expect(sent.list).toHaveLength(0);
   });
 });
