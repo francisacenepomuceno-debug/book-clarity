@@ -6,6 +6,29 @@ import { SendIntakeButton } from "./SendIntakeButton";
 import { AddToPipelineButton, MarkStepDoneButton } from "@/app/onboarding/Forms";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 
+/** Intake answers imported from the GHL intake spreadsheet (kept on the client, apart from onboarding). */
+export async function ImportedIntakeSection({ clientId, role }: { clientId: string; role: Role }) {
+  if (!can(role, "onboarding.view")) return null;
+  const c = await db.client.findUnique({ where: { id: clientId }, select: { importedIntake: true, importedIntakeAt: true } });
+  const intake = (c?.importedIntake ?? []) as { question: string; answer: string }[];
+  if (intake.length === 0) return null;
+  const half = Math.ceil(intake.length / 2);
+  return (
+    <section className="panel pad">
+      <h3>Intake details</h3>
+      <p className="muted">From the client intake form spreadsheet{c?.importedIntakeAt ? `, imported ${fmtDate(c.importedIntakeAt)}` : ""}.</p>
+      <div className="answers-tables">
+        {[intake.slice(0, half), intake.slice(half)].map((part, n) => (
+          <table key={n} className="wrap answers-table">
+            <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+            <tbody>{part.map((a, i) => <tr key={i}><td>{a.question}</td><td>{a.answer}</td></tr>)}</tbody>
+          </table>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** Onboarding progress, agreement and questionnaire answers for staff. */
 export async function OnboardingSection({ clientId, role }: { clientId: string; role: Role }) {
   const o = await db.onboarding.findUnique({ where: { clientId }, include: { client: true } });

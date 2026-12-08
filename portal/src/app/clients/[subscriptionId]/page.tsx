@@ -10,7 +10,7 @@ import { PortalHeader } from "@/app/PortalHeader";
 import { fmtDate, } from "@/lib/format";
 import { CommissionSection } from "./CommissionSection";
 import { NotesSection } from "./NotesSection";
-import { OnboardingSection } from "./OnboardingSection";
+import { ImportedIntakeSection, OnboardingSection } from "./OnboardingSection";
 import { MergeSection } from "./MergeSection";
 import { SuspensionSection } from "./SuspensionSection";
 import { PauseSection } from "./PauseSection";
@@ -198,6 +198,7 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
         {client && <PauseSection clientId={client.id} role={viewer.role} />}
         {client && <CancelSection clientId={client.id} role={viewer.role} />}
         {client && <OnboardingSection clientId={client.id} role={viewer.role} />}
+        {client && <ImportedIntakeSection clientId={client.id} role={viewer.role} />}
         {client && <MergeSection clientId={client.id} role={viewer.role} />}
         {client && <NotesSection clientId={client.id} role={viewer.role} />}
         {client && <CommissionSection clientId={client.id} formKey={subscriptionId} role={viewer.role} />}

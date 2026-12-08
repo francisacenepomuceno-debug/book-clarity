@@ -33,8 +33,8 @@ const ALIASES: Record<string, string> = {
   package: "package", "plan package": "package", plan: "package",
 };
 
-/** RFC 4180 CSV → rows keyed by canonical column names (header aliases accepted, unknown columns ignored). */
-export function parseCsv(text: string): Record<string, string>[] {
+/** RFC 4180 CSV → rows of cells (no header handling). */
+export function csvRecords(text: string): string[][] {
   const records: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -54,7 +54,12 @@ export function parseCsv(text: string): Record<string, string>[] {
     } else cell += ch;
   }
   if (cell !== "" || row.length) { row.push(cell); records.push(row); }
-  const [header = [], ...body] = records;
+  return records;
+}
+
+/** RFC 4180 CSV → rows keyed by canonical column names (header aliases accepted, unknown columns ignored). */
+export function parseCsv(text: string): Record<string, string>[] {
+  const [header = [], ...body] = csvRecords(text);
   const canonical = (h: string) => {
     const k = h.trim().toLowerCase().replace(/\s+/g, " ");
     return ALIASES[k] ?? ALIASES[k.replace(/_/g, " ")] ?? ALIASES[k.replace(/ /g, "_")] ?? null;
