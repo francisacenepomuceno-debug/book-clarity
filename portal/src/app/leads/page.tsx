@@ -53,6 +53,10 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             <a className={`chip${sp.source === "BOT" ? " on" : ""}`} href={href(sp, sp.source === "BOT" ? { source: undefined, partner: undefined } : { source: "BOT", partner: undefined })}>Bot leads ({tags.bot})</a>
             <a className={`chip${sp.source === "MANUAL" ? " on" : ""}`} href={href(sp, sp.source === "MANUAL" ? { source: undefined, partner: undefined } : { source: "MANUAL", partner: undefined })}>Added by hand ({tags.manual})</a>
             <a className="chip" href="/leads/rejected">Rejected leads ({rejected})</a>
+            <form action="/leads" style={{ marginLeft: "auto", flex: "0 1 320px" }}>
+              {Object.entries(sp).filter(([k, v]) => v && k !== "q").map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+              <input name="q" defaultValue={sp.q} style={{ width: "100%" }} placeholder="Search name, company, email, phone" />
+            </form>
           </div>
           <div className="strip">
             {STAGES.map((s) => (
@@ -67,10 +71,6 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             {TARGET_STATES.map((st) => <a key={st} className={`chip${sp.state === st ? " on" : ""}`} href={href(sp, { state: sp.state === st ? undefined : st })}>{st}</a>)}
             <a className={`chip${sp.website === "yes" ? " on" : ""}`} href={href(sp, { website: sp.website === "yes" ? undefined : "yes" })}>Has a website</a>
             <a className={`chip${sp.website === "no" ? " on" : ""}`} href={href(sp, { website: sp.website === "no" ? undefined : "no" })}>No website</a>
-            <form action="/leads" style={{ marginLeft: "auto" }}>
-              {Object.entries(sp).filter(([k, v]) => v && k !== "q").map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-              <input name="q" defaultValue={sp.q} placeholder="Search name, company, email, phone" />
-            </form>
           </div>
           {leads.length === 0 ? <p className="muted">No leads match.</p> : (
             <table className="pipeline-table">
