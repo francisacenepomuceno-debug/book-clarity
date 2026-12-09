@@ -3,11 +3,11 @@ import { db } from "@/lib/db";
 import { PortalHeader } from "@/app/PortalHeader";
 import { listLeads, stageCounts, tagCounts, type LeadFilter } from "@/leads/queries";
 import { rejectedCount } from "@/leads/rejected";
-import { canWorkPipeline, getLeadSettings } from "@/leads/service";
+import { canWorkPipeline, countLeadsNeedingCommission, getLeadSettings } from "@/leads/service";
 import { STAGES, STAGE_LABEL, TARGET_STATES, daysBetween, leadTag } from "@/leads/domain";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
-import { AddLeadForm, BulkEmailForm, SettingsForm } from "./Forms";
+import { AddLeadForm, BackfillCommissionForm, BulkEmailForm, SettingsForm } from "./Forms";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +26,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const work = canWorkPipeline(viewer, settings);
   const canAdd = can(viewer.role, "leads.add");
   const superAdmin = can(viewer.role, "settings.manage");
+  const needCommission = superAdmin ? await countLeadsNeedingCommission() : 0;
   const owner = settings.ownerUserId ? await db.user.findUnique({ where: { id: settings.ownerUserId }, select: { name: true } }) : null;
   const [users, execs] = superAdmin ? await Promise.all([db.user.findMany({ where: { role: { in: ["OWNER", "SUPER_ADMIN"] } }, orderBy: { name: "asc" }, select: { id: true, name: true } }), db.executive.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } })]) : [[], []];
   const now = new Date();
@@ -107,6 +108,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             <h3>Who owns the pipeline</h3>
             <p className="muted">The owner moves leads, edits them and hands them to onboarding. Everyone else with access can look and leave notes. New leads start with a 10% commission: all to the referral partner's executive when a partner sent it (Albert gets all of it), the choice below for bot leads, and the owner otherwise. Owners can change it on each lead.</p>
             <SettingsForm users={users} execs={execs} ownerUserId={settings.ownerUserId ?? ""} ownerExecutiveId={settings.ownerExecutiveId ?? ""} botCommission={settings.botCommission} />
+            <p className="muted" style={{ marginTop: 12 }}>Leads added before these settings were chosen can have no commission. This gives each open lead with none the commission a new lead would get today (not lost, not yet a client; leads that already have one are left alone). Save the settings first.</p>
+            <BackfillCommissionForm count={needCommission} />
           </section>
         )}
       </main>

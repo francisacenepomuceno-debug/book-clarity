@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { LeadStage } from "@prisma/client";
-import { addLead, addLeadNote, convertLead, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
+import { addLead, addLeadNote, backfillLeadCommission, convertLead, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
 import { addPartner, setPartnerActive } from "@/leads/partners";
 import { emailLeads } from "@/leads/bulk";
 import { emailWeeklyUpdate } from "@/leads/weekly";
@@ -74,6 +74,13 @@ export async function leadSettingsAction(_: LeadFormResult, f: FormData): Promis
   const r = await setLeadSettings({ ownerUserId: str(f.get("ownerUserId")) || null, ownerExecutiveId: str(f.get("ownerExecutiveId")) || null, botCommission: str(f.get("botCommission")) });
   if (!r.ok) return { error: r.error };
   return done();
+}
+
+export async function backfillCommissionAction(): Promise<LeadFormResult> {
+  const r = await backfillLeadCommission();
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/leads");
+  return { ok: true, message: r.updated ? `Set the commission on ${r.updated} lead${r.updated === 1 ? "" : "s"}.` : "Nothing to change." };
 }
 
 export async function bulkEmailAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
