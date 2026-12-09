@@ -34,6 +34,12 @@ describe("matchPackage with a Custom package named for its use", () => {
     expect(matchPackage([{ priceId: "price_apar", productName: "anything" }], named)).toBe("apar");
     expect(matchPackage([{ priceId: "p3", productName: "Enterprise Package" }], named)).toBe("ent");
   });
+  it("links a per-client AR/AP product to the only AP/AR package, whichever way round it is written", () => {
+    expect(matchPackage([{ priceId: "p1", productName: "Hispanic Plug, Mundo Media AR/AP Scope" }], named)).toBe("apar");
+    expect(matchPackage([{ priceId: "p2", productName: "Some Client AP / AR Services" }], named)).toBe("apar");
+    expect(matchPackage([{ priceId: "p3", productName: "Some Client Payroll Scope" }], named)).toBeNull();
+    expect(matchPackage([{ priceId: "p4", productName: "Client AR/AP Scope" }], [{ id: "ent", name: "Enterprise", stripePriceId: null }])).toBeNull();
+  });
   it("does not guess when two packages start with that name", () => {
     expect(matchPackage([{ priceId: "p", productName: "Enterprise Custom Package" }], [...named, { id: "x", name: "Enterprise Custom - Payroll", stripePriceId: null }])).toBeNull();
   });
