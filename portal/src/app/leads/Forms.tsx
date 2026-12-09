@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addLeadAction, addNoteAction, addRejectedNoteAction, deleteRejectedAction, emailWeeklyAction, addPartnerAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, updateLeadAction, type LeadFormResult } from "./actions";
+import { addLeadAction, addNoteAction, addRejectedNoteAction, deleteRejectedAction, emailWeeklyAction, addPartnerAction, backfillCommissionAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, updateLeadAction, type LeadFormResult } from "./actions";
 import { STAGES } from "@/leads/domain";
 
 type Opt = { id: string; name: string };
@@ -192,6 +192,16 @@ export function SettingsForm({ users, execs, ownerUserId, ownerExecutiveId, botC
       <button disabled={pending}>Save</button>
       <Msg s={s} />
       {s.ok && <p className="form-ok">Saved.</p>}
+    </form>
+  );
+}
+
+export function BackfillCommissionForm({ count }: { count: number }) {
+  const [s, action, pending] = useForm(backfillCommissionAction);
+  return (
+    <form action={action} className="inline-form">
+      <button disabled={pending || count === 0}>{count === 0 ? "No leads need it" : `Set commission on ${count} lead${count === 1 ? "" : "s"}`}</button>
+      <Msg s={s} />
     </form>
   );
 }

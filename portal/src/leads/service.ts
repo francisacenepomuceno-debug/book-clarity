@@ -41,6 +41,48 @@ export async function setLeadSettings(input: Omit<LeadSettings, "botCommission">
 }
 
 /**
+ * Open leads (not lost, not already a client) whose commission split is empty, with the split the current settings
+ * would give a lead created today. Leads that would still get nobody are left out.
+ */
+async function leadsNeedingCommission(): Promise<{ id: string; shares: ShareInput[] }[]> {
+  const [settings, leads] = await Promise.all([
+    getLeadSettings(),
+    db.lead.findMany({ where: { stage: { not: "LOST" }, convertedClientId: null }, select: { id: true, source: true, commissionShares: true, partner: { select: { executiveId: true } } } }),
+  ]);
+  const out: { id: string; shares: ShareInput[] }[] = [];
+  for (const l of leads) {
+    if (Array.isArray(l.commissionShares) && l.commissionShares.length > 0) continue;
+    const shares = defaultShares({ source: l.source, ownerExecutiveId: settings.ownerExecutiveId, referrerExecutiveId: l.partner?.executiveId ?? null, botCommission: settings.botCommission });
+    if (shares.length) out.push({ id: l.id, shares });
+  }
+  return out;
+}
+
+export async function countLeadsNeedingCommission(): Promise<number> {
+  return (await leadsNeedingCommission()).length;
+}
+
+/** Super Admin: gives every open lead that has no commission split the split the current settings would give a new lead. Leads that already have one are not touched. */
+export async function backfillLeadCommission(): Promise<ActionResult & { updated?: number }> {
+  let actor: SessionUser;
+  try {
+    actor = await requirePermission("settings.manage");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return FORBIDDEN;
+    throw e;
+  }
+  const todo = await leadsNeedingCommission();
+  for (const t of todo) {
+    await db.lead.update({
+      where: { id: t.id },
+      data: { commissionShares: t.shares as unknown as Prisma.InputJsonValue, events: { create: { kind: "EDITED", text: "Commission set from the current settings", authorId: actor.id, authorName: actor.name } } },
+    });
+  }
+  await writeAudit({ actorId: actor.id, action: "lead_commission_backfilled", entity: "Setting", entityId: SETTING, after: { updated: todo.length } });
+  return { ok: true, updated: todo.length };
+}
+
+/**
  * Everyone allowed to see leads can look; only the pipeline owner (Jose) and the Super Admin move leads, change
  * them or hand them to onboarding. With no owner chosen yet, any Owner can.
  */

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { addLead, addLeadNote, convertLead, createLeadRecord, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
+import { addLead, addLeadNote, backfillLeadCommission, convertLead, countLeadsNeedingCommission, createLeadRecord, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
 import { addPartner, partnerForToken, referralUrl, submitReferral } from "@/leads/partners";
 import { ingestBotLeads } from "@/leads/intake";
 import { addRejectedNote, deleteRejectedLead, listRejectedLeads } from "@/leads/rejected";
@@ -368,5 +368,50 @@ describe("Monday weekly email", () => {
     const { runWeeklyLeadsEmail } = await import("@/leads/weekly");
     await db.lead.create({ data: { contactName: "Old", email: "o@o.com", events: { create: { kind: "CREATED", createdAt: new Date("2026-11-20T15:00:00Z") } } } });
     expect(await runWeeklyLeadsEmail(MONDAY)).toEqual({ status: "no_update" });
+  });
+});
+
+describe("backfilling commission on existing leads", () => {
+  const bare = (name: string, extra: Record<string, unknown> = {}) => db.lead.create({ data: { contactName: name, email: `${name.toLowerCase().replace(/\s/g, "")}@x.com`, ...extra } });
+
+  it("gives open leads with no commission the current default, and leaves the rest alone", async () => {
+    sessionRef.current = SUPER;
+    await setLeadSettings({ ownerUserId: "jose", ownerExecutiveId: null });
+    const partner = await db.referralPartner.create({ data: { name: "Albert", executiveId: albertExec } });
+    const none = await bare("No Commission");
+    const viaPartner = await bare("Partner Lead", { source: "PARTNER", partnerId: partner.id });
+    const has = await bare("Has Split", { commissionShares: [{ executiveId: albertExec, ratePercent: 7 }] });
+    const lost = await bare("Lost One", { stage: "LOST" });
+    const client = await db.client.create({ data: { stripeCustomerId: "cus_x", stripeSubscriptionId: "sub_x", name: "C", email: "c@x.com" } as never });
+    const converted = await bare("Converted", { convertedClientId: client.id });
+
+    await setLeadSettings({ ownerUserId: "jose", ownerExecutiveId: joseExec });
+    expect(await countLeadsNeedingCommission()).toBe(2);
+    const r = await backfillLeadCommission();
+    expect(r).toMatchObject({ ok: true, updated: 2 });
+
+    const get = async (id: string) => (await db.lead.findUniqueOrThrow({ where: { id } })).commissionShares;
+    expect(await get(none.id)).toEqual([{ executiveId: joseExec, ratePercent: 10 }]);
+    expect(await get(viaPartner.id)).toEqual([{ executiveId: albertExec, ratePercent: 10 }]);
+    expect(await get(has.id)).toEqual([{ executiveId: albertExec, ratePercent: 7 }]);
+    expect(await get(lost.id)).toBeNull();
+    expect(await get(converted.id)).toBeNull();
+    expect(await db.leadEvent.count({ where: { leadId: none.id, kind: "EDITED" } })).toBe(1);
+    expect(await db.auditLog.count({ where: { action: "lead_commission_backfilled" } })).toBe(1);
+
+    // Running it again changes nothing.
+    expect(await countLeadsNeedingCommission()).toBe(0);
+    expect(await backfillLeadCommission()).toMatchObject({ ok: true, updated: 0 });
+  });
+
+  it("does nothing while the settings would still give nobody, and is Super Admin only", async () => {
+    sessionRef.current = SUPER;
+    await setLeadSettings({ ownerUserId: "jose", ownerExecutiveId: null });
+    await bare("Still Nobody");
+    expect(await countLeadsNeedingCommission()).toBe(0);
+    await setLeadSettings({ ownerUserId: "jose", ownerExecutiveId: joseExec });
+    sessionRef.current = JOSE;
+    expect((await backfillLeadCommission()).ok).toBe(false);
+    expect((await db.lead.findFirstOrThrow()).commissionShares).toBeNull();
   });
 });
