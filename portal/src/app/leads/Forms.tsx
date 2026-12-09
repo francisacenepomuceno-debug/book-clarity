@@ -174,7 +174,8 @@ export function PartnerToggle({ partnerId, active }: { partnerId: string; active
 export function SettingsForm({ users, execs, ownerUserId, ownerExecutiveId, botCommission }: { users: Opt[]; execs: Opt[]; ownerUserId: string; ownerExecutiveId: string; botCommission: string }) {
   const [s, action, pending] = useForm(leadSettingsAction);
   return (
-    <form action={action} className="inline-form">
+    // The form snaps back to its default values after every save; keying on the saved values makes it show them.
+    <form action={action} className="inline-form" key={`${ownerUserId}|${ownerExecutiveId}|${botCommission}`}>
       <label>Pipeline owner (works the leads)
         <select name="ownerUserId" defaultValue={ownerUserId}><option value="">Any Owner</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
       </label>
