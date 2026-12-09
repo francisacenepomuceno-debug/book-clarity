@@ -25,7 +25,7 @@ export function IntakeImportForm() {
                 <thead><tr><th>Line</th><th>Sheet row</th><th>Goes to client</th><th>Answers</th><th></th></tr></thead>
                 <tbody>
                   {s.ready.map((r) => (
-                    <tr key={r.clientId}><td>{r.line}</td><td>{r.business}</td><td>{r.clientName}</td><td>{r.answers.length}</td><td>{r.replaces ? <span className="muted">replaces an earlier import</span> : ""}</td></tr>
+                    <tr key={r.clientId}><td>{r.line}</td><td>{r.business}</td><td>{r.clientName}</td><td>{r.answers.length}</td><td>{r.similar && <strong>Similar name or email: check this one</strong>}{r.similar && r.replaces ? " · " : ""}{r.replaces ? <span className="muted">replaces an earlier import</span> : ""}</td></tr>
                   ))}
                 </tbody>
               </table>

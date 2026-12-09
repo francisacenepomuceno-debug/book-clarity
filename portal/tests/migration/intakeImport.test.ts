@@ -77,6 +77,30 @@ describe("intake import", () => {
     expect(await db.onboarding.count()).toBe(1);
   });
 
+  it("finds a client under a similar name or email, marks it for a check, and still won't guess between two", async () => {
+    await db.client.create({ data: { name: "Kate Moss", companyName: "Zeta Plumbing", email: "kate.moss@gmail.com", status: "CURRENT" } });
+    await db.client.create({ data: { name: "Lou Dane", companyName: "Birch Cabinets LLC", email: "lou@birch.test", status: "CURRENT" } });
+    await db.client.create({ data: { name: "Rosa Vega", companyName: "Vega Tile", email: "rosa@vega.test", status: "CURRENT" } });
+    await db.client.create({ data: { name: "Ann One", companyName: "Maple Group", email: "ann@maple1.test", status: "CURRENT" } });
+    await db.client.create({ data: { name: "Ann Two", companyName: "Maple Services LLC", email: "ann@maple2.test", status: "CURRENT" } });
+    const csv = [HEAD,
+      'Other name,1 Main,,Kate M,555,katemoss+bc@gmail.com,,Plumbing,YES,1,,,,',
+      'Duct Services,2 Oak,,Someone,555,nobody@x.test,,Cleaning,NO,0,,,,',
+      'Birch Cabinets and Doors Inc,3 Elm,,Someone,555,nobody2@x.test,,Wood,NO,0,,,,',
+      'Totally Different Co,4 Elm,,"Vega, Rosa M.",555,nobody3@x.test,,Air,NO,0,,,,',
+      'Maple,5 Elm,,Someone,555,nobody4@x.test,,Trees,NO,0,,,,',
+    ].join("\n");
+    const plan = await planIntakeImport(csv);
+    const by = Object.fromEntries(plan.ready.map((r) => [r.clientName, r]));
+    expect(by["Zeta Plumbing"].similar).toBe(true); // same Gmail address, written with dots and a +tag
+    expect(by["Duct Co"].similar).toBe(true); // "Services" doesn't change who they are
+    expect(by["Birch Cabinets LLC"].similar).toBe(true); // one name contains the other
+    expect(by["Vega Tile"].similar).toBe(true); // "Vega, Rosa M." is Rosa Vega
+    expect(plan.ready.map((r) => r.clientName).sort()).toEqual(["Birch Cabinets LLC", "Duct Co", "Vega Tile", "Zeta Plumbing"]);
+    expect(plan.problems.map((p) => p.client)).toEqual(["Maple"]);
+    expect(plan.problems[0].error).toMatch(/Matches 2 clients/);
+  });
+
   it("refuses a file that isn't the intake sheet, and anyone without permission", async () => {
     expect((await planIntakeImport("a,b\n1,2")).error).toMatch(/Business Name/);
     sessionRef.current = mk("viewer1", "VIEWER");
