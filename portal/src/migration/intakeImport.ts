@@ -62,7 +62,7 @@ export const INTAKE_FIELDS: Field[] = [
 ];
 
 export type IntakeAnswer = { question: string; answer: string };
-export type IntakeReady = { line: number; clientId: string; clientName: string; business: string; answers: IntakeAnswer[]; replaces: boolean };
+export type IntakeReady = { line: number; clientId: string; clientName: string; business: string; answers: IntakeAnswer[]; replaces: boolean; /** Found by a similar (not identical) name or email: worth a look before saving. */ similar?: boolean };
 export type IntakeProblem = { line: number; client: string; error: string };
 export type IntakePlan = { ready: IntakeReady[]; skipped: IntakeProblem[]; problems: IntakeProblem[]; error?: string };
 
@@ -73,6 +73,23 @@ export const bizKey = (s: string) =>
   s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w && !["llc", "inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "the", "pllc", "lp", "llp"].includes(w)).join(" ");
 /** "IAQ, Inc. Dba Duct Doctor" is known by both names. */
 const bizNames = (s: string) => s.split(/\s+d\/?b\/?a\s+/i).map(bizKey).filter(Boolean);
+
+/** Words that don't tell two businesses apart ("Duct Doctor Services" and "Duct Doctor" are the same company). */
+const GENERIC = new Set(["service", "services", "group", "solutions", "solution", "enterprises", "enterprise", "holdings", "holding", "associates", "professional", "professionals", "and"]);
+/** bizKey with the generic words and the spaces removed, so "Duct Doctor Services" and "DuctDoctor" compare equal. */
+const looseBiz = (key: string) => key.split(" ").filter((w) => w && !GENERIC.has(w)).join("");
+/** Gmail ignores dots and "+tags"; other providers ignore "+tags". */
+const emailKey = (e: string) => {
+  const [local = "", domain = ""] = lc(e).split("@");
+  const plain = local.split("+")[0];
+  return `${/^(gmail|googlemail)\.com$/.test(domain) ? plain.replace(/\./g, "") : plain}@${domain}`;
+};
+/** "Last, First M." and "First Last Jr" both become first + last. */
+const personKey = (s: string): string | null => {
+  const flipped = s.includes(",") ? s.split(",").reverse().join(" ") : s;
+  const t = flipped.toLowerCase().replace(/[^a-z\s'-]/g, " ").split(/\s+/).filter((w) => w.length > 1 && !["jr", "sr", "ii", "iii", "iv"].includes(w));
+  return t.length >= 2 ? `${t[0]} ${t[t.length - 1]}` : null;
+};
 const tidy = (v: string) => {
   const t = v.trim();
   return /^(yes|no)$/i.test(t) ? t.toUpperCase() : t;
@@ -105,11 +122,26 @@ export async function planIntakeImport(csv: string): Promise<IntakePlan> {
     const emails = [lc(cell(cEmail)), lc(cell(cPayorEmail))].filter(Boolean);
     const nameMatch = (c: (typeof clients)[number]) => keys.some((k) => [c.companyName, c.name].filter(Boolean).some((n) => bizNames(n!).includes(k)));
 
-    let found = clients.filter((c) => c.email && emails.includes(lc(c.email)));
-    if (found.length > 1) found = found.filter(nameMatch);
-    if (found.length === 0 && keys.length) found = clients.filter(nameMatch);
-    if (found.length === 0 && contact) found = clients.filter((c) => lc(c.name) === lc(contact));
-    if (found.length === 0) { problems.push({ line, client: label, error: "No client in the portal matches this name or email." }); continue; }
+    type C = (typeof clients)[number];
+    const looseKeys = keys.map(looseBiz).filter((k) => k.length >= 3);
+    const clientLoose = (c: C) => [c.companyName, c.name].filter(Boolean).flatMap((n) => bizNames(n!)).map(looseBiz).filter((k) => k.length >= 3);
+    // Exact matches first, then similar ones. A step that finds exactly one client decides; several is ambiguous.
+    const steps: { similar?: boolean; run: () => C[] }[] = [
+      { run: () => { const f = clients.filter((c) => c.email && emails.includes(lc(c.email))); return f.length > 1 ? f.filter(nameMatch) : f; } },
+      { run: () => (keys.length ? clients.filter(nameMatch) : []) },
+      { run: () => (contact ? clients.filter((c) => lc(c.name) === lc(contact)) : []) },
+      { similar: true, run: () => { const ks = new Set(emails.map(emailKey)); return clients.filter((c) => c.email && ks.has(emailKey(c.email))); } },
+      { similar: true, run: () => clients.filter((c) => clientLoose(c).some((k) => looseKeys.includes(k))) },
+      { similar: true, run: () => clients.filter((c) => clientLoose(c).some((k) => looseKeys.some((a) => Math.min(a.length, k.length) >= 6 && (a.includes(k) || k.includes(a))))) },
+      { similar: true, run: () => { const pk = contact ? personKey(contact) : null; return pk ? clients.filter((c) => personKey(c.name) === pk) : []; } },
+    ];
+    let found: C[] = [];
+    let similar = false;
+    for (const st of steps) {
+      const hit = st.run();
+      if (hit.length) { found = hit; similar = !!st.similar; break; }
+    }
+    if (found.length === 0) { problems.push({ line, client: label, error: "No client in the portal matches this name or email, even allowing for small differences (LLC/Inc, spacing, a different email spelling)." }); continue; }
     if (found.length > 1) { problems.push({ line, client: label, error: `Matches ${found.length} clients (${found.map((c) => c.companyName || c.name).join(", ")}). Make the business name match exactly, or add it on the client's page.` }); continue; }
     const c = found[0];
 
@@ -124,7 +156,7 @@ export async function planIntakeImport(csv: string): Promise<IntakePlan> {
 
     const earlier = ready.get(c.id);
     if (earlier) problems.push({ line: earlier.line, client: earlier.business, error: `Same client as line ${line}; the later row is used.` });
-    ready.set(c.id, { line, clientId: c.id, clientName: c.companyName || c.name, business: label, answers, replaces: !!c.importedIntake });
+    ready.set(c.id, { line, clientId: c.id, clientName: c.companyName || c.name, business: label, answers, replaces: !!c.importedIntake, similar });
   }
   return { ready: [...ready.values()], skipped, problems };
 }
