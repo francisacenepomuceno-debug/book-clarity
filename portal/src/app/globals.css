@@ -333,6 +333,9 @@ pre.contract { background: rgba(255, 255, 255, .7); }
 .plan-stats dt { font-size: 10px; font-weight: 600; letter-spacing: .03em; white-space: nowrap; text-transform: uppercase; color: var(--muted); }
 .plan-stats dd { margin: 2px 0 0; font-size: 14px; white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
 .plan-note { margin: 4px 0 0; font-size: 12px; }
+.plan-people { margin: 8px 0 0; font-size: 13px; }
+.plan-people summary { cursor: pointer; }
+.plan-people ul { margin: 4px 0 0; }
 .plan-edit { margin-top: auto; align-self: flex-start; padding: 7px 18px; border-radius: 10px; background-image: linear-gradient(135deg, var(--brand), #3338b8); color: #fff; text-decoration: none; font-weight: 600; font-size: 13px; box-shadow: 0 6px 16px rgba(31, 35, 134, .22); }
 .plan-card .plan-edit { margin-top: 12px; }
 .plan-new { align-items: center; justify-content: center; min-height: 220px; border: 2px dashed rgba(31, 35, 134, .25); background: rgba(255, 255, 255, .4); color: var(--brand); text-decoration: none; font-weight: 600; font-size: 15px; }

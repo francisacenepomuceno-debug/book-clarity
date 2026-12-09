@@ -62,6 +62,12 @@ export default async function PackagesPage() {
                   <div><dt>Share</dt><dd>{st.sharePct}%</dd></div>
                 </dl>
                 <p className="plan-note muted">{st.direct} direct{st.ace ? ` · ${st.ace} ACE` : ""} · revenue at list price</p>
+                {st.people.length > 0 && (
+                  <details className="plan-people">
+                    <summary>Who are they?</summary>
+                    <ul className="plain">{st.people.map((c) => <li key={c.href}><a href={c.href}>{c.name}</a></li>)}</ul>
+                  </details>
+                )}
                 <a className="plan-edit" href={`#pkg-${p.id}`}>Edit</a>
               </article>
             );

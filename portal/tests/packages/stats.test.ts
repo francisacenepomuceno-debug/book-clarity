@@ -39,6 +39,8 @@ describe("package card stats", () => {
     await db.clientSubscription.create({ data: { clientId: b.id, stripeSubscriptionId: "sub_b2", packageId: apar.id, endedAt: new Date() } }); // cancelled: not counted
     const s = await packageCardStats(await listPackages());
     expect(s.get(apar.id)).toMatchObject({ clients: 1, direct: 1, revenueCents: null, sharePct: 50 });
+    expect(s.get(apar.id)!.people).toEqual([{ name: "a", href: "/clients/sub_a2" }]);
+    expect(s.get(ess.id)!.people).toEqual([{ name: "a", href: "/clients/sub_a1" }, { name: "b", href: "/clients/sub_b1" }]);
     expect(s.get(ess.id)).toMatchObject({ clients: 2, revenueCents: 70000, sharePct: 100 });
   });
 });
