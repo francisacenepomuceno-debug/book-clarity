@@ -1,4 +1,5 @@
-import { requirePermission } from "@/auth/permissions";
+import { can, requirePermission } from "@/auth/permissions";
+import { ResendButton } from "./ResendButton";
 import { messageLog } from "@/notify/log";
 import { noticesOn } from "@/settings/launch";
 import { ghlConfigured } from "@/ghl/client";
@@ -81,6 +82,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
                   <td>
                     <span className={`badge s-${BADGE[r.status] ?? "UNPAID"}`}>{LABEL[r.status] ?? r.status}</span>
                     {r.why && <div className="muted">{r.why}{r.status === "FAILED" && r.attempts ? ` (${r.attempts} attempt${r.attempts === 1 ? "" : "s"})` : ""}</div>}
+                    {r.status === "FAILED" && (r.subject || r.smsText) && can(viewer.role, "ace.manage") && <ResendButton id={r.id} />}
                   </td>
                 </tr>
               ))}
