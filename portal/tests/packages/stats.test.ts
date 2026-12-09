@@ -28,4 +28,17 @@ describe("package card stats", () => {
     expect(s.get(ess.id)!.badges).toEqual(["popular", "best"]);
     expect(s.get(gro.id)!.badges).toEqual([]);
   });
+
+  it("counts a client whose Custom package is a second subscription, once per package", async () => {
+    const ess = await db.package.create({ data: { name: "Essentials", monthlyPriceCents: 35000, onboardingFeeCents: 35000 } });
+    const apar = await db.package.create({ data: { name: "Enterprise Custom - AP/AR", monthlyPriceCents: 0, onboardingFeeCents: 150000, isCustom: true } });
+    const a = await db.client.create({ data: { name: "a", packageId: ess.id, stripeSubscriptionId: "sub_a1" } });
+    const b = await db.client.create({ data: { name: "b", packageId: ess.id, stripeSubscriptionId: "sub_b1" } });
+    await db.clientSubscription.create({ data: { clientId: a.id, stripeSubscriptionId: "sub_a2", packageId: apar.id } });
+    await db.clientSubscription.create({ data: { clientId: a.id, stripeSubscriptionId: "sub_a1", packageId: ess.id } }); // its own main row: still one client
+    await db.clientSubscription.create({ data: { clientId: b.id, stripeSubscriptionId: "sub_b2", packageId: apar.id, endedAt: new Date() } }); // cancelled: not counted
+    const s = await packageCardStats(await listPackages());
+    expect(s.get(apar.id)).toMatchObject({ clients: 1, direct: 1, revenueCents: null, sharePct: 50 });
+    expect(s.get(ess.id)).toMatchObject({ clients: 2, revenueCents: 70000, sharePct: 100 });
+  });
 });
