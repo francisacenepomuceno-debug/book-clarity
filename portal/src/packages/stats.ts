@@ -3,13 +3,13 @@ import { db } from "@/lib/db";
 import { requirePermission } from "@/auth/permissions";
 
 export type PackageCardStats = {
-  /** Active clients whose main package this is. */
+  /** Active clients on this package: their main package, or one of their other subscriptions. */
   clients: number;
   direct: number;
   ace: number;
   /** Direct clients × the list price (a Custom package has no list price, so null). */
   revenueCents: number | null;
-  /** Share of all active clients who have a package. */
+  /** Share of the active clients who have a package. A client on two packages counts in both. */
   sharePct: number;
   /** "popular": the most clients. "best": the most monthly revenue. */
   badges: ("popular" | "best")[];
@@ -18,13 +18,22 @@ export type PackageCardStats = {
 /** What the Packages page shows on each plan card. */
 export async function packageCardStats(packages: Package[]): Promise<Map<string, PackageCardStats>> {
   await requirePermission("ace.manage");
-  const groups = await db.client.groupBy({
-    by: ["packageId", "type"],
-    where: { endedAt: null, status: { not: "ENDED" }, packageId: { not: null } },
-    _count: { _all: true },
-  });
-  const count = (id: string, type: "DIRECT" | "ACE") => groups.find((g) => g.packageId === id && g.type === type)?._count._all ?? 0;
-  const total = groups.reduce((n, g) => n + g._count._all, 0);
+  const live = { endedAt: null, status: { not: "ENDED" as const } };
+  const [mains, extras] = await Promise.all([
+    db.client.findMany({ where: { ...live, packageId: { not: null } }, select: { id: true, type: true, packageId: true } }),
+    // A client can pay for several packages, each its own subscription (e.g. bookkeeping plus a Custom AP/AR one).
+    db.clientSubscription.findMany({ where: { packageId: { not: null }, endedAt: null, client: live }, select: { packageId: true, client: { select: { id: true, type: true } } } }),
+  ]);
+  const byPackage = new Map<string, Map<string, "DIRECT" | "ACE">>();
+  const add = (packageId: string | null, c: { id: string; type: "DIRECT" | "ACE" }) => {
+    if (!packageId) return;
+    if (!byPackage.has(packageId)) byPackage.set(packageId, new Map());
+    byPackage.get(packageId)!.set(c.id, c.type);
+  };
+  for (const c of mains) add(c.packageId, c);
+  for (const e of extras) add(e.packageId, e.client);
+  const count = (id: string, type: "DIRECT" | "ACE") => [...(byPackage.get(id)?.values() ?? [])].filter((t) => t === type).length;
+  const total = new Set([...byPackage.values()].flatMap((m) => [...m.keys()])).size;
   const stats = new Map<string, PackageCardStats>();
   for (const p of packages) {
     const direct = count(p.id, "DIRECT");
