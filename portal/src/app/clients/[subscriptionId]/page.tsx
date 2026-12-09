@@ -14,6 +14,7 @@ import { ImportedIntakeSection, OnboardingSection } from "./OnboardingSection";
 import { MergeSection } from "./MergeSection";
 import { SuspensionSection } from "./SuspensionSection";
 import { PaymentReminderSection } from "./PaymentReminderSection";
+import { DndWarning } from "./DndWarning";
 import { PauseSection } from "./PauseSection";
 import { CancelSection } from "./CancelSection";
 import { PortalClientPage } from "./PortalClientPage";
@@ -65,6 +66,7 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
           {r.sixMonthContract && " · 6-month contract"} · next charge {fmtDate(r.nextChargeDate)}
           {r.email && <> · {r.email}</>}
         </p>
+        {client && <DndWarning clientId={client.id} />}
         {ref && (!ref.isMain || otherSubs.length > 0) && (
           <p className="muted">
             {ref.isMain ? "Main package." : "An additional package, billed on its own schedule."}
