@@ -9,7 +9,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
  * Tells the pipeline owner about a lead that came in from a partner, the lead finder, or an existing client
  * (not ones staff found themselves). A referral by a client or a named person carries the lead's details and who referred them.
  */
-export async function notifyOwnerOfNewLead(lead: Lead, partnerName: string | null, referrer: { name: string; isClient: boolean } | null = null, note: string | null = null): Promise<void> {
+export async function notifyOwnerOfNewLead(lead: Lead, partnerName: string | null, referrer: { name: string; isClient: boolean } | null = null, note: string | null = null, referrerPay: { name: string; ratePercent: number } | null = null): Promise<void> {
   if (lead.source === "MANUAL" && !referrer) return;
   const row = await db.setting.findUnique({ where: { key: "leads" } });
   const ownerId = (row?.value as { ownerUserId?: string } | null)?.ownerUserId;
@@ -18,7 +18,7 @@ export async function notifyOwnerOfNewLead(lead: Lead, partnerName: string | nul
   const who = lead.companyName ? `${lead.companyName} (${lead.contactName})` : lead.contactName;
   const from = referrer ? (referrer.isClient ? `referred by our client ${referrer.name}` : `referred by ${referrer.name}`) : partnerName ? `from ${partnerName}` : "from the lead finder";
   const details = referrer
-    ? [["Contact", lead.contactName], ["Company", lead.companyName], ["Email", lead.email], ["Phone", lead.phone], ["Website", lead.website], [referrer.isClient ? "Referred by client" : "Referred by", referrer.name], ["Note", note]]
+    ? [["Contact", lead.contactName], ["Company", lead.companyName], ["Email", lead.email], ["Phone", lead.phone], ["Website", lead.website], [referrer.isClient ? "Referred by client" : "Referred by", referrer.name], ["Commission to the referrer", referrerPay ? `${referrerPay.name}, ${referrerPay.ratePercent}% if they become a client` : null], ["Note", note]]
         .filter(([, v]) => v)
         .map(([k, v]) => `<tr><td style="padding:2px 12px 2px 0;color:#5b6470">${k}</td><td>${esc(String(v))}</td></tr>`)
         .join("")

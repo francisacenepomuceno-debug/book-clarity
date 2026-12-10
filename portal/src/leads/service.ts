@@ -137,6 +137,8 @@ export type NewLead = {
   referredByClientId?: string | null;
   /** Someone else who sent us this lead, typed in by name (not a client or partner in the portal). */
   referredByName?: string | null;
+  /** The referrer (client or typed name) also earns commission on this lead, on top of the usual 10%. Staff-added leads only. */
+  referrerCommission?: { ratePercent: number; payeeName?: string | null } | null;
   stage?: LeadStage;
   note?: string | null;
 };
@@ -164,6 +166,28 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
   if (i.referredByClientId && !referrer) return { ok: false, error: "Choose the client who referred them from the list." };
   const referrerName = referrer ? referrer.companyName || referrer.name : typedReferrer;
   const shares = defaultShares({ source: i.source, ownerExecutiveId: settings.ownerExecutiveId, referrerExecutiveId: partner?.executiveId ?? null, botCommission: settings.botCommission });
+  let referrerPay: { name: string; ratePercent: number } | null = null;
+  if (i.referrerCommission) {
+    if (partner) return { ok: false, error: "A partner's commission is set on the partner. Choose a client or type a name to pay a referrer." };
+    if (!referrerName) return { ok: false, error: "Choose or type who referred them before giving them commission." };
+    const rate = i.referrerCommission.ratePercent;
+    if (!(rate > 0 && rate <= 30)) return { ok: false, error: "The referrer's commission must be more than 0% and at most 30%." };
+    const payeeName = (i.referrerCommission.payeeName?.trim().replace(/\s+/g, " ") || (referrer ? referrer.name : referrerName)).slice(0, 120);
+    const exec = (await db.executive.findFirst({ where: { name: { equals: payeeName, mode: "insensitive" } } })) ?? null;
+    if (exec && !exec.active) return { ok: false, error: `${exec.name} is switched off in commissions. Turn them on first, or use another name.` };
+    const pending: ShareInput[] = shares.map((s) => ({ ...s }));
+    const same = exec ? pending.find((s) => s.executiveId === exec.id) : undefined;
+    if (same) same.ratePercent += rate;
+    else pending.push({ executiveId: exec?.id ?? "new", ratePercent: rate });
+    const bad = validShares(pending);
+    if (bad) return { ok: false, error: bad };
+    const payee = exec ?? (await db.executive.create({ data: { name: payeeName } }));
+    if (!exec) await writeAudit({ actorId: author?.id ?? null, action: "executive_added", entity: "Executive", entityId: payee.id, after: { name: payeeName, from: "lead referral" } });
+    const existing = shares.find((s) => s.executiveId === payee.id);
+    if (existing) existing.ratePercent += rate;
+    else shares.push({ executiveId: payee.id, ratePercent: rate });
+    referrerPay = { name: payee.name, ratePercent: rate };
+  }
   const lead = await db.lead.create({
     data: {
       stage: i.stage ?? (partner ? "PENDING_INTRO" : "NEW_LEAD"),
@@ -187,7 +211,7 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
     },
   });
   // A partner marked "don't email the owner" (Albert) sends leads without a notice.
-  if (!partner || partner.notifyOwner) await notifyOwnerOfNewLead(lead, partner?.name ?? null, referrerName ? { name: referrerName, isClient: !!referrer } : null, i.note?.trim() || null).catch((e) => console.error("[leads] owner notice:", (e as Error).message));
+  if (!partner || partner.notifyOwner) await notifyOwnerOfNewLead(lead, partner?.name ?? null, referrerName ? { name: referrerName, isClient: !!referrer } : null, i.note?.trim() || null, referrerPay).catch((e) => console.error("[leads] owner notice:", (e as Error).message));
   return { ok: true, lead };
 }
 
