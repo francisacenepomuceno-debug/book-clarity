@@ -51,6 +51,20 @@ export async function setPartnerActive(partnerId: string, active: boolean): Prom
   }
 }
 
+/** Whether the pipeline owner is emailed when this partner sends a lead. */
+export async function setPartnerNotifyOwner(partnerId: string, notifyOwner: boolean): Promise<ActionResult> {
+  try {
+    const actor = await pipelineWorker();
+    if (!actor) return FORBIDDEN;
+    await db.referralPartner.update({ where: { id: partnerId }, data: { notifyOwner } });
+    await writeAudit({ actorId: actor.id, action: notifyOwner ? "referral_partner_notify_on" : "referral_partner_notify_off", entity: "ReferralPartner", entityId: partnerId });
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof ForbiddenError) return FORBIDDEN;
+    throw e;
+  }
+}
+
 /** The partner behind a referral link, or null if the link is invalid or the partner is switched off. */
 export async function partnerForToken(token: string) {
   const id = verifyLink(PURPOSE, token);

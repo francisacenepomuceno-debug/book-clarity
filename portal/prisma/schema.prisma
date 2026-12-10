@@ -665,6 +665,8 @@ model ReferralPartner {
   /// The executive who earns commission on this partner's referrals, when there is one.
   executiveId String?
   active      Boolean  @default(true)
+  /// Email the pipeline owner when this partner sends a lead (off for Albert, who is the owner's partner).
+  notifyOwner Boolean  @default(true)
   createdAt   DateTime @default(now())
   leads       Lead[]
 }

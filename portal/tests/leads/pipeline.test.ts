@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { addLead, addLeadNote, backfillLeadCommission, convertLead, countLeadsNeedingCommission, createLeadRecord, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
-import { addPartner, partnerForToken, referralUrl, submitReferral } from "@/leads/partners";
+import { addPartner, partnerForToken, referralUrl, setPartnerNotifyOwner, submitReferral } from "@/leads/partners";
 import { ingestBotLeads } from "@/leads/intake";
 import { addRejectedNote, deleteRejectedLead, listRejectedLeads } from "@/leads/rejected";
 import { emailLeads } from "@/leads/bulk";
@@ -84,6 +84,34 @@ describe("leads referred by a client", () => {
     expect(mail[0].to.email).toBe("jose@bc.test");
     expect(mail[0].email?.subject).toBe("New lead referred by Acme Roofing LLC: Fox Gutters (Lee Fox)");
     for (const bit of ["lee@fox.test", "305-555-0101", "https://foxgutters.com", "Acme Roofing LLC", "Pat says they need cleanup", `/leads/${lead.id}`]) expect(mail[0].email?.html).toContain(bit);
+  });
+
+  it("takes a typed referrer name, tags the lead with it and emails the owner", async () => {
+    const r = await addLead({ contactName: "Ray Kim", email: "ray@kim.test", referredByName: "  Dana   Ortiz  ", note: "Met at the chamber event" });
+    expect(r.ok).toBe(true);
+    const lead = await db.lead.findFirstOrThrow({ where: { contactName: "Ray Kim" } });
+    expect(lead).toMatchObject({ referredByClientId: null, source: "MANUAL", sourceTag: "Referred by: Dana Ortiz" });
+    const mail = sent.list.filter((n) => n.kind === "lead_new");
+    expect(mail).toHaveLength(1);
+    expect(mail[0].email?.subject).toBe("New lead referred by Dana Ortiz: Ray Kim");
+    expect(mail[0].email?.html).toContain("Met at the chamber event");
+    const two = await addLead({ contactName: "Two", email: "two@x.test", referredByName: "Dana", referredByClientId: "x" });
+    expect(two).toMatchObject({ ok: false });
+  });
+
+  it("emails the owner for a partner's lead, except a partner switched off for owner emails (Albert)", async () => {
+    await addPartner({ name: "Dana Partner", executiveId: joseExec });
+    await addPartner({ name: "Albert", executiveId: albertExec });
+    const dana = await db.referralPartner.findFirstOrThrow({ where: { name: "Dana Partner" } });
+    const albert = await db.referralPartner.findFirstOrThrow({ where: { name: "Albert" } });
+    await addLead({ contactName: "From Dana", email: "d@x.test", partnerId: dana.id });
+    expect(sent.list.filter((n) => n.kind === "lead_new")).toHaveLength(1);
+    expect((await setPartnerNotifyOwner(albert.id, false)).ok).toBe(true);
+    await addLead({ contactName: "From Albert", email: "a@x.test", partnerId: albert.id });
+    expect(sent.list.filter((n) => n.kind === "lead_new")).toHaveLength(1);
+    expect(await db.lead.count({ where: { contactName: "From Albert" } })).toBe(1);
+    sessionRef.current = VIEWER;
+    expect((await setPartnerNotifyOwner(albert.id, true)).ok).toBe(false);
   });
 
   it("sends nothing for a lead staff found themselves, and refuses an unknown client or two referrers", async () => {
