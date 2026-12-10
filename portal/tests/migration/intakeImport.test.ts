@@ -101,6 +101,22 @@ describe("intake import", () => {
     expect(plan.problems[0].error).toMatch(/Matches 2 clients/);
   });
 
+  it("copes with typing slips in the business name: numbering, an email address, a city in brackets, a DBA", async () => {
+    await db.client.create({ data: { name: "Mia Cruz", companyName: "Mariscos Lobo", email: "mia@lobo.test", status: "CURRENT" } });
+    await db.client.create({ data: { name: "Val Ortiz", companyName: "Valle's Roofing & Construction", email: "val@valle.test", status: "CURRENT" } });
+    await db.client.create({ data: { name: "Jo Park", companyName: "Ideal Siding", email: "jo@ideal.test", status: "CURRENT" } });
+    await db.client.create({ data: { name: "Kay Bell", companyName: "Keik Bakeshop", email: "kay@keik.test", status: "CURRENT" } });
+    const csv = [HEAD,
+      '2. Mariscos Lobo,1 Main,,Someone,555,x1@x.test,,Food,NO,0,,,,',
+      "Valle's Roofing & Construction@gmail.com,2 Oak,,Someone,555,x2@x.test,,Roofing,NO,0,,,,",
+      "EOS SIDING LLC D/b/a IDEAL SIDING (PITTSBURGH),3 Elm,,Someone,555,x3@x.test,,Siding,NO,0,,,,",
+      "Golden Dragon DBA Keik Bakeshop,4 Elm,,Someone,555,x4@x.test,,Food,NO,0,,,,",
+    ].join("\n");
+    const plan = await planIntakeImport(csv);
+    expect(plan.problems).toEqual([]);
+    expect(plan.ready.map((r) => r.clientName).sort()).toEqual(["Ideal Siding", "Keik Bakeshop", "Mariscos Lobo", "Valle's Roofing & Construction"]);
+  });
+
   it("refuses a file that isn't the intake sheet, and anyone without permission", async () => {
     expect((await planIntakeImport("a,b\n1,2")).error).toMatch(/Business Name/);
     sessionRef.current = mk("viewer1", "VIEWER");

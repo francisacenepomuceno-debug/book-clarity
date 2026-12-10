@@ -73,7 +73,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             {next.start <= now ? <a href={href(next)} aria-label="Next period">→</a> : <span className="muted">→</span>}
           </div>
           <div className="downloads">
-            Everything: <a href={dl("all", "csv")}>CSV</a> · <a href={dl("all", "pdf")}>PDF</a>
+            Everything: <a href={dl("all", "csv")}>CSV</a> · <a href={dl("all", "pdf")}>PDF</a> · <a href="/api/clients/export">Client list (CSV)</a>
           </div>
         </section>
 

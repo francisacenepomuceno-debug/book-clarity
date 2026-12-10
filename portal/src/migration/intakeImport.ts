@@ -72,7 +72,12 @@ const lc = (s: string) => s.trim().toLowerCase();
 export const bizKey = (s: string) =>
   s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w && !["llc", "inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "the", "pllc", "lp", "llp"].includes(w)).join(" ");
 /** "IAQ, Inc. Dba Duct Doctor" is known by both names. */
-const bizNames = (s: string) => s.split(/\s+d\/?b\/?a\s+/i).map(bizKey).filter(Boolean);
+const bizNames = (s: string) =>
+  s.split(/\s+d\/?b\/?a\s+/i).flatMap((part) => {
+    // Typing slips in the name: "2. " numbering in front, an email address typed in, a city in brackets.
+    const tidy = part.replace(/@\S*/g, " ").replace(/^\s*\d+\s*[.)]\s+/, "");
+    return [tidy, tidy.replace(/\([^)]*\)/g, " ")].map(bizKey);
+  }).filter((k, i, all) => k && all.indexOf(k) === i);
 
 /** Words that don't tell two businesses apart ("Duct Doctor Services" and "Duct Doctor" are the same company). */
 const GENERIC = new Set(["service", "services", "group", "solutions", "solution", "enterprises", "enterprise", "holdings", "holding", "associates", "professional", "professionals", "and"]);
