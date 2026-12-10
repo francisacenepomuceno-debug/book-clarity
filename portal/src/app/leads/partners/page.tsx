@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { PortalHeader } from "@/app/PortalHeader";
 import { listPartners } from "@/leads/partners";
 import { canWorkPipeline, getLeadSettings } from "@/leads/service";
-import { AddPartnerForm, PartnerToggle } from "../Forms";
+import { AddPartnerForm, PartnerNotifyToggle, PartnerToggle } from "../Forms";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export default async function PartnersPage() {
         <section className="panel pad">
           {partners.length === 0 ? <p className="muted">No partners yet.</p> : (
             <table className="wrap">
-              <thead><tr><th>Partner</th><th>Contact</th><th>Commission as</th><th>Leads</th><th>Referral link</th>{work && <th />}</tr></thead>
+              <thead><tr><th>Partner</th><th>Contact</th><th>Commission as</th><th>Leads</th><th>New-lead email</th><th>Referral link</th>{work && <th />}</tr></thead>
               <tbody>
                 {partners.map((p) => (
                   <tr key={p.id} style={p.active ? undefined : { opacity: 0.55 }}>
@@ -35,6 +35,7 @@ export default async function PartnersPage() {
                     <td>{p.email ?? "—"}<div className="muted">{p.phone ?? ""}</div></td>
                     <td>{p.executiveName ?? "—"}</td>
                     <td><a href={`/leads?partner=${p.id}`}>{p.leadCount}</a></td>
+                    <td>{work ? <PartnerNotifyToggle partnerId={p.id} notify={p.notifyOwner} /> : p.notifyOwner ? "Emails the owner" : "No email to the owner"}</td>
                     <td>{p.active && can(viewer.role, "leads.add") ? <input readOnly value={p.link} style={{ width: 260 }} /> : "—"}</td>
                     {work && <td><PartnerToggle partnerId={p.id} active={p.active} /></td>}
                   </tr>

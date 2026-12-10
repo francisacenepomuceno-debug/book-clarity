@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { LeadStage } from "@prisma/client";
 import { addLead, addLeadNote, backfillLeadCommission, convertLead, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
-import { addPartner, setPartnerActive } from "@/leads/partners";
+import { addPartner, setPartnerActive, setPartnerNotifyOwner } from "@/leads/partners";
 import { emailLeads } from "@/leads/bulk";
 import { emailWeeklyUpdate } from "@/leads/weekly";
 import { addRejectedNote, deleteRejectedLead } from "@/leads/rejected";
@@ -66,6 +66,12 @@ export async function addPartnerAction(_: LeadFormResult, f: FormData): Promise<
 
 export async function togglePartnerAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
   const r = await setPartnerActive(str(f.get("partnerId")), f.get("active") === "1");
+  if (!r.ok) return { error: r.error };
+  return done("/leads/partners");
+}
+
+export async function togglePartnerNotifyAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const r = await setPartnerNotifyOwner(str(f.get("partnerId")), f.get("notify") === "1");
   if (!r.ok) return { error: r.error };
   return done("/leads/partners");
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { addLeadAction, addNoteAction, addRejectedNoteAction, deleteRejectedAction, emailWeeklyAction, addPartnerAction, backfillCommissionAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, updateLeadAction, type LeadFormResult } from "./actions";
+import { addLeadAction, addNoteAction, addRejectedNoteAction, deleteRejectedAction, emailWeeklyAction, addPartnerAction, backfillCommissionAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, togglePartnerNotifyAction, updateLeadAction, type LeadFormResult } from "./actions";
 import { STAGES } from "@/leads/domain";
 
 type Opt = { id: string; name: string };
@@ -238,6 +238,18 @@ export function BulkEmailForm({ filter, count }: { filter: Record<string, string
       <label style={{ flexDirection: "row", alignItems: "center", display: "flex", gap: 6 }}><input type="checkbox" name="confirm" value="1" /> Send to the {count} lead{count === 1 ? "" : "s"} shown (those with an email)</label>
       <button disabled={pending || count === 0}>Send email</button>
       <Msg s={s} />
+    </form>
+  );
+}
+
+export function PartnerNotifyToggle({ partnerId, notify }: { partnerId: string; notify: boolean }) {
+  const [s, action, pending] = useForm(togglePartnerNotifyAction);
+  return (
+    <form action={action}>
+      <input type="hidden" name="partnerId" value={partnerId} />
+      <input type="hidden" name="notify" value={notify ? "0" : "1"} />
+      {notify ? "Emails the owner" : "No email to the owner"} <button disabled={pending} className="linklike">{notify ? "Turn off" : "Turn on"}</button>
+      {s.error && <span className="form-error"> {s.error}</span>}
     </form>
   );
 }

@@ -186,7 +186,8 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
       events: { create: [{ kind: "CREATED", text: i.sourceTag?.trim() || null, authorId: author?.id ?? null, authorName: author?.name ?? null }, ...(i.note?.trim() ? [{ kind: "NOTE", text: i.note.trim().slice(0, 2000), authorId: author?.id ?? null, authorName: author?.name ?? null }] : [])] },
     },
   });
-  await notifyOwnerOfNewLead(lead, partner?.name ?? null, referrerName ? { name: referrerName, isClient: !!referrer } : null, i.note?.trim() || null).catch((e) => console.error("[leads] owner notice:", (e as Error).message));
+  // A partner marked "don't email the owner" (Albert) sends leads without a notice.
+  if (!partner || partner.notifyOwner) await notifyOwnerOfNewLead(lead, partner?.name ?? null, referrerName ? { name: referrerName, isClient: !!referrer } : null, i.note?.trim() || null).catch((e) => console.error("[leads] owner notice:", (e as Error).message));
   return { ok: true, lead };
 }
 
