@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { addLeadAction, addNoteAction, addRejectedNoteAction, deleteRejectedAction, emailWeeklyAction, addPartnerAction, backfillCommissionAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, updateLeadAction, type LeadFormResult } from "./actions";
 import { STAGES } from "@/leads/domain";
 
@@ -14,8 +14,11 @@ const Msg = ({ s }: { s: LeadFormResult }) => (
   </>
 );
 
-export function AddLeadForm({ partners }: { partners: Opt[] }) {
+const CLIENT_REFERRAL = "__client";
+
+export function AddLeadForm({ partners, clients }: { partners: Opt[]; clients: Opt[] }) {
   const [s, action, pending] = useForm(addLeadAction);
+  const [by, setBy] = useState("");
   return (
     <form action={action} className="inline-form" key={s.ok ? s.id : "new"}>
       <label>Contact name<input name="contactName" placeholder="First and last name" required /></label>
@@ -24,12 +27,24 @@ export function AddLeadForm({ partners }: { partners: Opt[] }) {
       <label>Mobile phone<input name="phone" type="tel" placeholder="(305) 555-0142" /></label>
       <label>Website<input name="website" placeholder="optional" /></label>
       <label>Referred by
-        <select name="partnerId" defaultValue=""><option value="">Nobody (we found them)</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <select name={by === CLIENT_REFERRAL ? undefined : "partnerId"} value={by} onChange={(e) => setBy(e.target.value)}>
+          <option value="">Nobody (we found them)</option>
+          {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          <option value={CLIENT_REFERRAL}>One of our clients…</option>
+        </select>
       </label>
+      {by === CLIENT_REFERRAL && (
+        <label>Which client?
+          <select name="referredByClientId" defaultValue="" required>
+            <option value="" disabled>Choose the client</option>
+            {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+      )}
       <label className="grow">Note<input name="note" placeholder="Where you met, what they need…" /></label>
       <button disabled={pending}>Add lead</button>
       <Msg s={s} />
-      {s.ok && <p className="form-ok">Added. <a href={`/leads/${s.id}`}>Open the lead</a></p>}
+      {s.ok && <p className="form-ok">Added. <a href={`/leads/${s.id}`}>Open the lead</a>{by === CLIENT_REFERRAL ? " The pipeline owner has been emailed the details." : ""}</p>}
     </form>
   );
 }
