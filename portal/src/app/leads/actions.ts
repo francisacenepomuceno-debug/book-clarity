@@ -15,7 +15,7 @@ const done = (path = "/leads"): LeadFormResult => { revalidatePath(path); return
 const stageOf = (v: FormDataEntryValue | null): LeadStage | null => (STAGES.some((s) => s.key === v) ? (v as LeadStage) : null);
 
 export async function addLeadAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
-  const r = await addLead({ contactName: str(f.get("contactName")), companyName: str(f.get("companyName")) || null, email: str(f.get("email")) || null, phone: str(f.get("phone")) || null, website: str(f.get("website")) || null, partnerId: str(f.get("partnerId")) || null, referredByClientId: str(f.get("referredByClientId")) || null, sourceTag: str(f.get("sourceTag")) || null, note: str(f.get("note")) || null });
+  const r = await addLead({ contactName: str(f.get("contactName")), companyName: str(f.get("companyName")) || null, email: str(f.get("email")) || null, phone: str(f.get("phone")) || null, website: str(f.get("website")) || null, partnerId: str(f.get("partnerId")) || null, referredByClientId: str(f.get("referredByClientId")) || null, referredByName: str(f.get("referredByName")) || null, sourceTag: str(f.get("sourceTag")) || null, note: str(f.get("note")) || null });
   if (!r.ok) return { error: r.error };
   revalidatePath("/leads");
   return { ok: true, id: r.leadId };

@@ -15,6 +15,7 @@ const Msg = ({ s }: { s: LeadFormResult }) => (
 );
 
 const CLIENT_REFERRAL = "__client";
+const OTHER_REFERRAL = "__other";
 
 export function AddLeadForm({ partners, clients }: { partners: Opt[]; clients: Opt[] }) {
   const [s, action, pending] = useForm(addLeadAction);
@@ -27,10 +28,11 @@ export function AddLeadForm({ partners, clients }: { partners: Opt[]; clients: O
       <label>Mobile phone<input name="phone" type="tel" placeholder="(305) 555-0142" /></label>
       <label>Website<input name="website" placeholder="optional" /></label>
       <label>Referred by
-        <select name={by === CLIENT_REFERRAL ? undefined : "partnerId"} value={by} onChange={(e) => setBy(e.target.value)}>
+        <select name={by === CLIENT_REFERRAL || by === OTHER_REFERRAL ? undefined : "partnerId"} value={by} onChange={(e) => setBy(e.target.value)}>
           <option value="">Nobody (we found them)</option>
           {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           <option value={CLIENT_REFERRAL}>One of our clients…</option>
+          <option value={OTHER_REFERRAL}>Someone else (type their name)…</option>
         </select>
       </label>
       {by === CLIENT_REFERRAL && (
@@ -41,10 +43,15 @@ export function AddLeadForm({ partners, clients }: { partners: Opt[]; clients: O
           </select>
         </label>
       )}
+      {by === OTHER_REFERRAL && (
+        <label>Name of the referrer
+          <input name="referredByName" placeholder="Who sent them to us?" required maxLength={120} />
+        </label>
+      )}
       <label className="grow">Note<input name="note" placeholder="Where you met, what they need…" /></label>
       <button disabled={pending}>Add lead</button>
       <Msg s={s} />
-      {s.ok && <p className="form-ok">Added. <a href={`/leads/${s.id}`}>Open the lead</a>{by === CLIENT_REFERRAL ? " The pipeline owner has been emailed the details." : ""}</p>}
+      {s.ok && <p className="form-ok">Added. <a href={`/leads/${s.id}`}>Open the lead</a>{by === CLIENT_REFERRAL || by === OTHER_REFERRAL ? " The pipeline owner has been emailed the details." : ""}</p>}
     </form>
   );
 }

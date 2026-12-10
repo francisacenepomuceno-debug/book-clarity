@@ -86,6 +86,19 @@ describe("leads referred by a client", () => {
     for (const bit of ["lee@fox.test", "305-555-0101", "https://foxgutters.com", "Acme Roofing LLC", "Pat says they need cleanup", `/leads/${lead.id}`]) expect(mail[0].email?.html).toContain(bit);
   });
 
+  it("takes a typed referrer name, tags the lead with it and emails the owner", async () => {
+    const r = await addLead({ contactName: "Ray Kim", email: "ray@kim.test", referredByName: "  Dana   Ortiz  ", note: "Met at the chamber event" });
+    expect(r.ok).toBe(true);
+    const lead = await db.lead.findFirstOrThrow({ where: { contactName: "Ray Kim" } });
+    expect(lead).toMatchObject({ referredByClientId: null, source: "MANUAL", sourceTag: "Referred by: Dana Ortiz" });
+    const mail = sent.list.filter((n) => n.kind === "lead_new");
+    expect(mail).toHaveLength(1);
+    expect(mail[0].email?.subject).toBe("New lead referred by Dana Ortiz: Ray Kim");
+    expect(mail[0].email?.html).toContain("Met at the chamber event");
+    const two = await addLead({ contactName: "Two", email: "two@x.test", referredByName: "Dana", referredByClientId: "x" });
+    expect(two).toMatchObject({ ok: false });
+  });
+
   it("sends nothing for a lead staff found themselves, and refuses an unknown client or two referrers", async () => {
     await addLead({ contactName: "Solo Lead", email: "solo@x.test" });
     expect(sent.list.filter((n) => n.kind === "lead_new")).toHaveLength(0);

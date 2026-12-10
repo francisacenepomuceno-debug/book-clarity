@@ -135,6 +135,8 @@ export type NewLead = {
   partnerId?: string | null;
   /** An existing client who sent us this lead. */
   referredByClientId?: string | null;
+  /** Someone else who sent us this lead, typed in by name (not a client or partner in the portal). */
+  referredByName?: string | null;
   stage?: LeadStage;
   note?: string | null;
 };
@@ -156,10 +158,11 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
 
   const [settings, partner] = await Promise.all([getLeadSettings(), i.partnerId ? db.referralPartner.findUnique({ where: { id: i.partnerId } }) : null]);
   if (i.partnerId && !partner) return { ok: false, error: "Choose the referral partner from the list." };
-  if (i.partnerId && i.referredByClientId) return { ok: false, error: "Choose a partner or a client as the referrer, not both." };
+  const typedReferrer = i.referredByName?.trim().replace(/\s+/g, " ").slice(0, 120) || null;
+  if ([i.partnerId, i.referredByClientId, typedReferrer].filter(Boolean).length > 1) return { ok: false, error: "Choose one referrer: a partner, a client, or a name." };
   const referrer = i.referredByClientId ? await db.client.findUnique({ where: { id: i.referredByClientId }, select: { id: true, name: true, companyName: true } }) : null;
   if (i.referredByClientId && !referrer) return { ok: false, error: "Choose the client who referred them from the list." };
-  const referrerName = referrer ? referrer.companyName || referrer.name : null;
+  const referrerName = referrer ? referrer.companyName || referrer.name : typedReferrer;
   const shares = defaultShares({ source: i.source, ownerExecutiveId: settings.ownerExecutiveId, referrerExecutiveId: partner?.executiveId ?? null, botCommission: settings.botCommission });
   const lead = await db.lead.create({
     data: {
@@ -174,7 +177,7 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
       trade: i.trade?.trim().slice(0, 80) || null,
       estimatedRevenueCents: i.estimatedRevenueCents ?? null,
       source: i.source,
-      sourceTag: i.sourceTag?.trim() || (referrerName ? `Referred by client: ${referrerName}` : null),
+      sourceTag: i.sourceTag?.trim() || (referrerName ? (referrer ? `Referred by client: ${referrerName}` : `Referred by: ${referrerName}`) : null),
       externalId: i.externalId?.trim() || null,
       partnerId: partner?.id ?? null,
       referredByClientId: referrer?.id ?? null,
@@ -183,7 +186,7 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
       events: { create: [{ kind: "CREATED", text: i.sourceTag?.trim() || null, authorId: author?.id ?? null, authorName: author?.name ?? null }, ...(i.note?.trim() ? [{ kind: "NOTE", text: i.note.trim().slice(0, 2000), authorId: author?.id ?? null, authorName: author?.name ?? null }] : [])] },
     },
   });
-  await notifyOwnerOfNewLead(lead, partner?.name ?? null, referrerName, i.note?.trim() || null).catch((e) => console.error("[leads] owner notice:", (e as Error).message));
+  await notifyOwnerOfNewLead(lead, partner?.name ?? null, referrerName ? { name: referrerName, isClient: !!referrer } : null, i.note?.trim() || null).catch((e) => console.error("[leads] owner notice:", (e as Error).message));
   return { ok: true, lead };
 }
 
