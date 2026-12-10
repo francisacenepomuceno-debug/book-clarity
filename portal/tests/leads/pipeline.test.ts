@@ -114,6 +114,30 @@ describe("leads referred by a client", () => {
     expect((await setPartnerNotifyOwner(albert.id, true)).ok).toBe(false);
   });
 
+  it("can give the referrer commission on top of the owner's 10%, creating them as an executive if new", async () => {
+    const r = await addLead({ contactName: "Fritz Bauer", email: "fritz@b.test", referredByName: "Joe Harrell", referrerCommission: { ratePercent: 10 } });
+    expect(r.ok).toBe(true);
+    const lead = await db.lead.findFirstOrThrow({ where: { contactName: "Fritz Bauer" } });
+    const joe = await db.executive.findFirstOrThrow({ where: { name: "Joe Harrell" } });
+    expect(lead.commissionShares).toEqual([{ executiveId: joseExec, ratePercent: 10 }, { executiveId: joe.id, ratePercent: 10 }]);
+    expect(sent.list.find((n) => n.kind === "lead_new")?.email?.html).toContain("Joe Harrell, 10% if they become a client");
+    // The same name again reuses the executive; a client referrer is paid under the contact's name.
+    const c = await db.client.create({ data: { name: "Joe Harrell", companyName: "Harrell Roofing", email: "joe@h.test", status: "CURRENT" } });
+    await addLead({ contactName: "Ann Cole", email: "ann@c.test", referredByClientId: c.id, referrerCommission: { ratePercent: 5 } });
+    expect(await db.executive.count({ where: { name: "Joe Harrell" } })).toBe(1);
+    const ann = await db.lead.findFirstOrThrow({ where: { contactName: "Ann Cole" } });
+    expect(ann.commissionShares).toEqual([{ executiveId: joseExec, ratePercent: 10 }, { executiveId: joe.id, ratePercent: 5 }]);
+  });
+
+  it("refuses referrer commission with no referrer, too high a rate, or a total over 30%, and creates nobody", async () => {
+    const before = await db.executive.count();
+    expect(await addLead({ contactName: "A One", email: "a1@x.test", referrerCommission: { ratePercent: 10 } })).toMatchObject({ ok: false });
+    expect(await addLead({ contactName: "A Two", email: "a2@x.test", referredByName: "Sam Roe", referrerCommission: { ratePercent: 45 } })).toMatchObject({ ok: false });
+    expect(await addLead({ contactName: "A Three", email: "a3@x.test", referredByName: "Sam Roe", referrerCommission: { ratePercent: 25 } })).toMatchObject({ ok: false });
+    expect(await db.executive.count()).toBe(before);
+    expect(await db.lead.count({ where: { contactName: { startsWith: "A " } } })).toBe(0);
+  });
+
   it("sends nothing for a lead staff found themselves, and refuses an unknown client or two referrers", async () => {
     await addLead({ contactName: "Solo Lead", email: "solo@x.test" });
     expect(sent.list.filter((n) => n.kind === "lead_new")).toHaveLength(0);

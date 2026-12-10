@@ -48,6 +48,13 @@ export function AddLeadForm({ partners, clients }: { partners: Opt[]; clients: O
           <input name="referredByName" placeholder="Who sent them to us?" required maxLength={120} />
         </label>
       )}
+      {(by === CLIENT_REFERRAL || by === OTHER_REFERRAL) && (
+        <>
+          <label className="check"><input type="checkbox" name="referrerEarns" /> They earn commission if this lead becomes a client</label>
+          <label>Their rate (%)<input name="referrerRate" type="number" min="1" max="30" step="0.5" defaultValue="10" style={{ width: 80 }} /></label>
+          <label>Pay commission to<input name="referrerPayee" placeholder="blank = the referrer's name" /></label>
+        </>
+      )}
       <label className="grow">Note<input name="note" placeholder="Where you met, what they need…" /></label>
       <button disabled={pending}>Add lead</button>
       <Msg s={s} />
