@@ -25,6 +25,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const [leads, counts, settings, partners, tags, rejected] = await Promise.all([listLeads(filter), stageCounts(), getLeadSettings(), db.referralPartner.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }), tagCounts(), rejectedCount()]);
   const work = canWorkPipeline(viewer, settings);
   const canAdd = can(viewer.role, "leads.add");
+  const clientRows = canAdd ? await db.client.findMany({ select: { id: true, name: true, companyName: true } }) : [];
+  const clientOpts = clientRows.map((c) => ({ id: c.id, name: c.companyName ? `${c.companyName} (${c.name})` : c.name })).sort((a, b) => a.name.localeCompare(b.name));
   const superAdmin = can(viewer.role, "settings.manage");
   const needCommission = superAdmin ? await countLeadsNeedingCommission() : 0;
   const owner = settings.ownerUserId ? await db.user.findUnique({ where: { id: settings.ownerUserId }, select: { name: true } }) : null;
@@ -43,7 +45,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           <section className="panel pad">
             <h3>Add a lead</h3>
             <p className="muted">An email or a phone number is needed. Leads from the lead finder must have both, and a website is welcome but optional.</p>
-            <AddLeadForm partners={partners.map((p) => ({ id: p.id, name: p.name }))} />
+            <AddLeadForm partners={partners.map((p) => ({ id: p.id, name: p.name }))} clients={clientOpts} />
           </section>
         )}
         <section className="panel pad">

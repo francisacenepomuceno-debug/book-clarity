@@ -133,6 +133,8 @@ export type NewLead = {
   sourceTag?: string | null;
   externalId?: string | null;
   partnerId?: string | null;
+  /** An existing client who sent us this lead. */
+  referredByClientId?: string | null;
   stage?: LeadStage;
   note?: string | null;
 };
@@ -154,6 +156,10 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
 
   const [settings, partner] = await Promise.all([getLeadSettings(), i.partnerId ? db.referralPartner.findUnique({ where: { id: i.partnerId } }) : null]);
   if (i.partnerId && !partner) return { ok: false, error: "Choose the referral partner from the list." };
+  if (i.partnerId && i.referredByClientId) return { ok: false, error: "Choose a partner or a client as the referrer, not both." };
+  const referrer = i.referredByClientId ? await db.client.findUnique({ where: { id: i.referredByClientId }, select: { id: true, name: true, companyName: true } }) : null;
+  if (i.referredByClientId && !referrer) return { ok: false, error: "Choose the client who referred them from the list." };
+  const referrerName = referrer ? referrer.companyName || referrer.name : null;
   const shares = defaultShares({ source: i.source, ownerExecutiveId: settings.ownerExecutiveId, referrerExecutiveId: partner?.executiveId ?? null, botCommission: settings.botCommission });
   const lead = await db.lead.create({
     data: {
@@ -168,15 +174,16 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
       trade: i.trade?.trim().slice(0, 80) || null,
       estimatedRevenueCents: i.estimatedRevenueCents ?? null,
       source: i.source,
-      sourceTag: i.sourceTag?.trim() || null,
+      sourceTag: i.sourceTag?.trim() || (referrerName ? `Referred by client: ${referrerName}` : null),
       externalId: i.externalId?.trim() || null,
       partnerId: partner?.id ?? null,
+      referredByClientId: referrer?.id ?? null,
       ownerUserId: settings.ownerUserId,
       commissionShares: shares.length ? (shares as unknown as Prisma.InputJsonValue) : undefined,
       events: { create: [{ kind: "CREATED", text: i.sourceTag?.trim() || null, authorId: author?.id ?? null, authorName: author?.name ?? null }, ...(i.note?.trim() ? [{ kind: "NOTE", text: i.note.trim().slice(0, 2000), authorId: author?.id ?? null, authorName: author?.name ?? null }] : [])] },
     },
   });
-  await notifyOwnerOfNewLead(lead, partner?.name ?? null).catch((e) => console.error("[leads] owner notice:", (e as Error).message));
+  await notifyOwnerOfNewLead(lead, partner?.name ?? null, referrerName, i.note?.trim() || null).catch((e) => console.error("[leads] owner notice:", (e as Error).message));
   return { ok: true, lead };
 }
 

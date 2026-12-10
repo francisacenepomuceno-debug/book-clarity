@@ -72,6 +72,33 @@ describe("adding leads and finding duplicates", () => {
   });
 });
 
+describe("leads referred by a client", () => {
+  it("records the client, tags the lead and emails the pipeline owner the details", async () => {
+    const c = await db.client.create({ data: { name: "Pat Roe", companyName: "Acme Roofing LLC", email: "pat@acme.test", status: "CURRENT" } });
+    const r = await addLead({ contactName: "Lee Fox", companyName: "Fox Gutters", email: "lee@fox.test", phone: "305-555-0101", website: "foxgutters.com", referredByClientId: c.id, note: "Pat says they need cleanup" });
+    expect(r.ok).toBe(true);
+    const lead = await db.lead.findFirstOrThrow({ where: { contactName: "Lee Fox" } });
+    expect(lead).toMatchObject({ referredByClientId: c.id, source: "MANUAL", sourceTag: "Referred by client: Acme Roofing LLC", ownerUserId: "jose" });
+    const mail = sent.list.filter((n) => n.kind === "lead_new");
+    expect(mail).toHaveLength(1);
+    expect(mail[0].to.email).toBe("jose@bc.test");
+    expect(mail[0].email?.subject).toBe("New lead referred by Acme Roofing LLC: Fox Gutters (Lee Fox)");
+    for (const bit of ["lee@fox.test", "305-555-0101", "https://foxgutters.com", "Acme Roofing LLC", "Pat says they need cleanup", `/leads/${lead.id}`]) expect(mail[0].email?.html).toContain(bit);
+  });
+
+  it("sends nothing for a lead staff found themselves, and refuses an unknown client or two referrers", async () => {
+    await addLead({ contactName: "Solo Lead", email: "solo@x.test" });
+    expect(sent.list.filter((n) => n.kind === "lead_new")).toHaveLength(0);
+    const bad = await addLead({ contactName: "Ghost Ref", email: "g@x.test", referredByClientId: "nope" });
+    expect(bad).toMatchObject({ ok: false });
+    const c = await db.client.create({ data: { name: "Pat Roe", email: "pat@acme.test", status: "CURRENT" } });
+    await addPartner({ name: "Albert", executiveId: albertExec });
+    const partner = await db.referralPartner.findFirstOrThrow();
+    const both = await addLead({ contactName: "Two Ref", email: "t@x.test", referredByClientId: c.id, partnerId: partner.id });
+    expect(both).toMatchObject({ ok: false });
+  });
+});
+
 describe("commission on bot leads", () => {
   const bot = async (id: string) => {
     const r = await ingestBotLeads([{ externalId: id, companyName: `Co ${id}`, email: `${id}@x.com`, phone: `305-555-01${id.padStart(2, "0")}`, state: "FL" }]);

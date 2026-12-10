@@ -211,6 +211,7 @@ model Client {
   outsidePaymentReference      String?
   invoices                     Invoice[]
   subscriptions                ClientSubscription[]
+  referredLeads                Lead[]               @relation("LeadReferrer")
   discounts                    Discount[]
 
   @@index([stripeCustomerId])
@@ -689,6 +690,9 @@ model Lead {
   externalId        String?
   partnerId         String?
   partner           ReferralPartner? @relation(fields: [partnerId], references: [id])
+  /// An existing client who sent us this lead (a client referral, as opposed to a partner's).
+  referredByClientId String?
+  referredByClient  Client?         @relation("LeadReferrer", fields: [referredByClientId], references: [id], onDelete: SetNull)
   ownerUserId       String?
   lostReason        String?
   nextFollowUpOn    DateTime?
@@ -710,6 +714,7 @@ model Lead {
   @@index([phoneKey])
   @@index([email])
   @@index([state])
+  @@index([referredByClientId])
 }
 
 /// A prospect the lead finder sent that the portal turned away (wrong state, no mobile, revenue too low…), kept so
