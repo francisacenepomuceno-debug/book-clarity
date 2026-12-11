@@ -10,7 +10,7 @@ import { PortalHeader } from "@/app/PortalHeader";
 import { CommissionSection } from "./CommissionSection";
 import { NotesSection } from "./NotesSection";
 import { LinkPackageForm } from "./PriceSection";
-import { OnboardingSection } from "./OnboardingSection";
+import { ImportedIntakeSection, OnboardingSection } from "./OnboardingSection";
 import { MergeSection } from "./MergeSection";
 import { SuspensionSection } from "./SuspensionSection";
 import { PauseSection } from "./PauseSection";
@@ -76,6 +76,7 @@ export async function PortalClientPage({ clientId, viewer }: { clientId: string;
         <SuspensionSection clientId={client.id} role={viewer.role} />
         <PauseSection clientId={client.id} role={viewer.role} />
         <OnboardingSection clientId={client.id} role={viewer.role} />
+        <ImportedIntakeSection clientId={client.id} role={viewer.role} />
         <MergeSection clientId={client.id} role={viewer.role} />
         <NotesSection clientId={client.id} role={viewer.role} />
         <CommissionSection clientId={client.id} formKey={client.id} role={viewer.role} />
