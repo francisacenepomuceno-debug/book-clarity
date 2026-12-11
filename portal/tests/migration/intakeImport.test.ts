@@ -27,6 +27,14 @@ beforeEach(async () => {
 });
 
 describe("intake import", () => {
+  it("imports for a client whose intake step was marked done by hand with no answers", async () => {
+    await db.client.create({ data: { name: "Lee Park", companyName: "Park Tires", email: "lee@park.test", status: "ONBOARDING", onboarding: { create: { intake: [], intakeAt: new Date() } } } });
+    const csv = [HEAD, 'Park Tires,1 Elm,,Lee Park,555,lee@park.test,Growth,Tires,yes,0,,,,'].join("\n");
+    const plan = await planIntakeImport(csv);
+    expect(plan.skipped).toEqual([]);
+    expect(plan.ready.map((r) => r.clientName)).toEqual(["Park Tires"]);
+  });
+
   it("every sheet column is filed under one of the portal's own questions", () => {
     const labels = new Set(parseIntakeQuestions(DEFAULT_INTAKE_QUESTIONS).map((q) => q.label));
     const extra = INTAKE_FIELDS.filter((f) => !labels.has(f.label)).map((f) => f.label);
