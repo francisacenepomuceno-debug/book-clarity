@@ -15,7 +15,16 @@ export function IntakeImportForm() {
         <button disabled={pending}>Check the file</button>
       </form>
       {s.error && <p className="form-error">{s.error}</p>}
-      {s.applied !== undefined && <p className="form-ok">Saved the intake answers for {s.applied} client{s.applied === 1 ? "" : "s"}.</p>}
+      {s.applied !== undefined && (s.applied > 0
+        ? <p className="form-ok">Saved the intake answers for {s.applied} client{s.applied === 1 ? "" : "s"}.</p>
+        : <p className="form-error">Nothing was saved: no row in the file matched a client. See the table below for why.</p>)}
+      {s.ready && s.applied === undefined && (
+        <p className={s.ready.length > 0 ? "form-ok" : "form-error"}>
+          {s.rows === 0
+            ? "No client rows were found in this file. Check that it is the intake sheet saved as CSV, or paste the rows below."
+            : `Read ${s.rows ?? 0} client row${s.rows === 1 ? "" : "s"} from the file: ${s.ready.length} ready to save, ${(s.problems ?? []).length} not matched, ${(s.skipped ?? []).length} skipped.${s.ready.length > 0 ? " Nothing is saved until you click the Save button below." : ""}`}
+        </p>
+      )}
       {s.ready && s.applied === undefined && (
         <section className="panel pad">
           <h3>Ready to save ({s.ready.length})</h3>

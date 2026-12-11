@@ -64,7 +64,7 @@ export const INTAKE_FIELDS: Field[] = [
 export type IntakeAnswer = { question: string; answer: string };
 export type IntakeReady = { line: number; clientId: string; clientName: string; business: string; answers: IntakeAnswer[]; replaces: boolean; /** Found by a similar (not identical) name or email: worth a look before saving. */ similar?: boolean };
 export type IntakeProblem = { line: number; client: string; error: string };
-export type IntakePlan = { ready: IntakeReady[]; skipped: IntakeProblem[]; problems: IntakeProblem[]; error?: string };
+export type IntakePlan = { ready: IntakeReady[]; skipped: IntakeProblem[]; problems: IntakeProblem[]; error?: string; /** How many client rows the file held. */ rows?: number };
 
 const head = (s: string) => s.toLowerCase().replace(/\.{3}|…/g, "").replace(/\s+/g, " ").replace(/[:\s]+$/, "").trim();
 const lc = (s: string) => s.trim().toLowerCase();
@@ -115,6 +115,7 @@ export async function planIntakeImport(csv: string): Promise<IntakePlan> {
   const ready = new Map<string, IntakeReady>();
   const skipped: IntakeProblem[] = [];
   const problems: IntakeProblem[] = [];
+  const rows = records.slice(at + 1).filter((r) => r.some((c) => c.trim())).length;
 
   for (const [i, r] of records.slice(at + 1).entries()) {
     if (!r.some((c) => c.trim())) continue;
@@ -163,7 +164,7 @@ export async function planIntakeImport(csv: string): Promise<IntakePlan> {
     if (earlier) problems.push({ line: earlier.line, client: earlier.business, error: `Same client as line ${line}; the later row is used.` });
     ready.set(c.id, { line, clientId: c.id, clientName: c.companyName || c.name, business: label, answers, replaces: !!c.importedIntake, similar });
   }
-  return { ready: [...ready.values()], skipped, problems };
+  return { ready: [...ready.values()], skipped, problems, rows };
 }
 
 /** Writes the answers onto each client. Re-checked from the file at apply time, so importing the same file twice changes nothing. */
