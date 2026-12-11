@@ -123,6 +123,7 @@ describe("onboarding fee", () => {
     expect(sub.trial_end).toBe(Math.floor((cleared.getTime() + 14 * DAY) / 1000));
     expect(sub.items).toEqual([{ price: "price_g" }]);
     expect(sub.default_payment_method).toBe("pm_1");
+    expect(sub.payment_settings).toEqual({ payment_method_types: ["card", "us_bank_account"] });
   });
 
   it("paying twice (duplicate webhooks) creates one subscription", async () => {

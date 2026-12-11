@@ -210,6 +210,8 @@ export async function onSetupCompleted(session: Stripe.Checkout.Session, stripe:
       customer,
       items: [{ price }],
       default_payment_method: pm,
+      // The hosted invoice page offers both, so a client can pay a late invoice by card or bank.
+      payment_settings: { payment_method_types: ["card", "us_bank_account"] },
       // First charge the day after the prepaid period; if that has already passed, billing starts now.
       ...(client.acePrepaidUntil > new Date() ? { trial_end: Math.floor(client.acePrepaidUntil.getTime() / 1000) + 1 } : {}),
       metadata: { kind: "ACE_CONTINUATION", clientId },

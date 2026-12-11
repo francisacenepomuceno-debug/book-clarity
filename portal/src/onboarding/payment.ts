@@ -218,6 +218,8 @@ async function ensureSubscription(onboardingId: string, stripe: Stripe, savedMet
       ...(waived ? {} : { trial_end: Math.floor(firstCharge.getTime() / 1000) }),
       ...(o.feePaymentMethodId ? { default_payment_method: o.feePaymentMethodId } : {}),
       proration_behavior: "none",
+      // The hosted invoice page offers both, so a client can pay a late invoice by card or bank.
+      payment_settings: { payment_method_types: ["card", "us_bank_account"] },
       metadata: { onboardingId: o.id, portalClientId: o.clientId },
     },
     { idempotencyKey: `bc-onb-sub-${o.id}` },
