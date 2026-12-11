@@ -111,7 +111,7 @@ export async function planIntakeImport(csv: string): Promise<IntakePlan> {
   const fieldCols = INTAKE_FIELDS.map((f) => ({ f, cols: f.keys.map((k) => header.findIndex((h) => h === k || h.startsWith(k))).filter((i) => i >= 0) }));
   if (cEmail < 0 && cBiz < 0) return { ready: [], skipped: [], problems: [], error: "The sheet needs a Business Name or Email column." };
 
-  const clients = await db.client.findMany({ select: { id: true, name: true, companyName: true, email: true, onboarding: { select: { intakeAt: true } }, importedIntake: true } });
+  const clients = await db.client.findMany({ select: { id: true, name: true, companyName: true, email: true, onboarding: { select: { intakeAt: true, intake: true } }, importedIntake: true } });
   const ready = new Map<string, IntakeReady>();
   const skipped: IntakeProblem[] = [];
   const problems: IntakeProblem[] = [];
@@ -151,7 +151,7 @@ export async function planIntakeImport(csv: string): Promise<IntakePlan> {
     if (found.length > 1) { problems.push({ line, client: label, error: `Matches ${found.length} clients (${found.map((c) => c.companyName || c.name).join(", ")}). Make the business name match exactly, or add it on the client's page.` }); continue; }
     const c = found[0];
 
-    if (c.onboarding?.intakeAt) { skipped.push({ line, client: label, error: `${c.companyName || c.name} already has intake answers from the portal.` }); continue; }
+    if (c.onboarding?.intakeAt && Array.isArray(c.onboarding.intake) && c.onboarding.intake.length > 0) { skipped.push({ line, client: label, error: `${c.companyName || c.name} already has intake answers from the portal.` }); continue; }
 
     const answers: IntakeAnswer[] = [];
     for (const { f, cols } of fieldCols) {
