@@ -63,6 +63,16 @@ describe("assignSlot", () => {
     expect(entries.map((e) => [e.kind, e.executiveId, e.baseCents, e.amountCents])).toEqual([["ACE_PREPAID", jose, 390000, 39000]]);
   });
 
+  it("a client who becomes ACE loses an affiliate's share (audited); the partner's lump sum still posts", async () => {
+    const joe = (await db.executive.create({ data: { name: "Joe Test", kind: "AFFILIATE" } })).id;
+    await db.commissionShare.create({ data: { clientId: c1, executiveId: joe, rateBp: 1000, effectiveFrom: new Date("2026-01-01"), createdById: "u" } });
+    const b = await batch(true);
+    expect((await assignSlot({ batchId: b, packageId: growth, clientId: c1, startOn: today })).ok).toBe(true);
+    expect(await db.commissionShare.count({ where: { clientId: c1, executiveId: joe } })).toBe(0);
+    expect(await db.auditLog.count({ where: { action: "affiliate_removed_ace", entityId: c1 } })).toBe(1);
+    expect((await db.commissionEntry.findMany()).map((e) => e.executiveId)).toEqual([jose]);
+  });
+
   it("unpaid batch: commission is pending until the batch is paid, then posts once", async () => {
     const b = await unpaidBatch();
     await assignSlot({ batchId: b, packageId: growth, clientId: c1, startOn: today });

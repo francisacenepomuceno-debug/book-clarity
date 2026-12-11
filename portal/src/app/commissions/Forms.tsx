@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addExecutiveAction, mergeExecutiveAction, markPaidAction, undoPaidAction, setPayoutAction, countPaymentAction, addLineAction, removeLineAction, moveLineAction, assignAceAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
+import { addExecutiveAction, mergeExecutiveAction, markPaidAction, undoPaidAction, setPayoutAction, setW9Action, setKindAction, countPaymentAction, addLineAction, removeLineAction, moveLineAction, assignAceAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
 
 export function AddExecutiveForm() {
   const [s, action, pending] = useActionState<FormResult, FormData>(addExecutiveAction, {});
@@ -117,6 +117,37 @@ export function PayoutForm({ executiveId, method, details, methods }: { executiv
       {s.ok && <span className="form-ok">Saved.</span>}
       {s.error && <span className="form-error">{s.error}</span>}
     </form>
+  );
+}
+
+export function AffiliateForm({ executiveId, kind, w9Status }: { executiveId: string; kind: "PARTNER" | "AFFILIATE"; w9Status: "NOT_REQUESTED" | "REQUESTED" | "RECEIVED" }) {
+  const [k, kindAction, kindPending] = useActionState<FormResult, FormData>(setKindAction, {});
+  const [w, w9Action, w9Pending] = useActionState<FormResult, FormData>(setW9Action, {});
+  return (
+    <>
+      <form action={kindAction} className="row-form">
+        <input type="hidden" name="executiveId" value={executiveId} />
+        <select name="kind" defaultValue={kind} aria-label="Type">
+          <option value="PARTNER">Partner</option>
+          <option value="AFFILIATE">Affiliate (10% · 12 months · direct clients)</option>
+        </select>
+        <button disabled={kindPending}>Save type</button>
+        {k.error && <span className="form-error">{k.error}</span>}
+      </form>
+      {kind === "AFFILIATE" && (
+        <form action={w9Action} className="row-form">
+          <input type="hidden" name="executiveId" value={executiveId} />
+          <select name="status" defaultValue={w9Status} aria-label="W-9">
+            <option value="NOT_REQUESTED">W-9: not requested</option>
+            <option value="REQUESTED">W-9: requested</option>
+            <option value="RECEIVED">W-9: received</option>
+          </select>
+          <button disabled={w9Pending}>Save W-9</button>
+          {w.ok && <span className="form-ok">Saved.</span>}
+          {w.error && <span className="form-error">{w.error}</span>}
+        </form>
+      )}
+    </>
   );
 }
 

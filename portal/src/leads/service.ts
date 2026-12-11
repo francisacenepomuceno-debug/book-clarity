@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { ForbiddenError, requirePermission, type SessionUser } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
 import { startOnboarding } from "@/onboarding/start";
-import { setClientCommission } from "@/commissions/splits";
+import { affiliateRateProblem, setClientCommission } from "@/commissions/splits";
 import type { ActionResult } from "@/billing/discounts";
 import { cleanEmail, cleanWebsite, defaultShares, parseBotCommission, isNotNow, normalizeState, phoneKey, validShares, STAGE_LABEL, type ShareInput } from "@/leads/domain";
 import { enrollInNurture, removeFromNurture } from "@/leads/nurture";
@@ -181,6 +181,8 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
     else pending.push({ executiveId: exec?.id ?? "new", ratePercent: rate });
     const bad = validShares(pending);
     if (bad) return { ok: false, error: bad };
+    const affiliateBad = await affiliateRateProblem(pending);
+    if (affiliateBad) return { ok: false, error: affiliateBad };
     const payee = exec ?? (await db.executive.create({ data: { name: payeeName } }));
     if (!exec) await writeAudit({ actorId: author?.id ?? null, action: "executive_added", entity: "Executive", entityId: payee.id, after: { name: payeeName, from: "lead referral" } });
     const existing = shares.find((s) => s.executiveId === payee.id);
@@ -310,6 +312,8 @@ export async function updateLead(leadId: string, i: LeadEdit): Promise<ActionRes
   if (i.website?.trim() && !website) return { ok: false, error: "That website address doesn't look right." };
   const bad = validShares(i.shares);
   if (bad) return { ok: false, error: bad };
+  const affiliateBadOld = await affiliateRateProblem(i.shares);
+  if (affiliateBadOld) return { ok: false, error: affiliateBadOld };
   if (i.shares.length) {
     const found = await db.executive.count({ where: { id: { in: i.shares.map((s) => s.executiveId) }, active: true } });
     if (found !== i.shares.length) return { ok: false, error: "Pick the commission people from the list." };
@@ -334,6 +338,8 @@ export async function updateLead(leadId: string, i: LeadEdit): Promise<ActionRes
     }
     const badNew = validShares(pending);
     if (badNew) return { ok: false, error: badNew };
+    const affiliateBadNew = await affiliateRateProblem(pending);
+    if (affiliateBadNew) return { ok: false, error: affiliateBadNew };
     for (const n of planned) {
       let payee = n.exec ?? created.find((c) => c.name.toLowerCase() === n.name.toLowerCase());
       if (!payee) { payee = await db.executive.create({ data: { name: n.name } }); created.push(payee); }

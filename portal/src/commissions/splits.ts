@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { randomUUID } from "node:crypto";
 import { monthOf, startOfDayIn, validateSplit } from "@/domain/commission";
+import { AFFILIATE_RATE_BP, affiliateProblem } from "@/domain/affiliate";
 import { explainUnearnedPayments, recomputeClient, recordPaymentCommission } from "@/commissions/engine";
 import { postAceCommission } from "@/ace/slots";
 import { writeAudit } from "@/audit/log";
@@ -213,6 +214,9 @@ export async function setClientCommission(
 
   const client = await db.client.findUnique({ where: { id: clientId } });
   if (!client) return { ok: false, error: "Client not found." };
+  // Affiliates: exactly 10%, never on an ACE client.
+  const problem = affiliateProblem(shares.map((s) => ({ name: execs.find((e) => e.id === s.executiveId)!.name, kind: execs.find((e) => e.id === s.executiveId)!.kind, rateBp: s.rateBp })), client.type);
+  if (problem) return { ok: false, error: problem };
   const before = {
     shares: await db.commissionShare.findMany({ where: { clientId }, orderBy: { effectiveFrom: "asc" } }),
     monthsBeforePortal: client.commissionMonthsBeforePortal,
@@ -289,5 +293,58 @@ export async function setPackageMonthsBeforePortal(subscriptionId: string, month
   await db.clientSubscription.update({ where: { id: row.id }, data: { commissionMonthsBeforePortal: months } });
   await writeAudit({ actorId: actor.id, action: "package_commission_months_set", entity: "Client", entityId: row.clientId, before: { subscriptionId, months: row.commissionMonthsBeforePortal }, after: { subscriptionId, months } });
   await recomputeClient(row.clientId);
+  return { ok: true };
+}
+
+/** Rate check for a lead's commission people (a lead has no client type yet): affiliates must be exactly 10%. */
+export async function affiliateRateProblem(shares: { executiveId: string; ratePercent: number }[]): Promise<string | null> {
+  const affiliates = await db.executive.findMany({ where: { id: { in: shares.map((s) => s.executiveId) }, kind: "AFFILIATE" } });
+  for (const a of affiliates) {
+    const s = shares.find((x) => x.executiveId === a.id)!;
+    if (Math.round(s.ratePercent * 100) !== AFFILIATE_RATE_BP) return `${a.name} is an affiliate: the rate must be exactly 10%.`;
+  }
+  return null;
+}
+
+/**
+ * A client became an ACE client: affiliates don't earn on ACE, so their shares are removed (audited). Payments they
+ * already earned while the client was Direct stay on their statements.
+ */
+export async function removeAffiliateShares(clientId: string, actorId: string | null): Promise<number> {
+  const affiliateIds = (await db.executive.findMany({ where: { kind: "AFFILIATE" }, select: { id: true } })).map((e) => e.id);
+  if (affiliateIds.length === 0) return 0;
+  const del = await db.commissionShare.deleteMany({ where: { clientId, executiveId: { in: affiliateIds } } });
+  if (del.count > 0) {
+    await writeAudit({ actorId, action: "affiliate_removed_ace", entity: "Client", entityId: clientId, after: { removed: del.count } });
+  }
+  return del.count;
+}
+
+/** Owners: records where an affiliate's W-9 stands (for the 1099). */
+export async function setExecutiveW9(executiveId: string, status: "NOT_REQUESTED" | "REQUESTED" | "RECEIVED", on: Date = new Date()): Promise<ActionResult> {
+  const actor = await owner();
+  if (!actor) return FORBIDDEN;
+  if (!["NOT_REQUESTED", "REQUESTED", "RECEIVED"].includes(status)) return { ok: false, error: "Choose a W-9 status." };
+  const e = await db.executive.findUnique({ where: { id: executiveId } });
+  if (!e) return { ok: false, error: "Executive not found. Refresh and try again." };
+  await db.executive.update({ where: { id: executiveId }, data: { w9Status: status, w9At: status === "NOT_REQUESTED" ? null : on } });
+  await writeAudit({ actorId: actor.id, action: "executive_w9_set", entity: "Executive", entityId: executiveId, before: { status: e.w9Status }, after: { status } });
+  return { ok: true };
+}
+
+/** Owners: makes someone an Affiliate or a Partner. An affiliate's existing shares must already be exactly 10% on direct clients. */
+export async function setExecutiveKind(executiveId: string, kind: "PARTNER" | "AFFILIATE"): Promise<ActionResult> {
+  const actor = await owner();
+  if (!actor) return FORBIDDEN;
+  const e = await db.executive.findUnique({ where: { id: executiveId } });
+  if (!e) return { ok: false, error: "Executive not found. Refresh and try again." };
+  if (kind === "AFFILIATE") {
+    const shares = await db.commissionShare.findMany({ where: { executiveId } });
+    if (shares.some((s) => s.rateBp !== AFFILIATE_RATE_BP)) return { ok: false, error: `${e.name} has commission at a rate other than 10%. Change those splits to 10% first.` };
+    const onAce = await db.client.count({ where: { type: "ACE", id: { in: shares.map((s) => s.clientId) } } });
+    if (onAce > 0) return { ok: false, error: `${e.name} is on ${onAce} ACE client(s). Affiliates can't earn on ACE clients: remove them from those first.` };
+  }
+  await db.executive.update({ where: { id: executiveId }, data: { kind } });
+  await writeAudit({ actorId: actor.id, action: "executive_kind_set", entity: "Executive", entityId: executiveId, before: { kind: e.kind }, after: { kind } });
   return { ok: true };
 }

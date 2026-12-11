@@ -30,6 +30,7 @@ export default async function StatementPage({ params }: { params: Promise<{ exec
     );
   }
   const lines = await statementLines(executiveId, month);
+  const execRow = await db.executive.findUnique({ where: { id: executiveId }, select: { kind: true, w9Status: true } });
   const canEdit = can(viewer.role, "commissions.markPaid");
   const thisMonth = monthOf(new Date(), process.env.BUSINESS_TZ ?? "America/New_York");
 
@@ -39,6 +40,9 @@ export default async function StatementPage({ params }: { params: Promise<{ exec
       <main>
         <p><a href="/commissions">← Commissions</a></p>
         <h2>{summary.executiveName} · {fmtMonth(month)}</h2>
+        {execRow?.kind === "AFFILIATE" && execRow.w9Status !== "RECEIVED" && (
+          <p className="form-error">Affiliate: W-9 {execRow.w9Status === "REQUESTED" ? "requested but not received yet" : "not on file"}. Get it before paying, for the 1099.</p>
+        )}
         <p className="muted">
           {summary.status === "PAID"
             ? `Paid ${fmtDate(summary.paidAt)}${summary.paidMethod ? ` by ${summary.paidMethod}` : ""}${summary.paidReference ? ` (transaction ${summary.paidReference})` : ""} · locked`
