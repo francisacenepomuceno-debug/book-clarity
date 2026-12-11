@@ -16,7 +16,7 @@ export function IntakeImportForm() {
       </form>
       {s.error && <p className="form-error">{s.error}</p>}
       {s.applied !== undefined && (s.applied > 0
-        ? <p className="form-ok">Saved the intake answers for {s.applied} client{s.applied === 1 ? "" : "s"}.</p>
+        ? <p className="form-ok">Saved the intake answers for {s.applied} client{s.applied === 1 ? "" : "s"}{s.names?.length ? `: ${s.names.join(", ")}` : ""}. If a client page doesn't show "Intake details", check the Clients list for a second record with the same name or email: the answers went to the record named here.</p>
         : <p className="form-error">Nothing was saved: no row in the file matched a client. See the table below for why.</p>)}
       {s.ready && s.applied === undefined && (
         <p className={s.ready.length > 0 ? "form-ok" : "form-error"}>
