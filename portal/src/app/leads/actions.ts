@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { db } from "@/lib/db";
 import type { LeadStage } from "@prisma/client";
 import { addLead, addLeadNote, backfillLeadCommission, convertLead, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
 import { addPartner, setPartnerActive, setPartnerNotifyOwner } from "@/leads/partners";
@@ -39,13 +40,21 @@ export async function addNoteAction(_: LeadFormResult, f: FormData): Promise<Lea
 
 export async function updateLeadAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
   const shares: { executiveId: string; ratePercent: number }[] = [];
+  const newPeople: { name: string; ratePercent: number }[] = [];
+  const execs = await db.executive.findMany({ select: { id: true, name: true } });
   for (const i of [1, 2, 3]) {
-    const executiveId = str(f.get(`exec${i}`));
+    const name = str(f.get(`person${i}`)).replace(/\s+/g, " ");
     const pct = str(f.get(`rate${i}`));
-    if (executiveId && pct) shares.push({ executiveId, ratePercent: Number(pct) });
+    if (!name && !pct) continue;
+    if (name && !pct) return { error: `Enter a rate for ${name}.` };
+    const rate = Number(pct);
+    if (!Number.isFinite(rate)) return { error: "Enter commission rates as numbers, such as 5." };
+    // A name already in commissions is that person; anything else is added when the lead is saved.
+    const known = execs.find((e) => e.name.toLowerCase() === name.toLowerCase());
+    if (known) shares.push({ executiveId: known.id, ratePercent: rate });
+    else newPeople.push({ name, ratePercent: rate });
   }
-  if (shares.some((s) => !Number.isFinite(s.ratePercent))) return { error: "Enter commission rates as numbers, such as 5." };
-  const r = await updateLead(str(f.get("leadId")), { contactName: str(f.get("contactName")), companyName: str(f.get("companyName")) || null, email: str(f.get("email")) || null, phone: str(f.get("phone")) || null, website: str(f.get("website")) || null, nextFollowUpOn: str(f.get("nextFollowUpOn")) || null, discountNote: str(f.get("discountNote")) || null, shares, newPerson: str(f.get("newPersonName")) || str(f.get("newPersonRate")) ? { name: str(f.get("newPersonName")), ratePercent: Number(str(f.get("newPersonRate"))) || 0 } : null });
+  const r = await updateLead(str(f.get("leadId")), { contactName: str(f.get("contactName")), companyName: str(f.get("companyName")) || null, email: str(f.get("email")) || null, phone: str(f.get("phone")) || null, website: str(f.get("website")) || null, nextFollowUpOn: str(f.get("nextFollowUpOn")) || null, discountNote: str(f.get("discountNote")) || null, shares, newPeople });
   if (!r.ok) return { error: r.error };
   return done(`/leads/${str(f.get("leadId"))}`);
 }

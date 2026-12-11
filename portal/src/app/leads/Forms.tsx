@@ -143,12 +143,11 @@ export function EditLeadForm({ lead, execs }: { lead: LeadValues; execs: Opt[] }
         <div className="inline-form" style={{ margin: 0 }}>
           {[0, 1, 2].map((i) => (
             <span key={i} style={{ display: "contents" }}>
-              <label>Person<select name={`exec${i + 1}`} defaultValue={lead.shares[i]?.executiveId ?? ""}><option value="">—</option>{execs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+              <label>Person<input name={`person${i + 1}`} list="commission-people" autoComplete="off" placeholder="Pick or type a name" defaultValue={execs.find((e) => e.id === lead.shares[i]?.executiveId)?.name ?? ""} /></label>
               <label>Rate (%)<input name={`rate${i + 1}`} type="number" step="0.01" min="0" max="30" defaultValue={lead.shares[i]?.ratePercent ?? ""} /></label>
             </span>
           ))}
-          <label>Someone new (not in the lists above)<input name="newPersonName" placeholder="e.g. Joe Harrell" /></label>
-          <label>Rate (%)<input name="newPersonRate" type="number" step="0.01" min="0" max="30" /></label>
+          <datalist id="commission-people">{execs.map((e) => <option key={e.id} value={e.name} />)}</datalist>
         </div>
       </fieldset>
       <button disabled={pending}>Save changes</button>
