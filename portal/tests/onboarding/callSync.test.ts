@@ -93,19 +93,32 @@ describe("syncOnboardingCalls", () => {
 });
 
 describe("I've booked my call", () => {
-  it("uses the GHL booking when it's there, and the client's word when GHL is down or doesn't show it yet", async () => {
+  it("finishes only when the booking is on the GHL calendar", async () => {
+    const a = await onboardingAt("call");
+    const tokenA = onboardingLink(a.o.id, "https://p").split("/onboard/")[1];
+    ghl.events.mockResolvedValue([]); // calendar connected, nothing booked
+    const r = await confirmCallBooked(tokenA, now);
+    expect(r).toMatchObject({ ok: false });
+    expect((r as { error: string }).error).toMatch(/don't see your onboarding call/);
+    expect((await db.onboarding.findUniqueOrThrow({ where: { id: a.o.id } })).completedAt).toBeNull();
+
+    ghl.events.mockRejectedValue(new Error("GHL 503"));
+    const down = await confirmCallBooked(tokenA, now);
+    expect(down).toMatchObject({ ok: false });
+    expect((down as { error: string }).error).toMatch(/try again/);
+    expect((await db.onboarding.findUniqueOrThrow({ where: { id: a.o.id } })).completedAt).toBeNull();
+
+    ghl.events.mockReset().mockResolvedValue([ev({})]);
+    expect(await confirmCallBooked(tokenA, now)).toEqual({ ok: true });
+    expect(await db.onboarding.findUniqueOrThrow({ where: { id: a.o.id } })).toMatchObject({ completedAt: now, callStatus: "booked" });
+  });
+
+  it("takes the client's word only when no calendar is connected", async () => {
+    await db.setting.deleteMany();
     const { o } = await onboardingAt("call");
     const token = onboardingLink(o.id, "https://p").split("/onboard/")[1];
-    ghl.events.mockRejectedValue(new Error("GHL 503"));
     expect(await confirmCallBooked(token, now)).toEqual({ ok: true });
-    expect(await db.onboarding.findUniqueOrThrow({ where: { id: o.id } })).toMatchObject({ completedAt: now, callStatus: null });
-
-    await resetDb();
-    await db.setting.create({ data: { key: "onboarding", value: { ghlCalendarId: CAL } } });
-    const b = await onboardingAt("call");
-    ghl.events.mockReset().mockResolvedValue([ev({})]);
-    expect(await confirmCallBooked(onboardingLink(b.o.id, "https://p").split("/onboard/")[1], now)).toEqual({ ok: true });
-    expect(await db.onboarding.findUniqueOrThrow({ where: { id: b.o.id } })).toMatchObject({ completedAt: now, callStatus: "booked" });
+    expect((await db.onboarding.findUniqueOrThrow({ where: { id: o.id } })).completedAt).toEqual(now);
   });
 });
 

@@ -224,18 +224,33 @@ export async function resendIntakeToOffice(onboardingId: string): Promise<Action
 }
 
 /**
- * The client books on the calendar link and confirms here. When the GHL calendar is connected, the booking is
- * looked up first (and its time recorded); if GHL can't be reached or doesn't show it yet, the client's word counts.
+ * The client books on the calendar link, then presses the button. When the GHL calendar is connected the booking
+ * must actually be on the calendar: if it isn't there (or GHL can't be reached) the step does NOT finish, so a
+ * client can't skip the call by pressing the button. Only when no calendar is connected at all (nothing to check
+ * against) does the client's word count.
  */
 export async function confirmCallBooked(token: string, now: Date = new Date()): Promise<ActionResult> {
   const l = await at(token, "call");
   if ("error" in l) return { ok: false, error: l.error };
   const { syncOnboardingCalls } = await import("@/onboarding/callSync");
-  const synced = await syncOnboardingCalls({ onboardingIds: [l.onboarding.id], now }).catch((e) => {
+  let synced: Awaited<ReturnType<typeof syncOnboardingCalls>> | null = null;
+  let checkFailed = false;
+  try {
+    synced = await syncOnboardingCalls({ onboardingIds: [l.onboarding.id], now });
+  } catch (e) {
     console.warn("[onboarding] GHL calendar check failed", e);
-    return null;
-  });
+    checkFailed = true;
+  }
   if (synced?.completed) return { ok: true };
+  const calendarConnected = checkFailed || (synced !== null && !synced.skipped);
+  if (calendarConnected) {
+    return {
+      ok: false,
+      error: checkFailed
+        ? "We couldn't check our calendar just now. Please try again in a minute."
+        : "We don't see your onboarding call on our calendar yet. Please pick a time with the Book your onboarding call button, then press this again.",
+    };
+  }
   const ok = await advance(l.onboarding.id, { callBookedAt: null }, { callBookedAt: now, completedAt: now }, now);
   return ok ? { ok: true } : { ok: false, error: "This step isn't available right now. Please reload the page." };
 }
