@@ -89,13 +89,14 @@ async function skip<T extends string>(invoiceId: string, result: T, why: string)
 
 /**
  * On invoice.paid: refund a portal-added fee if the invoice was not paid by a credit card or Stripe Link;
- * log when a credit card or Link paid a subscription invoice that carried no fee.
+ * when a credit card or Link paid a subscription invoice that carried no fee (the client's saved method is a bank
+ * account but they paid a late invoice by card on Stripe's page), charge the 3% afterwards to that same card.
  */
 export async function reconcileCardFee(
   inv: Stripe.Invoice,
   paid: PaidMethod | null,
   stripe: Stripe,
-): Promise<"refunded" | "logged_uncollected" | "ok"> {
+): Promise<"refunded" | "charged_late" | "logged_uncollected" | "ok"> {
   if (!paid?.chargeId) return "ok";
   const lines = inv.lines?.data ?? [];
   const portalFee = lines.filter((l) => l.metadata?.[CARD_FEE_METADATA_KEY] === "1").reduce((n, l) => n + l.amount, 0);
@@ -116,8 +117,53 @@ export async function reconcileCardFee(
   }
 
   if (!anyFee && paidByFeeMethod && subscriptionIdOf(inv)) {
-    await writeAudit({ actorId: null, action: "card_fee_uncollected", entity: "Invoice", entityId: inv.id!, after: { totalCents: inv.total } });
-    return "logged_uncollected";
+    return chargeLateFee(inv, paid, stripe);
   }
   return "ok";
+}
+
+/** A finalized invoice can't take a new line, so the fee is a separate charge (no invoice) to the card that paid. */
+async function chargeLateFee(inv: Stripe.Invoice, paid: PaidMethod, stripe: Stripe): Promise<"charged_late" | "logged_uncollected"> {
+  const uncollected = async (why: string) => {
+    await writeAudit({ actorId: null, action: "card_fee_uncollected", entity: "Invoice", entityId: inv.id!, after: { totalCents: inv.total, why } });
+    return "logged_uncollected" as const;
+  };
+  const settings = await getFeeSettings();
+  const customerId = idOf(inv.customer as string);
+  if (!customerId || !paid.paymentMethodId) return uncollected("no saved card to charge");
+  const customer = (await stripe.customers.retrieve(customerId)) as Stripe.Customer;
+  const discounts = (inv.total_discount_amounts ?? []).reduce((n, d) => n + d.amount, 0);
+  const decision = decideCardFee({
+    baseCents: inv.subtotal - discounts,
+    paymentMethodType: paid.type,
+    cardFunding: paid.type === "card" ? ((paid.funding ?? "unknown") as "credit") : null,
+    billingState: customer.address?.state ?? null,
+    settings,
+  });
+  if (decision.feeCents === 0) return uncollected(`fee not due (${decision.reason})`);
+  try {
+    await stripe.paymentIntents.create(
+      {
+        amount: decision.feeCents,
+        currency: inv.currency ?? "usd",
+        customer: customerId,
+        payment_method: paid.paymentMethodId,
+        off_session: true,
+        confirm: true,
+        description: `${CARD_FEE_DESCRIPTION} for invoice ${inv.number ?? inv.id}`,
+        metadata: { [CARD_FEE_METADATA_KEY]: "1", bc_late_card_fee: "1", invoice: inv.id! },
+      },
+      { idempotencyKey: `bc-late-card-fee-${inv.id}` },
+    );
+  } catch (e) {
+    return uncollected(`charge failed: ${(e as Error).message}`);
+  }
+  await writeAudit({
+    actorId: null,
+    action: "card_fee_added_late",
+    entity: "Invoice",
+    entityId: inv.id!,
+    after: { feeCents: decision.feeCents, baseCents: inv.subtotal - discounts, paidWith: paid.type },
+  });
+  return "charged_late";
 }
