@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { applyIntakeImport, planIntakeImport, type IntakeProblem, type IntakeReady } from "@/migration/intakeImport";
 
-export type IntakeImportState = { csv?: string; ready?: IntakeReady[]; skipped?: IntakeProblem[]; problems?: IntakeProblem[]; applied?: number; error?: string };
+export type IntakeImportState = { csv?: string; ready?: IntakeReady[]; skipped?: IntakeProblem[]; problems?: IntakeProblem[]; rows?: number; applied?: number; error?: string };
 
 export async function importIntakeAction(_: IntakeImportState, f: FormData): Promise<IntakeImportState> {
   try {

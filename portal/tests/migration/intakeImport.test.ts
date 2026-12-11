@@ -117,6 +117,18 @@ describe("intake import", () => {
     expect(plan.ready.map((r) => r.clientName).sort()).toEqual(["Ideal Siding", "Keik Bakeshop", "Mariscos Lobo", "Valle's Roofing & Construction"]);
   });
 
+  it("reports how many client rows the file held, even when none can be saved", async () => {
+    const csv = [HEAD,
+      'Nobody Known Inc,1 Main,,Someone,555,nobody@x.test,,Food,NO,0,,,,',
+      'Acme Gutters LLC,1 Main St,,Pat Roe,555,pat@acme.test,Essentials,Gutters,yes,3,,Cash flow weekly,,',
+    ].join("\n");
+    const plan = await planIntakeImport(csv);
+    expect(plan.rows).toBe(2);
+    expect(plan.ready).toHaveLength(1);
+    expect(plan.problems).toHaveLength(1);
+    expect((await planIntakeImport(HEAD)).rows).toBe(0);
+  });
+
   it("refuses a file that isn't the intake sheet, and anyone without permission", async () => {
     expect((await planIntakeImport("a,b\n1,2")).error).toMatch(/Business Name/);
     sessionRef.current = mk("viewer1", "VIEWER");
