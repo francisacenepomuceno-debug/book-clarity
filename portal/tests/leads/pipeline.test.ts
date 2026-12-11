@@ -193,6 +193,25 @@ describe("who can work the pipeline", () => {
   });
 });
 
+describe("adding someone new to a lead's commission", () => {
+  const base = { companyName: null, phone: null, website: null, nextFollowUpOn: null, discountNote: null };
+  it("creates the person by name, keeps the existing split, and refuses going over 30%", async () => {
+    sessionRef.current = SUPER;
+    const id = ((await addLead({ contactName: "Fritz", email: "f@x.com" })) as { leadId: string }).leadId;
+    const edit = (newPerson: { name: string; ratePercent: number } | null) => updateLead(id, { ...base, contactName: "Fritz", email: "f@x.com", shares: [{ executiveId: joseExec, ratePercent: 10 }], newPerson });
+    expect((await edit({ name: "Pat Newman", ratePercent: 25 })).ok).toBe(false); // 35% total
+    expect(await db.executive.count({ where: { name: "Pat Newman" } })).toBe(0);
+    expect((await edit({ name: "Pat Newman", ratePercent: 10 })).ok).toBe(true);
+    const pat = await db.executive.findFirstOrThrow({ where: { name: "Pat Newman" } });
+    const lead = await db.lead.findUniqueOrThrow({ where: { id } });
+    expect(lead.commissionShares).toEqual([{ executiveId: joseExec, ratePercent: 10 }, { executiveId: pat.id, ratePercent: 10 }]);
+    // typing the same name again finds the person instead of making a second one
+    expect((await edit({ name: "pat newman", ratePercent: 5 })).ok).toBe(true);
+    expect(await db.executive.count({ where: { name: { equals: "Pat Newman", mode: "insensitive" } } })).toBe(1);
+    expect((await edit({ name: "", ratePercent: 5 })).ok).toBe(false);
+  });
+});
+
 describe("stages", () => {
   it("records every move, needs a reason for Lost, and stamps when it was committed", async () => {
     const id = ((await addLead({ contactName: "Maria", email: "m@x.com" })) as { leadId: string }).leadId;

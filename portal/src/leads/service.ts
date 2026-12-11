@@ -290,6 +290,8 @@ export type LeadEdit = {
   nextFollowUpOn: string | null; // YYYY-MM-DD
   discountNote: string | null;
   shares: ShareInput[];
+  /** Someone not yet in commissions, added by name (or found by name if they already exist). */
+  newPerson?: { name: string; ratePercent: number } | null;
 };
 
 export async function updateLead(leadId: string, i: LeadEdit): Promise<ActionResult> {
@@ -312,6 +314,26 @@ export async function updateLead(leadId: string, i: LeadEdit): Promise<ActionRes
     const found = await db.executive.count({ where: { id: { in: i.shares.map((s) => s.executiveId) }, active: true } });
     if (found !== i.shares.length) return { ok: false, error: "Pick the commission people from the list." };
   }
+  const shares: ShareInput[] = i.shares.map((s) => ({ ...s }));
+  let created: { id: string; name: string } | null = null;
+  const np = i.newPerson;
+  if (np && (np.name.trim() || np.ratePercent)) {
+    const name = np.name.trim().replace(/\s+/g, " ").slice(0, 120);
+    if (!name) return { ok: false, error: "Type the new person's name." };
+    if (!(np.ratePercent > 0 && np.ratePercent <= 30)) return { ok: false, error: "The new person's commission must be more than 0% and at most 30%." };
+    const exec = await db.executive.findFirst({ where: { name: { equals: name, mode: "insensitive" } } });
+    if (exec && !exec.active) return { ok: false, error: `${exec.name} is switched off in commissions. Turn them on first, or use another name.` };
+    const same = exec ? shares.find((s) => s.executiveId === exec.id) : undefined;
+    const pending: ShareInput[] = shares.map((s) => ({ ...s }));
+    if (same) pending.find((s) => s.executiveId === exec!.id)!.ratePercent += np.ratePercent;
+    else pending.push({ executiveId: exec?.id ?? "new", ratePercent: np.ratePercent });
+    const badNew = validShares(pending);
+    if (badNew) return { ok: false, error: badNew };
+    const payee = exec ?? (created = await db.executive.create({ data: { name } }));
+    const existing = shares.find((s) => s.executiveId === payee.id);
+    if (existing) existing.ratePercent += np.ratePercent;
+    else shares.push({ executiveId: payee.id, ratePercent: np.ratePercent });
+  }
   const dup = await findDuplicate({ email, phoneKey: key }, leadId);
   if (dup && dup.kind === "lead") return { ok: false, error: `Another lead already has that email or phone: ${dup.label}.` };
   if (i.nextFollowUpOn && !/^\d{4}-\d{2}-\d{2}$/.test(i.nextFollowUpOn)) return { ok: false, error: "Pick a valid follow-up date." };
@@ -326,10 +348,11 @@ export async function updateLead(leadId: string, i: LeadEdit): Promise<ActionRes
       website,
       nextFollowUpOn: i.nextFollowUpOn ? new Date(`${i.nextFollowUpOn}T12:00:00Z`) : null,
       discountNote: i.discountNote?.trim() || null,
-      commissionShares: i.shares.length ? (i.shares as unknown as Prisma.InputJsonValue) : (null as unknown as undefined),
+      commissionShares: shares.length ? (shares as unknown as Prisma.InputJsonValue) : (null as unknown as undefined),
       events: { create: { kind: "EDITED", ...authorOf(actor) } },
     },
   });
+  if (created) await writeAudit({ actorId: actor.id, action: "executive_added", entity: "Executive", entityId: created.id, after: { name: created.name, from: "lead edit" } });
   await writeAudit({ actorId: actor.id, action: "lead_edited", entity: "Lead", entityId: leadId });
   return { ok: true };
 }
