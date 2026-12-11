@@ -147,6 +147,8 @@ export function EditLeadForm({ lead, execs }: { lead: LeadValues; execs: Opt[] }
               <label>Rate (%)<input name={`rate${i + 1}`} type="number" step="0.01" min="0" max="30" defaultValue={lead.shares[i]?.ratePercent ?? ""} /></label>
             </span>
           ))}
+          <label>Someone new (not in the lists above)<input name="newPersonName" placeholder="e.g. Joe Harrell" /></label>
+          <label>Rate (%)<input name="newPersonRate" type="number" step="0.01" min="0" max="30" /></label>
         </div>
       </fieldset>
       <button disabled={pending}>Save changes</button>

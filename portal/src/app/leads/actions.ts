@@ -45,7 +45,7 @@ export async function updateLeadAction(_: LeadFormResult, f: FormData): Promise<
     if (executiveId && pct) shares.push({ executiveId, ratePercent: Number(pct) });
   }
   if (shares.some((s) => !Number.isFinite(s.ratePercent))) return { error: "Enter commission rates as numbers, such as 5." };
-  const r = await updateLead(str(f.get("leadId")), { contactName: str(f.get("contactName")), companyName: str(f.get("companyName")) || null, email: str(f.get("email")) || null, phone: str(f.get("phone")) || null, website: str(f.get("website")) || null, nextFollowUpOn: str(f.get("nextFollowUpOn")) || null, discountNote: str(f.get("discountNote")) || null, shares });
+  const r = await updateLead(str(f.get("leadId")), { contactName: str(f.get("contactName")), companyName: str(f.get("companyName")) || null, email: str(f.get("email")) || null, phone: str(f.get("phone")) || null, website: str(f.get("website")) || null, nextFollowUpOn: str(f.get("nextFollowUpOn")) || null, discountNote: str(f.get("discountNote")) || null, shares, newPerson: str(f.get("newPersonName")) || str(f.get("newPersonRate")) ? { name: str(f.get("newPersonName")), ratePercent: Number(str(f.get("newPersonRate"))) || 0 } : null });
   if (!r.ok) return { error: r.error };
   return done(`/leads/${str(f.get("leadId"))}`);
 }
