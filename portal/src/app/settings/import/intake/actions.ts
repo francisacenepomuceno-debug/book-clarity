@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { applyIntakeImport, planIntakeImport, type IntakeProblem, type IntakeReady } from "@/migration/intakeImport";
 
-export type IntakeImportState = { csv?: string; ready?: IntakeReady[]; skipped?: IntakeProblem[]; problems?: IntakeProblem[]; rows?: number; applied?: number; error?: string };
+export type IntakeImportState = { csv?: string; ready?: IntakeReady[]; skipped?: IntakeProblem[]; problems?: IntakeProblem[]; rows?: number; applied?: number; names?: string[]; error?: string };
 
 export async function importIntakeAction(_: IntakeImportState, f: FormData): Promise<IntakeImportState> {
   try {
@@ -20,7 +20,7 @@ export async function importIntakeAction(_: IntakeImportState, f: FormData): Pro
     if (step !== "apply") return { csv, ...plan };
     const res = await applyIntakeImport(plan.ready);
     revalidatePath("/clients", "layout");
-    return { csv, skipped: plan.skipped, problems: plan.problems, applied: res.applied };
+    return { csv, skipped: plan.skipped, problems: plan.problems, applied: res.applied, names: res.names };
   } catch (e) {
     return { error: (e as Error).message.startsWith("Forbidden") ? "You don't have permission to do that." : (e as Error).message };
   }

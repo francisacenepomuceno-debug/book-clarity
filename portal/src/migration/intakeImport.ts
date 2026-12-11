@@ -168,13 +168,15 @@ export async function planIntakeImport(csv: string): Promise<IntakePlan> {
 }
 
 /** Writes the answers onto each client. Re-checked from the file at apply time, so importing the same file twice changes nothing. */
-export async function applyIntakeImport(ready: IntakeReady[], now: Date = new Date()): Promise<{ applied: number }> {
+export async function applyIntakeImport(ready: IntakeReady[], now: Date = new Date()): Promise<{ applied: number; names: string[] }> {
   const actor = await requirePermission("onboarding.manage");
   let applied = 0;
+  const names: string[] = [];
   for (const r of ready) {
     await db.client.update({ where: { id: r.clientId }, data: { importedIntake: r.answers, importedIntakeAt: now } });
     applied++;
+    names.push(r.clientName);
   }
   if (applied) await writeAudit({ actorId: actor.id, action: "intake_imported", entity: "Client", entityId: "bulk", after: { clients: applied } });
-  return { applied };
+  return { applied, names };
 }
