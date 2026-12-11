@@ -46,9 +46,11 @@ export async function updateLeadAction(_: LeadFormResult, f: FormData): Promise<
     const name = str(f.get(`person${i}`)).replace(/\s+/g, " ");
     const pct = str(f.get(`rate${i}`));
     if (!name && !pct) continue;
-    if (name && !pct) return { error: `Enter a rate for ${name}.` };
+    if (!name) return { error: `Row ${i} has a rate (${pct}) but no person. Clear the rate, or pick or type a name.` };
+    if (!pct) return { error: `Enter a rate for ${name}, or clear their name.` };
     const rate = Number(pct);
     if (!Number.isFinite(rate)) return { error: "Enter commission rates as numbers, such as 5." };
+    if (!(rate > 0 && rate <= 30)) return { error: `${name}'s rate is ${pct}%. It must be more than 0 and at most 30. If you don't want ${name} on this lead, clear their name and rate.` };
     // A name already in commissions is that person; anything else is added when the lead is saved.
     const known = execs.find((e) => e.name.toLowerCase() === name.toLowerCase());
     if (known) shares.push({ executiveId: known.id, ratePercent: rate });
