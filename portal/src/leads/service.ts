@@ -291,7 +291,7 @@ export type LeadEdit = {
   discountNote: string | null;
   shares: ShareInput[];
   /** Someone not yet in commissions, added by name (or found by name if they already exist). */
-  newPerson?: { name: string; ratePercent: number } | null;
+  newPeople?: { name: string; ratePercent: number }[];
 };
 
 export async function updateLead(leadId: string, i: LeadEdit): Promise<ActionResult> {
@@ -315,24 +315,32 @@ export async function updateLead(leadId: string, i: LeadEdit): Promise<ActionRes
     if (found !== i.shares.length) return { ok: false, error: "Pick the commission people from the list." };
   }
   const shares: ShareInput[] = i.shares.map((s) => ({ ...s }));
-  let created: { id: string; name: string } | null = null;
-  const np = i.newPerson;
-  if (np && (np.name.trim() || np.ratePercent)) {
-    const name = np.name.trim().replace(/\s+/g, " ").slice(0, 120);
-    if (!name) return { ok: false, error: "Type the new person's name." };
-    if (!(np.ratePercent > 0 && np.ratePercent <= 30)) return { ok: false, error: "The new person's commission must be more than 0% and at most 30%." };
-    const exec = await db.executive.findFirst({ where: { name: { equals: name, mode: "insensitive" } } });
-    if (exec && !exec.active) return { ok: false, error: `${exec.name} is switched off in commissions. Turn them on first, or use another name.` };
-    const same = exec ? shares.find((s) => s.executiveId === exec.id) : undefined;
+  const created: { id: string; name: string }[] = [];
+  const people = (i.newPeople ?? []).map((n) => ({ name: n.name.trim().replace(/\s+/g, " ").slice(0, 120), ratePercent: n.ratePercent })).filter((n) => n.name || n.ratePercent);
+  if (people.length) {
+    // Check everything (names, rates, the 30% total) before creating anyone.
+    const planned: { name: string; exec: { id: string; name: string } | null; ratePercent: number }[] = [];
     const pending: ShareInput[] = shares.map((s) => ({ ...s }));
-    if (same) pending.find((s) => s.executiveId === exec!.id)!.ratePercent += np.ratePercent;
-    else pending.push({ executiveId: exec?.id ?? "new", ratePercent: np.ratePercent });
+    for (const n of people) {
+      if (!n.name) return { ok: false, error: "Type the person's name." };
+      if (!(n.ratePercent > 0 && n.ratePercent <= 30)) return { ok: false, error: `${n.name}'s commission must be more than 0% and at most 30%.` };
+      const exec = (await db.executive.findFirst({ where: { name: { equals: n.name, mode: "insensitive" } } })) ?? null;
+      if (exec && !exec.active) return { ok: false, error: `${exec.name} is switched off in commissions. Turn them on first, or use another name.` };
+      const key = exec?.id ?? `new:${n.name.toLowerCase()}`;
+      const same = pending.find((s) => s.executiveId === key);
+      if (same) same.ratePercent += n.ratePercent;
+      else pending.push({ executiveId: key, ratePercent: n.ratePercent });
+      planned.push({ name: n.name, exec, ratePercent: n.ratePercent });
+    }
     const badNew = validShares(pending);
     if (badNew) return { ok: false, error: badNew };
-    const payee = exec ?? (created = await db.executive.create({ data: { name } }));
-    const existing = shares.find((s) => s.executiveId === payee.id);
-    if (existing) existing.ratePercent += np.ratePercent;
-    else shares.push({ executiveId: payee.id, ratePercent: np.ratePercent });
+    for (const n of planned) {
+      let payee = n.exec ?? created.find((c) => c.name.toLowerCase() === n.name.toLowerCase());
+      if (!payee) { payee = await db.executive.create({ data: { name: n.name } }); created.push(payee); }
+      const existing = shares.find((s) => s.executiveId === payee!.id);
+      if (existing) existing.ratePercent += n.ratePercent;
+      else shares.push({ executiveId: payee.id, ratePercent: n.ratePercent });
+    }
   }
   const dup = await findDuplicate({ email, phoneKey: key }, leadId);
   if (dup && dup.kind === "lead") return { ok: false, error: `Another lead already has that email or phone: ${dup.label}.` };
@@ -352,7 +360,7 @@ export async function updateLead(leadId: string, i: LeadEdit): Promise<ActionRes
       events: { create: { kind: "EDITED", ...authorOf(actor) } },
     },
   });
-  if (created) await writeAudit({ actorId: actor.id, action: "executive_added", entity: "Executive", entityId: created.id, after: { name: created.name, from: "lead edit" } });
+  for (const c of created) await writeAudit({ actorId: actor.id, action: "executive_added", entity: "Executive", entityId: c.id, after: { name: c.name, from: "lead edit" } });
   await writeAudit({ actorId: actor.id, action: "lead_edited", entity: "Lead", entityId: leadId });
   return { ok: true };
 }

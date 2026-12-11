@@ -198,17 +198,29 @@ describe("adding someone new to a lead's commission", () => {
   it("creates the person by name, keeps the existing split, and refuses going over 30%", async () => {
     sessionRef.current = SUPER;
     const id = ((await addLead({ contactName: "Fritz", email: "f@x.com" })) as { leadId: string }).leadId;
-    const edit = (newPerson: { name: string; ratePercent: number } | null) => updateLead(id, { ...base, contactName: "Fritz", email: "f@x.com", shares: [{ executiveId: joseExec, ratePercent: 10 }], newPerson });
-    expect((await edit({ name: "Pat Newman", ratePercent: 25 })).ok).toBe(false); // 35% total
+    const edit = (newPeople: { name: string; ratePercent: number }[], shares = [{ executiveId: joseExec, ratePercent: 10 }]) => updateLead(id, { ...base, contactName: "Fritz", email: "f@x.com", shares, newPeople });
+    expect((await edit([{ name: "Pat Newman", ratePercent: 25 }])).ok).toBe(false); // 35% total
     expect(await db.executive.count({ where: { name: "Pat Newman" } })).toBe(0);
-    expect((await edit({ name: "Pat Newman", ratePercent: 10 })).ok).toBe(true);
+    expect((await edit([{ name: "Pat Newman", ratePercent: 10 }])).ok).toBe(true);
     const pat = await db.executive.findFirstOrThrow({ where: { name: "Pat Newman" } });
     const lead = await db.lead.findUniqueOrThrow({ where: { id } });
     expect(lead.commissionShares).toEqual([{ executiveId: joseExec, ratePercent: 10 }, { executiveId: pat.id, ratePercent: 10 }]);
     // typing the same name again finds the person instead of making a second one
-    expect((await edit({ name: "pat newman", ratePercent: 5 })).ok).toBe(true);
+    expect((await edit([{ name: "pat newman", ratePercent: 5 }])).ok).toBe(true);
     expect(await db.executive.count({ where: { name: { equals: "Pat Newman", mode: "insensitive" } } })).toBe(1);
-    expect((await edit({ name: "", ratePercent: 5 })).ok).toBe(false);
+    expect((await edit([{ name: "", ratePercent: 5 }])).ok).toBe(false);
+  });
+  it("lets a new person be the only one paid, and two new people at once, creating nobody if the total is too high", async () => {
+    sessionRef.current = SUPER;
+    const id = ((await addLead({ contactName: "Fritz", email: "f@x.com" })) as { leadId: string }).leadId;
+    const edit = (newPeople: { name: string; ratePercent: number }[]) => updateLead(id, { ...base, contactName: "Fritz", email: "f@x.com", shares: [], newPeople });
+    expect((await edit([{ name: "Sam One", ratePercent: 20 }, { name: "Kim Two", ratePercent: 20 }])).ok).toBe(false);
+    expect(await db.executive.count({ where: { name: { in: ["Sam One", "Kim Two"] } } })).toBe(0);
+    expect((await edit([{ name: "Sam One", ratePercent: 10 }])).ok).toBe(true);
+    const sam = await db.executive.findFirstOrThrow({ where: { name: "Sam One" } });
+    expect((await db.lead.findUniqueOrThrow({ where: { id } })).commissionShares).toEqual([{ executiveId: sam.id, ratePercent: 10 }]);
+    expect((await edit([{ name: "Sam One", ratePercent: 5 }, { name: "Kim Two", ratePercent: 5 }])).ok).toBe(true);
+    expect(await db.executive.count({ where: { name: { in: ["Sam One", "Kim Two"] } } })).toBe(2);
   });
 });
 
