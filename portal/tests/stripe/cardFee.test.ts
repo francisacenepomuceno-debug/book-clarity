@@ -17,7 +17,9 @@ function fakeStripe(pm: { type: string; card?: { funding: string } } | null, sta
     // By default the live invoice equals the event payload; tests override to simulate staleness.
     invoices: { retrieve: vi.fn(async (id: string) => ({ ...(liveInvoices.get(id) as object) })) },
     refunds: { list: vi.fn(async () => ({ data: [] as unknown[] })), create: vi.fn(async () => ({ id: "re_1" })) },
+    paymentIntents: { create: vi.fn(async () => ({ id: "pi_fee" })) },
   } as unknown as Stripe & {
+    paymentIntents: { create: ReturnType<typeof vi.fn> };
     invoiceItems: { create: ReturnType<typeof vi.fn> };
     refunds: { list: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
   };
@@ -169,11 +171,31 @@ describe("reconcileCardFee", () => {
     expect(s.refunds.create).not.toHaveBeenCalled();
   });
 
-  it("logs an uncollected fee when a credit card paid an invoice without one", async () => {
+  it("charges the 3% afterwards to the same card when a credit card paid an invoice without a fee", async () => {
     const s = fakeStripe(null);
+    const inv = invoice({ status: "paid", subtotal: 100000, total_discount_amounts: [{ amount: 20000, discount: "di_1" }] });
+    expect(await reconcileCardFee(inv, { type: "card", funding: "credit", chargeId: "ch_1", paymentMethodId: "pm_9" }, s)).toBe("charged_late");
+    expect(s.paymentIntents.create).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 2400, customer: "cus_1", payment_method: "pm_9", off_session: true, confirm: true, metadata: expect.objectContaining({ bc_late_card_fee: "1", invoice: "in_1" }) }),
+      { idempotencyKey: "bc-late-card-fee-in_1" },
+    );
+    expect(await db.auditLog.count({ where: { action: "card_fee_added_late" } })).toBe(1);
+  });
+
+  it("logs an uncollected fee when the late charge fails or there is no saved card", async () => {
+    const s = fakeStripe(null);
+    s.paymentIntents.create.mockRejectedValueOnce(new Error("card declined"));
     const inv = invoice({ status: "paid" });
-    expect(await reconcileCardFee(inv, { type: "card", funding: "credit", chargeId: "ch_1" }, s)).toBe("logged_uncollected");
-    expect(await db.auditLog.count({ where: { action: "card_fee_uncollected" } })).toBe(1);
+    expect(await reconcileCardFee(inv, { type: "card", funding: "credit", chargeId: "ch_1", paymentMethodId: "pm_9" }, s)).toBe("logged_uncollected");
+    expect(await reconcileCardFee(inv, { type: "card", funding: "credit", chargeId: "ch_1" }, fakeStripe(null))).toBe("logged_uncollected");
+    expect(await db.auditLog.count({ where: { action: "card_fee_uncollected" } })).toBe(2);
+  });
+
+  it("does not charge a late fee for a debit card or a state that is excluded", async () => {
+    const s = fakeStripe(null, "CT");
+    const inv = invoice({ status: "paid" });
+    expect(await reconcileCardFee(inv, { type: "card", funding: "credit", chargeId: "ch_1", paymentMethodId: "pm_9" }, s)).toBe("logged_uncollected");
+    expect(s.paymentIntents.create).not.toHaveBeenCalled();
   });
 
   it("leaves legacy fee items alone (handled at migration)", async () => {
