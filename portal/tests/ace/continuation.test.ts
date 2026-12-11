@@ -105,6 +105,7 @@ describe("onSetupCompleted", () => {
       customer: "cus_new",
       items: [{ price: "price_growth" }],
       default_payment_method: "pm_1",
+      payment_settings: { payment_method_types: ["card", "us_bank_account"] },
       trial_end: Math.floor(until.getTime() / 1000) + 1,
       metadata: { kind: "ACE_CONTINUATION", clientId: id },
     });
