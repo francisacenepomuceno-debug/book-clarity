@@ -12,7 +12,7 @@ export type FormResult = { ok?: boolean; error?: string };
 const tz = () => process.env.BUSINESS_TZ ?? "America/New_York";
 
 export async function addExecutiveAction(_: FormResult, form: FormData): Promise<FormResult> {
-  const r = await addExecutive(String(form.get("name") ?? ""));
+  const r = await addExecutive(String(form.get("name") ?? ""), form.get("kind") === "AFFILIATE" ? "AFFILIATE" : "PARTNER");
   if (!r.ok) return { error: r.error };
   revalidatePath("/commissions");
   return { ok: true };

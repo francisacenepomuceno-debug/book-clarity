@@ -96,21 +96,28 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
               </>
             )}
           </section>
-          <section className="panel pad">
-            <h3>Executives</h3>
-            <ul className="plain">
-              {executives.map((e) => (
-                <li key={e.id} className="exec-row">
-                  <span>{e.name}{e.kind === "AFFILIATE" && <span className="badge"> Affiliate</span>}{e.kind === "AFFILIATE" && e.w9Status !== "RECEIVED" && <span className="form-error"> · W-9 {e.w9Status === "REQUESTED" ? "requested, not received" : "not on file"}</span>}{!e.active && <span className="muted"> (inactive)</span>}{e.payoutMethod && <span className="muted"> · paid by {e.payoutMethod}{e.payoutDetails ? ` (${e.payoutDetails})` : ""}</span>}</span>
-                  {canPay && <AffiliateForm executiveId={e.id} kind={e.kind} w9Status={e.w9Status} />}
-                  {canPay && <PayoutForm executiveId={e.id} method={e.payoutMethod ?? ""} details={e.payoutDetails ?? ""} methods={PAYOUT_METHODS} />}
-                  {canPay && <MergeExecutiveForm from={{ id: e.id, name: e.name }} others={executives.filter((o) => o.id !== e.id).map((o) => ({ id: o.id, name: o.name }))} />}
-                </li>
-              ))}
-              {executives.length === 0 && <li className="muted">None yet. Add Jose and Albert.</li>}
-            </ul>
-            {canPay && <AddExecutiveForm />}
-          </section>
+          {(["PARTNER", "AFFILIATE"] as const).map((kind) => {
+            const group = executives.filter((e) => e.kind === kind);
+            const affiliate = kind === "AFFILIATE";
+            return (
+              <section className="panel pad" key={kind}>
+                <h3>{affiliate ? "Affiliates" : "Executives"}</h3>
+                {affiliate && <p className="muted">10% for 12 months on direct (non-ACE) clients. Not on ACE clients. W-9 needed for the 1099.</p>}
+                <ul className="plain">
+                  {group.map((e) => (
+                    <li key={e.id} className="exec-row">
+                      <span>{e.name}{affiliate && e.w9Status !== "RECEIVED" && <span className="form-error"> · W-9 {e.w9Status === "REQUESTED" ? "requested, not received" : "not on file"}</span>}{affiliate && e.w9Status === "RECEIVED" && <span className="muted"> · W-9 received</span>}{!e.active && <span className="muted"> (inactive)</span>}{e.payoutMethod && <span className="muted"> · paid by {e.payoutMethod}{e.payoutDetails ? ` (${e.payoutDetails})` : ""}</span>}</span>
+                      {canPay && <AffiliateForm executiveId={e.id} kind={e.kind} w9Status={e.w9Status} />}
+                      {canPay && <PayoutForm executiveId={e.id} method={e.payoutMethod ?? ""} details={e.payoutDetails ?? ""} methods={PAYOUT_METHODS} />}
+                      {canPay && <MergeExecutiveForm from={{ id: e.id, name: e.name }} others={executives.filter((o) => o.id !== e.id && o.kind === e.kind).map((o) => ({ id: o.id, name: o.name }))} />}
+                    </li>
+                  ))}
+                  {group.length === 0 && <li className="muted">{affiliate ? "No affiliates yet." : "None yet. Add Jose and Albert."}</li>}
+                </ul>
+                {canPay && <AddExecutiveForm kind={kind} />}
+              </section>
+            );
+          })}
         </div>
       </main>
     </>

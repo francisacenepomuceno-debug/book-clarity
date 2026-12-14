@@ -3,12 +3,13 @@
 import { useActionState } from "react";
 import { addExecutiveAction, mergeExecutiveAction, markPaidAction, undoPaidAction, setPayoutAction, setW9Action, setKindAction, countPaymentAction, addLineAction, removeLineAction, moveLineAction, assignAceAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
 
-export function AddExecutiveForm() {
+export function AddExecutiveForm({ kind = "PARTNER" }: { kind?: "PARTNER" | "AFFILIATE" }) {
   const [s, action, pending] = useActionState<FormResult, FormData>(addExecutiveAction, {});
   return (
     <form action={action} className="inline-form">
-      <label>Name<input name="name" required placeholder="e.g. Jose" /></label>
-      <button disabled={pending}>Add executive</button>
+      <input type="hidden" name="kind" value={kind} />
+      <label>Name<input name="name" required placeholder={kind === "AFFILIATE" ? "e.g. Joe Harrell" : "e.g. Jose"} /></label>
+      <button disabled={pending}>{kind === "AFFILIATE" ? "Add affiliate" : "Add executive"}</button>
       {s.error && <p className="form-error">{s.error}</p>}
     </form>
   );
