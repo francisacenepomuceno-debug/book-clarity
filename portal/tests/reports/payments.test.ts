@@ -43,7 +43,8 @@ describe("payments view", () => {
       expect(r).not.toHaveProperty("amountCents");
       expect(r).not.toHaveProperty("method");
     }
-    expect(JSON.stringify(admin)).not.toMatch(/65000|Credit/);
+    // Whole-number match: client ids are random and can contain "65000" by chance.
+    expect(JSON.stringify(admin)).not.toMatch(/\b65000\b|Credit/);
   });
 
   it("rejects a bad month", async () => {

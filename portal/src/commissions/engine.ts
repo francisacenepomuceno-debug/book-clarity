@@ -83,7 +83,12 @@ export async function recordPaymentCommission(invoiceRowId: string): Promise<num
     const base = packagePaidCents(inv);
     if (base <= 0) return 0;
 
-    const split = splitAt(await tx.commissionShare.findMany({ where: { clientId } }), inv.paidAt);
+    let split = splitAt(await tx.commissionShare.findMany({ where: { clientId } }), inv.paidAt);
+    // Affiliates never earn on ACE clients (also enforced when the split is set).
+    if (client.type === "ACE" && split.length) {
+      const aff = new Set((await tx.executive.findMany({ where: { id: { in: split.map((x) => x.executiveId) }, kind: "AFFILIATE" }, select: { id: true } })).map((e) => e.id));
+      split = split.filter((x) => !aff.has(x.executiveId));
+    }
     if (split.length === 0) return 0;
 
     // Each package (Stripe subscription) has its own commission window (owner, 2026-11-22).

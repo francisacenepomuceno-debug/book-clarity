@@ -74,7 +74,11 @@ export async function assignSlot(i: {
   });
   if (!result.ok) return result;
 
-  if (!ended) await refreshClientStatus(i.clientId);
+  if (!ended) {
+    await refreshClientStatus(i.clientId);
+    const { removeAffiliateShares } = await import("@/commissions/splits");
+    await removeAffiliateShares(i.clientId, actor.id);
+  }
   await writeAudit({ actorId: actor.id, action: "ace_slot_assigned", entity: "Client", entityId: i.clientId, after: { ...i, prepaidUntil: until } });
   await postAceCommission(result.slotId);
   return result;
@@ -101,6 +105,11 @@ export async function postAceCommission(slotId: string): Promise<number> {
   let split = splitAt(shares, slot.startDate);
   if (split.length === 0 && shares.length > 0) {
     split = splitAt(shares, new Date(Math.min(...shares.map((s) => s.effectiveFrom.getTime()))));
+  }
+  // Affiliates never earn on ACE clients.
+  if (split.length) {
+    const aff = new Set((await db.executive.findMany({ where: { id: { in: split.map((x) => x.executiveId) }, kind: "AFFILIATE" }, select: { id: true } })).map((e) => e.id));
+    split = split.filter((x) => !aff.has(x.executiveId));
   }
   if (split.length === 0) return 0;
 

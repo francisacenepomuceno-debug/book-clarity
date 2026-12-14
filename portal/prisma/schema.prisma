@@ -312,6 +312,18 @@ model Setting {
   value Json
 }
 
+/// PARTNER: a regular commission person. AFFILIATE: 10% for 12 months on direct (non-ACE) clients only; needs a W-9.
+enum ExecutiveKind {
+  PARTNER
+  AFFILIATE
+}
+
+enum W9Status {
+  NOT_REQUESTED
+  REQUESTED
+  RECEIVED
+}
+
 model Executive {
   id        String   @id @default(cuid())
   name      String   @unique
@@ -319,6 +331,10 @@ model Executive {
   /// How this executive is paid (Zelle, check…) and an optional note such as the Zelle email. Never a full bank number.
   payoutMethod  String?
   payoutDetails String?
+  kind      ExecutiveKind @default(PARTNER)
+  /// W-9 for the 1099 (affiliates). w9At is when it was requested or received.
+  w9Status  W9Status @default(NOT_REQUESTED)
+  w9At      DateTime?
   createdAt DateTime @default(now())
 }
 

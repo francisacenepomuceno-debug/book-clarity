@@ -2,7 +2,7 @@
 
 import { subscriptionRef } from "@/clients/subscriptions";
 import { revalidatePath } from "next/cache";
-import { addCommissionLine, assignOwnerToAceClients, moveCommissionLine, removeCommissionLine, addExecutive, countPaymentForCommission, setExecutivePayout, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
+import { addCommissionLine, assignOwnerToAceClients, moveCommissionLine, removeCommissionLine, addExecutive, countPaymentForCommission, setExecutivePayout, setExecutiveW9, setExecutiveKind, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
 import { markStatementPaid, reopenStatement } from "@/commissions/statements";
 import { startOfDayIn } from "@/domain/commission";
 import { db } from "@/lib/db";
@@ -131,6 +131,22 @@ export async function setPackageMonthsAction(_: FormResult, form: FormData): Pro
 
 export async function mergeExecutiveAction(_: FormResult, form: FormData): Promise<FormResult> {
   const r = await mergeExecutive(String(form.get("fromId") ?? ""), String(form.get("intoId") ?? ""));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/commissions");
+  return { ok: true };
+}
+
+export async function setW9Action(_: FormResult, form: FormData): Promise<FormResult> {
+  const status = String(form.get("status") ?? "") as "NOT_REQUESTED" | "REQUESTED" | "RECEIVED";
+  const r = await setExecutiveW9(String(form.get("executiveId") ?? ""), status);
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/commissions");
+  return { ok: true };
+}
+
+export async function setKindAction(_: FormResult, form: FormData): Promise<FormResult> {
+  const kind = form.get("kind") === "AFFILIATE" ? "AFFILIATE" : "PARTNER";
+  const r = await setExecutiveKind(String(form.get("executiveId") ?? ""), kind);
   if (!r.ok) return { error: r.error };
   revalidatePath("/commissions");
   return { ok: true };
