@@ -1,4 +1,5 @@
 import { can, requirePermission } from "@/auth/permissions";
+import { pendingPayments } from "@/commissions/pending";
 import { listStatements } from "@/commissions/statements";
 import { unassignedClients } from "@/commissions/splits";
 import { monthOf } from "@/domain/commission";
@@ -16,11 +17,12 @@ export const dynamic = "force-dynamic";
 export default async function CommissionsPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const viewer = await requirePermission("commissions.view");
   const canPay = can(viewer.role, "commissions.markPaid");
-  const [statements, unassigned, executives, allClients] = await Promise.all([
+  const [statements, unassigned, executives, allClients, pending] = await Promise.all([
     listStatements(),
     unassignedClients(),
     db.executive.findMany({ orderBy: { name: "asc" } }),
     canPay ? db.client.findMany({ select: { name: true, companyName: true }, orderBy: [{ companyName: "asc" }, { name: "asc" }] }) : Promise.resolve([]),
+    pendingPayments(),
   ]);
   const thisMonth = monthOf(new Date(), process.env.BUSINESS_TZ ?? "America/New_York");
   const today = todayInTz();
@@ -39,7 +41,31 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
 
         <section className="kpis">
           <div className="kpi"><div className="label">Unpaid commission</div><div className="value">{formatUsd(unpaidTotal)}</div><div className="sub">all open statements</div></div>
+          <div className="kpi"><div className="label">Pending payments</div><div className="value">{pending.length}</div><div className="sub">{formatUsd(pending.reduce((n, p) => n + p.totalCents, 0))} still clearing</div></div>
           <div className="kpi"><div className="label">Clients without an owner</div><div className="value">{unassigned.length}</div></div>
+        </section>
+
+        <section className="panel pad" id="pending">
+          <h3>Pending payments (Stripe is still processing)</h3>
+          <p className="muted">Mostly bank (ACH) payments that haven&apos;t cleared yet. Commission is earned only once the payment clears.</p>
+          {pending.length === 0 ? (
+            <p className="muted">Nothing pending right now.</p>
+          ) : (
+            <table>
+              <thead><tr><th>Client</th><th>Method</th><th className="num">Amount</th><th>Pending since</th><th>Commission on hold</th></tr></thead>
+              <tbody>
+                {pending.map((p) => (
+                  <tr key={p.invoiceId}>
+                    <td><a href={p.href}>{p.clientName}</a>{p.kind !== "SUBSCRIPTION" && <span className="muted"> · {p.kind.toLowerCase()}</span>}</td>
+                    <td>{p.method}</td>
+                    <td className="num">{formatUsd(p.totalCents)}</td>
+                    <td>{fmtDate(p.since)}</td>
+                    <td>{p.holding.length ? p.holding.map((h) => `${h.name} ${formatUsd(h.amountCents)}`).join(", ") : <span className="muted">none</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </section>
 
         <section className="panel">
