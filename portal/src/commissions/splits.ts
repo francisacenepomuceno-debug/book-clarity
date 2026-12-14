@@ -20,7 +20,7 @@ async function owner() {
   }
 }
 
-export async function addExecutive(name: string): Promise<ActionResult<{ executiveId: string }>> {
+export async function addExecutive(name: string, kind: "PARTNER" | "AFFILIATE" = "PARTNER"): Promise<ActionResult<{ executiveId: string }>> {
   const actor = await owner();
   if (!actor) return FORBIDDEN;
   const clean = name.trim().replace(/\s+/g, " ");
@@ -28,8 +28,8 @@ export async function addExecutive(name: string): Promise<ActionResult<{ executi
   if (await db.executive.findFirst({ where: { name: { equals: clean, mode: "insensitive" } } })) {
     return { ok: false, error: `${clean} is already on the list.` };
   }
-  const e = await db.executive.create({ data: { name: clean } });
-  await writeAudit({ actorId: actor.id, action: "executive_added", entity: "Executive", entityId: e.id, after: { name: clean } });
+  const e = await db.executive.create({ data: { name: clean, kind } });
+  await writeAudit({ actorId: actor.id, action: "executive_added", entity: "Executive", entityId: e.id, after: { name: clean, kind } });
   return { ok: true, executiveId: e.id };
 }
 

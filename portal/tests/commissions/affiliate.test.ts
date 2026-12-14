@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { affiliateRateProblem, setClientCommission, setExecutiveKind, setExecutiveW9 } from "@/commissions/splits";
+import { addExecutive, affiliateRateProblem, setClientCommission, setExecutiveKind, setExecutiveW9 } from "@/commissions/splits";
 import { recordPaymentCommission } from "@/commissions/engine";
 import { affiliateProblem } from "@/domain/affiliate";
 import { resetDb } from "../helpers/db";
@@ -93,6 +93,16 @@ describe("lead people", () => {
   it("an affiliate on a lead must be exactly 10%", async () => {
     expect(await affiliateRateProblem([{ executiveId: joe, ratePercent: 10 }, { executiveId: jose, ratePercent: 5 }])).toBeNull();
     expect(await affiliateRateProblem([{ executiveId: joe, ratePercent: 5 }])).toMatch(/exactly 10%/);
+  });
+});
+
+describe("adding an affiliate", () => {
+  it("creates the person as an Affiliate when asked, a Partner otherwise", async () => {
+    const a = await addExecutive("Pat Referrer", "AFFILIATE");
+    const b = await addExecutive("Sam Partner");
+    expect(a.ok && b.ok).toBe(true);
+    expect((await db.executive.findUniqueOrThrow({ where: { name: "Pat Referrer" } })).kind).toBe("AFFILIATE");
+    expect((await db.executive.findUniqueOrThrow({ where: { name: "Sam Partner" } })).kind).toBe("PARTNER");
   });
 });
 
