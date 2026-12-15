@@ -40,7 +40,7 @@ describe("syncOpenInvoices", () => {
       if (id === "in_open") return live(id, "open");
       throw new Error("boom");
     });
-    expect(await syncOpenInvoices(s)).toEqual({ checked: 4, updated: 2, failed: 1 });
+    expect(await syncOpenInvoices(s)).toEqual({ checked: 4, updated: 2, failed: 1, pending: 0 });
     expect(await db.invoice.findUniqueOrThrow({ where: { id: a.id } })).toMatchObject({ status: "paid", amountPaidCents: 35000 });
     expect((await db.invoice.findUniqueOrThrow({ where: { id: a.id } })).paidAt?.toISOString()).toBe("2026-10-20T16:00:00.000Z");
     expect((await db.invoice.findUniqueOrThrow({ where: { id: b.id } })).status).toBe("void");
@@ -50,6 +50,19 @@ describe("syncOpenInvoices", () => {
     stripe.invoices.retrieve.mockClear();
     await syncOpenInvoices(s);
     expect(stripe.invoices.retrieve).toHaveBeenCalledTimes(2);
+  });
+
+  it("marks an open bill as pending when Stripe is processing a bank payment, and clears the hold when it no longer is", async () => {
+    const a = await row("in_ach");
+    stripe.invoices.retrieve.mockImplementation(async (id: string) => live(id, "open"));
+    stripe.invoicePayments.list.mockResolvedValueOnce({ data: [{ payment: { payment_intent: { status: "processing" } } }] } as never);
+    const r = await syncOpenInvoices(s);
+    expect(r.pending).toBe(1);
+    expect((await db.invoice.findUniqueOrThrow({ where: { id: a.id } })).processingSince).not.toBeNull();
+    // Next run: the debit failed and went back to requiring a payment method.
+    stripe.invoicePayments.list.mockResolvedValueOnce({ data: [{ payment: { payment_intent: { status: "requires_payment_method" } } }] } as never);
+    expect((await syncOpenInvoices(s)).pending).toBe(0);
+    expect((await db.invoice.findUniqueOrThrow({ where: { id: a.id } })).processingSince).toBeNull();
   });
 
   it("adds recently paid bills the portal never received, once, and leaves ones it already has as paid", async () => {
