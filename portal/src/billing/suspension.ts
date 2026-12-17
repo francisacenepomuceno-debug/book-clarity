@@ -25,7 +25,7 @@ export async function runSuspensions(now: Date = new Date(), stripe: Stripe = ge
   // Before launch nobody is told anything, so nobody is suspended either (spec §18 D2).
   if (!(await noticesOn())) return 0;
   const { suspendAfterDays } = await getOnboardingSettings();
-  const due = await db.invoice.findMany({
+  let due = await db.invoice.findMany({
     where: {
       kind: "SUBSCRIPTION",
       status: "open",
@@ -44,6 +44,15 @@ export async function runSuspensions(now: Date = new Date(), stripe: Stripe = ge
     include: { client: true },
     orderBy: { firstFailedAt: "asc" },
   });
+  // A bill from a package that has ended (e.g. Stripe cancelled it after failed retries) can no longer be collected by
+  // billing, so it never suspends the client's other, live packages (owner, 2026-12-17). Chase it with "Charge an unpaid bill again".
+  const endedSubs = new Set(
+    (await db.clientSubscription.findMany({
+      where: { stripeSubscriptionId: { in: due.map((i) => i.stripeSubscriptionId).filter((x): x is string => !!x) }, endedAt: { not: null } },
+      select: { stripeSubscriptionId: true },
+    })).map((x) => x.stripeSubscriptionId),
+  );
+  due = due.filter((i) => !i.stripeSubscriptionId || !endedSubs.has(i.stripeSubscriptionId));
   const staff = due.length ? await db.user.findMany({ where: { role: { in: ["OWNER", "ADMIN"] } } }) : [];
   let suspended = 0;
   const seen = new Set<string>();
