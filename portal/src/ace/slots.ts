@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
-import { aceLumpBase, prepaidUntil } from "@/domain/ace";
+import { aceLumpBase, prepaidUntil, slotUnitPriceCents } from "@/domain/ace";
 import { monthOf, splitAt, startOfDayIn } from "@/domain/commission";
 import { percentOfCents } from "@/lib/money";
 import { lockExecutive, postingMonthFor } from "@/commissions/engine";
@@ -163,11 +163,12 @@ async function postBatchSlotCommission(
   if (!batch.paidAt || batch.historical) return 0;
   const execId = batch.commissionExecutiveId!;
   const rateBp = batch.commissionRateBp!;
-  const [line, pkg] = await Promise.all([
-    db.aceBatchLine.findFirst({ where: { batchId: batch.id, packageId: slot.packageId } }),
+  const [lines, sameSlots, pkg] = await Promise.all([
+    db.aceBatchLine.findMany({ where: { batchId: batch.id, packageId: slot.packageId } }),
+    db.aceSlot.findMany({ where: { batchId: batch.id, packageId: slot.packageId }, select: { id: true } }),
     db.package.findUniqueOrThrow({ where: { id: slot.packageId } }),
   ]);
-  const base = Math.max(0, (line?.unitPriceCents ?? 0) - pkg.onboardingFeeCents);
+  const base = Math.max(0, slotUnitPriceCents(lines, sameSlots.map((x) => x.id), slot.id, slot.packageId) - pkg.onboardingFeeCents);
   if (base <= 0) return 0;
   const occurredAt = batch.paidAt;
   return db.$transaction(async (tx) => {

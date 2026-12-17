@@ -120,6 +120,22 @@ describe("applyRetroactiveDiscount", () => {
   });
 });
 
+describe("applyRetroactiveDiscount with an onboarding fee on the bill", () => {
+  it("only the package part (no card fee, onboarding or tax) can be refunded", async () => {
+    await db.invoice.create({
+      data: {
+        stripeInvoiceId: "in_ob", clientId, status: "paid", kind: "SUBSCRIPTION",
+        subtotalCents: 130000, totalCents: 130000, onboardingCents: 50000, amountPaidCents: 130000,
+        periodStart: new Date("2026-11-01"), periodEnd: new Date("2026-12-01"),
+      },
+    });
+    const inv = await db.invoice.findUniqueOrThrow({ where: { stripeInvoiceId: "in_ob" } });
+    expect((await applyRetroactiveDiscount(inv.id, { amountCents: 80001, reason: "x" })).ok).toBe(false);
+    expect(s().refunds.create).not.toHaveBeenCalled();
+    expect((await applyRetroactiveDiscount(inv.id, { amountCents: 80000, reason: "x" })).ok).toBe(true);
+  });
+});
+
 describe("review I4/I5: discount safety", () => {
   it("records discounts set directly in Stripe in the audit 'before'", async () => {
     s().subscriptions.liveDiscounts = [{ id: "di_dash", source: { coupon: { id: "DASH20", percent_off: 20 } } }];

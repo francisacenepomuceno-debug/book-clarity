@@ -2,6 +2,7 @@ import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { getStripe } from "@/stripe/client";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
+import { packagePaidCents } from "@/domain/commission";
 import { validateDiscount, type DiscountInput } from "@/domain/discount";
 import { classifyProduct } from "@/stripe/catalog";
 import { getPaidMethod } from "@/stripe/deps";
@@ -122,7 +123,8 @@ export async function applyRetroactiveDiscount(
 
       const prior = await tx.auditLog.findMany({ where: { action: "discount_retroactive", entityId: inv.id } });
       const alreadyCents = prior.reduce((n, a) => n + Number((a.after as { amountCents?: number } | null)?.amountCents ?? 0), 0);
-      const packagePaid = inv.amountPaidCents - inv.cardFeeCents;
+      // Same package amount commission uses: no card fee, onboarding fee or tax.
+      const packagePaid = packagePaidCents({ ...inv, refundedPackageCents: 0 });
       const remaining = packagePaid - alreadyCents;
       if (!Number.isInteger(input.amountCents) || input.amountCents < 1 || input.amountCents > remaining) {
         return { ok: false as const, error: `Amount must be more than $0 and no more than ${(remaining / 100).toFixed(2)} still refundable on this invoice.` };

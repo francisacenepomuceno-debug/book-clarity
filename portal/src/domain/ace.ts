@@ -32,3 +32,21 @@ export function batchTotals(lines: { quantity: number; unitPriceCents: number }[
 export function aceLumpBase(i: { monthlyListCents: number }): number {
   return ACE_PREPAID_MONTHS * i.monthlyListCents;
 }
+
+/**
+ * The price ACE paid for one slot. A batch can hold several lines for the same package at different prices, and slots
+ * don't record their line, so slots of a package take the batch's lines in order (slot ids sorted, lines by id).
+ */
+export function slotUnitPriceCents(
+  lines: { id: string; packageId: string; quantity: number; unitPriceCents: number }[],
+  slotIdsOfPackage: string[],
+  slotId: string,
+  packageId: string,
+): number {
+  const prices = lines
+    .filter((l) => l.packageId === packageId)
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+    .flatMap((l) => Array.from({ length: l.quantity }, () => l.unitPriceCents));
+  const index = [...slotIdsOfPackage].sort().indexOf(slotId);
+  return prices[index] ?? prices[prices.length - 1] ?? 0;
+}

@@ -28,6 +28,10 @@ export async function revenue(p: Period): Promise<Revenue> {
     db.invoice.findMany({ where: { status: "paid", paidAt: inPeriod(p), kind: { not: "ACE_BATCH" } }, include: { client: { include: { package: true } } } }),
     db.aceBatch.findMany({ where: { paidAt: inPeriod(p) } }),
   ]);
+  // A client can pay for several packages; each bill belongs to the package of its own subscription.
+  const subIds = [...new Set(invoices.map((i) => i.stripeSubscriptionId).filter((x): x is string => !!x))];
+  const subs = subIds.length ? await db.clientSubscription.findMany({ where: { stripeSubscriptionId: { in: subIds } }, include: { package: true } }) : [];
+  const subPackage = new Map(subs.map((s) => [s.stripeSubscriptionId, s.package?.name ?? null]));
   const t = { packagesCents: 0, onboardingCents: 0, cardFeesCents: 0, aceCents: 0, otherCents: 0, taxCents: 0, refundsCents: 0, totalCents: 0 };
   const pkgs = new Map<string, number>();
   for (const i of invoices) {
@@ -38,7 +42,7 @@ export async function revenue(p: Period): Promise<Revenue> {
     t.refundsCents -= i.refundedCents;
     if (i.kind === "SUBSCRIPTION") {
       t.packagesCents += rest;
-      add(pkgs, i.client?.package?.name ?? "Package not set", rest - i.refundedPackageCents);
+      add(pkgs, (i.stripeSubscriptionId ? subPackage.get(i.stripeSubscriptionId) : null) ?? i.client?.package?.name ?? "Package not set", rest - i.refundedPackageCents);
     } else {
       t.otherCents += rest;
     }
