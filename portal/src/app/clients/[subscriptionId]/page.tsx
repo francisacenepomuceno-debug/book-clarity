@@ -18,6 +18,7 @@ import { DndWarning } from "./DndWarning";
 import { PauseSection } from "./PauseSection";
 import { CancelSection } from "./CancelSection";
 import { RestartSection } from "./RestartSection";
+import { RetryChargeSection } from "./RetryChargeSection";
 import { PortalClientPage } from "./PortalClientPage";
 import { DiscountForm } from "./DiscountForm";
 import { subscriptionRef, subscriptionsOf } from "@/clients/subscriptions";
@@ -203,6 +204,7 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
         {client && <PauseSection clientId={client.id} role={viewer.role} />}
         {client && <CancelSection clientId={client.id} role={viewer.role} />}
         {client && <RestartSection clientId={client.id} role={viewer.role} />}
+        {client && <RetryChargeSection clientId={client.id} role={viewer.role} />}
         {client && <OnboardingSection clientId={client.id} role={viewer.role} />}
         {client && <ImportedIntakeSection clientId={client.id} role={viewer.role} />}
         {client && <MergeSection clientId={client.id} role={viewer.role} />}
