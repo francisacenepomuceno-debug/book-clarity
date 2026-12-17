@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { requirePermission } from "@/auth/permissions";
 import { belowListCents, monthOf, packagePaidCents, splitAt } from "@/domain/commission";
 import { formatUsd, percentOfCents } from "@/lib/money";
-import { commissionGroup } from "@/commissions/engine";
+import { commissionGroup, groupSubsOf } from "@/commissions/engine";
 import { openSlotLabels } from "@/ace/slots";
 
 const tz = () => process.env.BUSINESS_TZ ?? "America/New_York";
@@ -88,13 +88,14 @@ export async function monthlyBreakdown(month: string, now: Date = new Date()): P
   const sharesOf = (clientId: string) => shares.filter((s) => s.clientId === clientId);
 
   /** The package group (main or another subscription) an invoice belongs to, with its window. */
+  const subsOf = (clientId: string) => subs.filter((x) => x.clientId === clientId);
   const groupOf = (c: Client, subscriptionId: string | null) => {
     const isMain = !subscriptionId || !c.stripeSubscriptionId || subscriptionId === c.stripeSubscriptionId;
     const sub = isMain ? (c.stripeSubscriptionId ? subById.get(c.stripeSubscriptionId) : undefined) : subById.get(subscriptionId!);
-    const g = commissionGroup(c, isMain ? c.stripeSubscriptionId : subscriptionId, isMain ? 0 : sub?.commissionMonthsBeforePortal ?? 0);
+    const g = commissionGroup(c, isMain ? c.stripeSubscriptionId : subscriptionId, 0, groupSubsOf(c, subsOf(c.id)));
     const pkgId = (isMain ? c.packageId : null) ?? sub?.packageId ?? null;
     const packageName = (pkgId && pkgName.get(pkgId)) || sub?.productName || "Other";
-    return { key: isMain ? "main" : subscriptionId!, packageName, windowMonths: g.windowMonths, monthsBefore: g.monthsBefore };
+    return { key: g.isMain ? "main" : g.subscriptionIds[0], packageName, windowMonths: g.windowMonths, monthsBefore: g.monthsBefore };
   };
   const hrefOf = (c: Client) => `/clients/${c.stripeSubscriptionId ?? c.id}`;
   const otherOwners = (c: Client, execId: string, at: Date) =>

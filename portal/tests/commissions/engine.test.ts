@@ -136,3 +136,34 @@ describe("commissionGroup window for other packages", () => {
     expect(commissionGroup(sub("ACE"), "sub_main")).toMatchObject({ isMain: true, windowMonths: 6 });
   });
 });
+
+describe("an ended subscription and its restart are one window", () => {
+  it("shares one set of paid months across both subscriptions on the same package", async () => {
+    const { commissionGroup, groupSubsOf } = await import("@/commissions/engine");
+    const pkg = await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 0 } });
+    await db.client.update({ where: { id: clientId }, data: { type: "DIRECT", stripeSubscriptionId: "sub_new", packageId: pkg.id, commissionMonthsBeforePortal: 6 } });
+    await db.clientSubscription.create({ data: { clientId, stripeSubscriptionId: "sub_old", packageId: pkg.id, commissionMonthsBeforePortal: 1, endedAt: new Date("2026-12-04") } });
+    await db.clientSubscription.create({ data: { clientId, stripeSubscriptionId: "sub_new", packageId: pkg.id } });
+    const client = await db.client.findUniqueOrThrow({ where: { id: clientId } });
+    const subs = groupSubsOf(client, await db.clientSubscription.findMany({ where: { clientId } }));
+    // Same group seen from either subscription: 6 before the portal + 1 on the old subscription.
+    for (const id of ["sub_old", "sub_new"]) {
+      expect(commissionGroup(client, id, 0, subs)).toMatchObject({ isMain: true, windowMonths: 12, monthsBefore: 7 });
+    }
+    // An invoice on the old subscription counts toward the same window: 7 + 4 paid = 11, so the 5th is the last.
+    const inv = async (id: string, at: string, sub: string) => db.invoice.create({ data: { stripeInvoiceId: id, clientId, stripeSubscriptionId: sub, status: "paid", kind: "SUBSCRIPTION", subtotalCents: 65000, totalCents: 65000, amountPaidCents: 65000, paidAt: new Date(at), periodStart: new Date(at), periodEnd: new Date(at) } });
+    const made = [await inv("a", "2026-12-01T15:00:00Z", "sub_old"), await inv("b", "2027-01-04T15:00:00Z", "sub_new"), await inv("c", "2027-02-04T15:00:00Z", "sub_new"), await inv("d", "2027-03-04T15:00:00Z", "sub_new"), await inv("e", "2027-04-04T15:00:00Z", "sub_new"), await inv("f", "2027-05-04T15:00:00Z", "sub_new")];
+    for (const m of made) await recordPaymentCommission(m.id);
+    expect((await entries()).map((e) => e.windowIndex)).toEqual([8, 9, 10, 11, 12]);
+  });
+
+  it("does not merge different packages", async () => {
+    const { commissionGroup, groupSubsOf } = await import("@/commissions/engine");
+    const [p1, p2] = await Promise.all([db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 0 } }), db.package.create({ data: { name: "AR/AP", monthlyPriceCents: 60000, onboardingFeeCents: 0 } })]);
+    await db.client.update({ where: { id: clientId }, data: { stripeSubscriptionId: "sub_g", packageId: p1.id } });
+    await db.clientSubscription.createMany({ data: [{ clientId, stripeSubscriptionId: "sub_g", packageId: p1.id }, { clientId, stripeSubscriptionId: "sub_ar", packageId: p2.id, commissionMonthsBeforePortal: 6 }] });
+    const client = await db.client.findUniqueOrThrow({ where: { id: clientId } });
+    const subs = groupSubsOf(client, await db.clientSubscription.findMany({ where: { clientId } }));
+    expect(commissionGroup(client, "sub_ar", 0, subs)).toMatchObject({ isMain: false, monthsBefore: 6, subscriptionIds: ["sub_ar"] });
+  });
+});
