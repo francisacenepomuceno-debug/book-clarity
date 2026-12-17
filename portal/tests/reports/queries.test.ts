@@ -41,6 +41,18 @@ describe("revenue (cash, by payment date)", () => {
     expect(r.byPackage).toEqual([{ name: "Growth", cents: 120000 }]);
   });
 
+  it("puts each bill under its own subscription's package when a client pays for two", async () => {
+    const g = await db.package.create({ data: { name: "Growth", monthlyPriceCents: 70000, onboardingFeeCents: 0 } });
+    const ap = await db.package.create({ data: { name: "AP/AR", monthlyPriceCents: 60000, onboardingFeeCents: 0 } });
+    const c = await db.client.create({ data: { name: "Two", packageId: g.id, stripeSubscriptionId: "sub_g" } });
+    await db.clientSubscription.create({ data: { clientId: c.id, stripeSubscriptionId: "sub_g", packageId: g.id } });
+    await db.clientSubscription.create({ data: { clientId: c.id, stripeSubscriptionId: "sub_ap", packageId: ap.id } });
+    await inv(c.id, { stripeSubscriptionId: "sub_g", subtotalCents: 70000, totalCents: 70000, amountPaidCents: 70000, paidAt: d("2026-11-10T15:00:00Z") });
+    await inv(c.id, { stripeSubscriptionId: "sub_ap", subtotalCents: 60000, totalCents: 60000, amountPaidCents: 60000, paidAt: d("2026-11-11T15:00:00Z") });
+    const r = await revenue(nov);
+    expect(r.byPackage).toEqual([{ name: "AP/AR", cents: 60000 }, { name: "Growth", cents: 70000 }]);
+  });
+
   it("an empty period is all zeros, and the previous period comes along", async () => {
     const r = await withPrevious(revenue, nov);
     expect(r.current.types.totalCents).toBe(0);
