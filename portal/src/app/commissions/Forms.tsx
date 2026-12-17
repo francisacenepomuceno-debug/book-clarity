@@ -194,6 +194,8 @@ export function CommissionForm(p: {
   executives: { id: string; name: string }[];
   current: { executiveId: string; ratePercent: number }[];
   monthsBeforePortal: number;
+  /** The client's own window, or null for the default (Direct 12, ACE 6). */
+  windowMonths?: number | null;
   today: string;
 }) {
   const [s, action, pending] = useActionState<FormResult, FormData>(setCommissionAction, {});
@@ -226,6 +228,10 @@ export function CommissionForm(p: {
       <label>
         Paid months earned before the portal
         <input name="monthsBeforePortal" type="number" min="0" max="12" step="1" defaultValue={p.monthsBeforePortal} />
+      </label>
+      <label>
+        Commission months in the window (blank = default: Direct 12, ACE 6)
+        <input name="windowMonths" type="number" min="1" max="12" step="1" defaultValue={p.windowMonths ?? ""} />
       </label>
       <button disabled={pending}>{pending ? "Saving…" : "Save commission"}</button>
       {s.error && <p className="form-error">{s.error}</p>}

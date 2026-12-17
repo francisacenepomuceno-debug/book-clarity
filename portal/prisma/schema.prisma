@@ -178,6 +178,8 @@ model Client {
   defaultPaymentFunding        String?
   subscriptionStatus           String?
   commissionMonthsBeforePortal Int                  @default(0)
+  /// Paid months that earn commission for this client; null means the default (Direct 12, ACE 6).
+  commissionWindowMonths       Int?
   acePrepaidUntil              DateTime?
   aceSlotId                    String?
   continuationDecision         String?

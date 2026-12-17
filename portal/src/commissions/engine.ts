@@ -54,7 +54,7 @@ export function groupSubsOf(
 }
 
 export function commissionGroup(
-  client: { type: "DIRECT" | "ACE"; stripeSubscriptionId: string | null; commissionMonthsBeforePortal: number },
+  client: { type: "DIRECT" | "ACE"; stripeSubscriptionId: string | null; commissionMonthsBeforePortal: number; commissionWindowMonths?: number | null },
   subscriptionId: string | null,
   /** For another package: its own paid months already earned before the portal (used when `subs` isn't given). */
   packageMonthsBefore = 0,

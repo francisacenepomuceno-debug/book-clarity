@@ -110,10 +110,12 @@ export async function setCommissionAction(_: FormResult, form: FormData): Promis
     .map((i) => ({ executiveId: String(form.get(`exec${i}`) ?? ""), ratePercent: Number(form.get(`rate${i}`)) }))
     .filter((s) => s.executiveId);
   const months = String(form.get("monthsBeforePortal") ?? "").trim();
+  const windowRaw = String(form.get("windowMonths") ?? "").trim();
   const r = await setClientCommission(client.id, {
     shares,
     effectiveFrom: startOfDayIn(String(form.get("effectiveFrom") ?? ""), tz()),
     monthsBeforePortal: months === "" ? undefined : Number(months),
+    windowMonths: windowRaw === "" ? null : Number(windowRaw),
   });
   if (!r.ok) return { error: r.error };
   revalidatePath(`/clients/${subscriptionId}`);

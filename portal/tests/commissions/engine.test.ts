@@ -167,3 +167,16 @@ describe("an ended subscription and its restart are one window", () => {
     expect(commissionGroup(client, "sub_ar", 0, subs)).toMatchObject({ isMain: false, monthsBefore: 6, subscriptionIds: ["sub_ar"] });
   });
 });
+
+describe("a client's own commission window", () => {
+  it("overrides the Direct/ACE default and stops commission after that many paid months", async () => {
+    const { commissionGroup } = await import("@/commissions/engine");
+    await db.client.update({ where: { id: clientId }, data: { commissionWindowMonths: 6, commissionMonthsBeforePortal: 1 } });
+    const client = await db.client.findUniqueOrThrow({ where: { id: clientId } });
+    expect(commissionGroup(client, null)).toMatchObject({ windowMonths: 6, monthsBefore: 1 });
+    const made = [];
+    for (let m = 1; m <= 6; m++) made.push(await paidInvoice(`2026-0${m}-15T15:00:00Z`));
+    for (const inv of made) await recordPaymentCommission(inv.id);
+    expect((await entries()).map((e) => e.windowIndex)).toEqual([2, 3, 4, 5, 6]);
+  });
+});

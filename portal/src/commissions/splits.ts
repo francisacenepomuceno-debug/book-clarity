@@ -194,7 +194,7 @@ export async function mergeExecutive(fromId: string, intoId: string): Promise<Ac
  */
 export async function setClientCommission(
   clientId: string,
-  input: { shares: { executiveId: string; ratePercent: number }[]; effectiveFrom: Date; monthsBeforePortal?: number },
+  input: { shares: { executiveId: string; ratePercent: number }[]; effectiveFrom: Date; monthsBeforePortal?: number; windowMonths?: number | null },
 ): Promise<ActionResult> {
   const actor = await owner();
   if (!actor) return FORBIDDEN;
@@ -210,6 +210,9 @@ export async function setClientCommission(
   if (input.monthsBeforePortal !== undefined && (!Number.isInteger(input.monthsBeforePortal) || input.monthsBeforePortal < 0 || input.monthsBeforePortal > 12)) {
     return { ok: false, error: "Months already earned must be a whole number from 0 to 12." };
   }
+  if (input.windowMonths != null && (!Number.isInteger(input.windowMonths) || input.windowMonths < 1 || input.windowMonths > 12)) {
+    return { ok: false, error: "Commission months must be a whole number from 1 to 12." };
+  }
   if (Number.isNaN(input.effectiveFrom.getTime())) return { ok: false, error: "Pick a valid start date." };
 
   const client = await db.client.findUnique({ where: { id: clientId } });
@@ -220,6 +223,7 @@ export async function setClientCommission(
   const before = {
     shares: await db.commissionShare.findMany({ where: { clientId }, orderBy: { effectiveFrom: "asc" } }),
     monthsBeforePortal: client.commissionMonthsBeforePortal,
+    windowMonths: client.commissionWindowMonths,
   };
 
   await db.$transaction(async (tx) => {
@@ -231,6 +235,9 @@ export async function setClientCommission(
     if (input.monthsBeforePortal !== undefined) {
       await tx.client.update({ where: { id: clientId }, data: { commissionMonthsBeforePortal: input.monthsBeforePortal } });
     }
+    if (input.windowMonths !== undefined) {
+      await tx.client.update({ where: { id: clientId }, data: { commissionWindowMonths: input.windowMonths } });
+    }
   });
   await writeAudit({
     actorId: actor.id,
@@ -238,7 +245,7 @@ export async function setClientCommission(
     entity: "Client",
     entityId: clientId,
     before,
-    after: { shares, effectiveFrom: input.effectiveFrom, monthsBeforePortal: input.monthsBeforePortal ?? client.commissionMonthsBeforePortal },
+    after: { shares, effectiveFrom: input.effectiveFrom, monthsBeforePortal: input.monthsBeforePortal ?? client.commissionMonthsBeforePortal, windowMonths: input.windowMonths === undefined ? client.commissionWindowMonths : input.windowMonths },
   });
   await recomputeClient(clientId);
   const slot = await db.aceSlot.findUnique({ where: { clientId }, select: { id: true } });
