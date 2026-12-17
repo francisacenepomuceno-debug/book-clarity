@@ -2,7 +2,7 @@
 
 import { subscriptionRef } from "@/clients/subscriptions";
 import { revalidatePath } from "next/cache";
-import { addCommissionLine, assignOwnerToAceClients, moveCommissionLine, removeCommissionLine, addExecutive, countPaymentForCommission, setExecutivePayout, setExecutiveW9, setExecutiveKind, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal } from "@/commissions/splits";
+import { addCommissionLine, assignOwnerToAceClients, moveCommissionLine, removeCommissionLine, addExecutive, countPaymentForCommission, setExecutivePayout, setExecutiveW9, setExecutiveKind, mergeExecutive, setClientCommission, setPackageMonthsBeforePortal, setPackageCommissionTerms } from "@/commissions/splits";
 import { markStatementPaid, reopenStatement } from "@/commissions/statements";
 import { startOfDayIn } from "@/domain/commission";
 import { db } from "@/lib/db";
@@ -110,12 +110,12 @@ export async function setCommissionAction(_: FormResult, form: FormData): Promis
     .map((i) => ({ executiveId: String(form.get(`exec${i}`) ?? ""), ratePercent: Number(form.get(`rate${i}`)) }))
     .filter((s) => s.executiveId);
   const months = String(form.get("monthsBeforePortal") ?? "").trim();
-  const windowRaw = String(form.get("windowMonths") ?? "").trim();
+  const windowRaw = form.has("windowMonths") ? String(form.get("windowMonths") ?? "").trim() : null;
   const r = await setClientCommission(client.id, {
     shares,
     effectiveFrom: startOfDayIn(String(form.get("effectiveFrom") ?? ""), tz()),
     monthsBeforePortal: months === "" ? undefined : Number(months),
-    windowMonths: windowRaw === "" ? null : Number(windowRaw),
+    windowMonths: windowRaw === null ? undefined : windowRaw === "" ? null : Number(windowRaw),
   });
   if (!r.ok) return { error: r.error };
   revalidatePath(`/clients/${subscriptionId}`);
@@ -150,6 +150,16 @@ export async function setKindAction(_: FormResult, form: FormData): Promise<Form
   const kind = form.get("kind") === "AFFILIATE" ? "AFFILIATE" : "PARTNER";
   const r = await setExecutiveKind(String(form.get("executiveId") ?? ""), kind);
   if (!r.ok) return { error: r.error };
+  revalidatePath("/commissions");
+  return { ok: true };
+}
+
+export async function setPackageTermsAction(_: FormResult, form: FormData): Promise<FormResult> {
+  const sub = String(form.get("packageSubscriptionId") ?? "");
+  const windowRaw = String(form.get("windowMonths") ?? "").trim();
+  const r = await setPackageCommissionTerms(sub, { windowMonths: windowRaw === "" ? null : Number(windowRaw), monthsBefore: Number(form.get("monthsBefore") ?? 0) });
+  if (!r.ok) return { error: r.error };
+  revalidatePath(`/clients/${String(form.get("pageKey") ?? sub)}`);
   revalidatePath("/commissions");
   return { ok: true };
 }

@@ -4,7 +4,7 @@ import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { randomUUID } from "node:crypto";
 import { monthOf, startOfDayIn, validateSplit } from "@/domain/commission";
 import { AFFILIATE_RATE_BP, affiliateProblem } from "@/domain/affiliate";
-import { explainUnearnedPayments, recomputeClient, recordPaymentCommission } from "@/commissions/engine";
+import { commissionGroup, explainUnearnedPayments, groupSubsOf, recomputeClient, recordPaymentCommission } from "@/commissions/engine";
 import { postAceCommission } from "@/ace/slots";
 import { writeAudit } from "@/audit/log";
 import type { ActionResult } from "@/billing/discounts";
@@ -353,5 +353,53 @@ export async function setExecutiveKind(executiveId: string, kind: "PARTNER" | "A
   }
   await db.executive.update({ where: { id: executiveId }, data: { kind } });
   await writeAudit({ actorId: actor.id, action: "executive_kind_set", entity: "Executive", entityId: executiveId, before: { kind: e.kind }, after: { kind } });
+  return { ok: true };
+}
+
+/**
+ * Owners / Super Admin: one package's commission terms in one go: how many paid months earn commission, and how
+ * many it already earned before the portal (not counting payments the portal has seen). Subscriptions on the same
+ * package share one window, so the months are kept on one of them and the others are zeroed.
+ */
+export async function setPackageCommissionTerms(
+  subscriptionId: string,
+  input: { windowMonths: number | null; monthsBefore: number },
+): Promise<ActionResult> {
+  const actor = await owner();
+  if (!actor) return FORBIDDEN;
+  if (input.windowMonths !== null && (!Number.isInteger(input.windowMonths) || input.windowMonths < 1 || input.windowMonths > 12)) {
+    return { ok: false, error: "Months that earn commission must be a whole number from 1 to 12." };
+  }
+  if (!Number.isInteger(input.monthsBefore) || input.monthsBefore < 0 || input.monthsBefore > 12) {
+    return { ok: false, error: "Months already earned must be a whole number from 0 to 12." };
+  }
+  const ref = await db.clientSubscription.findUnique({ where: { stripeSubscriptionId: subscriptionId } });
+  const client = ref
+    ? await db.client.findUnique({ where: { id: ref.clientId } })
+    : await db.client.findUnique({ where: { stripeSubscriptionId: subscriptionId } });
+  if (!client) return { ok: false, error: "Package not found. Refresh and try again." };
+  const rows = await db.clientSubscription.findMany({ where: { clientId: client.id }, orderBy: { createdAt: "asc" } });
+  const group = commissionGroup(client, subscriptionId, 0, groupSubsOf(client, rows));
+  const members = rows.filter((r) => group.subscriptionIds.includes(r.stripeSubscriptionId) && r.stripeSubscriptionId !== client.stripeSubscriptionId);
+  const before = { client: { months: client.commissionMonthsBeforePortal, window: client.commissionWindowMonths }, rows: rows.map((r) => ({ id: r.stripeSubscriptionId, months: r.commissionMonthsBeforePortal, window: r.commissionWindowMonths })) };
+
+  await db.$transaction(async (tx) => {
+    if (group.isMain) {
+      await tx.client.update({ where: { id: client.id }, data: { commissionMonthsBeforePortal: input.monthsBefore, commissionWindowMonths: input.windowMonths } });
+      for (const m of members) await tx.clientSubscription.update({ where: { id: m.id }, data: { commissionMonthsBeforePortal: 0, commissionWindowMonths: null } });
+    } else {
+      // Keep the terms on the live subscription if there is one.
+      const keep = members.find((m) => !m.endedAt) ?? members[0];
+      if (!keep) return;
+      for (const m of members) {
+        await tx.clientSubscription.update({
+          where: { id: m.id },
+          data: m.id === keep.id ? { commissionMonthsBeforePortal: input.monthsBefore, commissionWindowMonths: input.windowMonths } : { commissionMonthsBeforePortal: 0, commissionWindowMonths: null },
+        });
+      }
+    }
+  });
+  await writeAudit({ actorId: actor.id, action: "package_commission_terms_set", entity: "Client", entityId: client.id, before, after: { subscriptionId, ...input, isMain: group.isMain } });
+  await recomputeClient(client.id);
   return { ok: true };
 }
