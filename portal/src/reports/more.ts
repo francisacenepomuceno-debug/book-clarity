@@ -136,7 +136,7 @@ export async function funnel(p: Period) {
   const steps = FUNNEL_STEPS.map((s) => {
     const reached = rows.filter((o) => (s.key === "details" ? o.details != null : at(o, s.key) !== null));
     const base = s.key === "paid" ? direct : rows.length;
-    const days = reached.filter((o) => s.key !== "details" && s.key !== "started").map((o) => (at(o, s.key)!.getTime() - o.createdAt.getTime()) / DAY);
+    const days = reached.filter(() => s.key !== "details" && s.key !== "started").map((o) => (at(o, s.key)!.getTime() - o.createdAt.getTime()) / DAY);
     return { key: s.key, label: s.label, count: reached.length, pct: pctOf(reached.length, base), avgDays: days.length ? Math.round((days.reduce((a, b) => a + b, 0) / days.length) * 10) / 10 : null };
   });
   const stopped = new Map<string, number>();

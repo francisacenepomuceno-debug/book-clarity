@@ -44,6 +44,15 @@ const charge = (refunds: { id: string; amount: number; metadata?: Record<string,
 });
 
 describe("onboarding lines", () => {
+  it("a package with 'onboarding' in its name isn't taken for the onboarding fee", async () => {
+    const inv = invoice({
+      status: "paid", amount_paid: 50000, total: 50000, status_transitions: { paid_at: ts("2026-11-15") },
+      lines: { data: [{ id: "il_p", amount: 50000, description: "1 × Onboarding Support Plan (at $500.00 / month)", metadata: {} }] },
+    });
+    await handleStripeEvent(event("invoice.paid", inv), deps());
+    expect((await db.invoice.findUniqueOrThrow({ where: { stripeInvoiceId: "in_1" } })).onboardingCents).toBe(0);
+  });
+
   it("records the onboarding fee separately", async () => {
     const inv = invoice({
       lines: {
@@ -86,6 +95,16 @@ describe("charge.refunded", () => {
     const keys = (d.onRefund as ReturnType<typeof vi.fn>).mock.calls.map((c) => (c[1] as { refundKey: string }).refundKey);
     expect(keys).toEqual(["re_a", "re_b"]);
     expect((await db.invoice.findUniqueOrThrow({ where: { stripeInvoiceId: "in_1" } })).refundedCents).toBe(20600);
+  });
+
+  it("two events for the same refund running together add its package share once", async () => {
+    const d = deps();
+    await handleStripeEvent(event("invoice.paid", paidInvoice()), d);
+    const c = charge([{ id: "re_x", amount: 10300 }]);
+    await Promise.all([handleStripeEvent(event("charge.refunded", c, "evt_1"), d), handleStripeEvent(event("charge.refunded", c, "evt_2"), d)]);
+    const inv = await db.invoice.findUniqueOrThrow({ where: { stripeInvoiceId: "in_1" } });
+    expect(inv.seenRefundIds).toEqual(["re_x"]);
+    expect(inv.refundedPackageCents).toBe(10000);
   });
 
   it("the same event delivered twice reports nothing new", async () => {

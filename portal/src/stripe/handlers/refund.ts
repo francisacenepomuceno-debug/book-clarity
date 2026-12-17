@@ -32,8 +32,9 @@ export async function onChargeRefunded(charge: Stripe.Charge, deps: WebhookDeps)
     const packageCents = Math.min(share, pkg);
     // Report first; mark seen only after the clawback succeeded, so a failure is retried by Stripe.
     await deps.onRefund?.(inv.id, { refundKey: r.id, refundCents: r.amount, packageCents });
-    await db.invoice.update({
-      where: { id: inv.id },
+    // Counted once even if two events for the same refund run together: only the one that marks it seen adds the share.
+    await db.invoice.updateMany({
+      where: { id: inv.id, NOT: { seenRefundIds: { has: r.id } } },
       data: { seenRefundIds: { push: r.id }, refundedPackageCents: { increment: packageCents } },
     });
   }

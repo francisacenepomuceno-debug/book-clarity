@@ -4,8 +4,8 @@ import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
 import { messageKindLabel } from "@/notify/log";
 import { liveActiveAndMrr, type LiveRow } from "@/reports/live";
-import { accounting, clientCounts, cohorts, commissionLiability, funnel, lifetime, mrrBridge, noticeDelivery, onboardingFees, pauses, receivables, FUNNEL_STEPS } from "@/reports/more";
-import { AGING_BUCKETS, fmtPct } from "@/domain/finance";
+import { accounting, clientCounts, cohorts, commissionLiability, funnel, lifetime, mrrBridge, noticeDelivery, onboardingFees, pauses, receivables } from "@/reports/more";
+import { fmtPct } from "@/domain/finance";
 import { activeAndMrr, aceContinuation, belowListPrice, commissionsReport, discountsGiven, endedClients, expectedVsCollected, newClients, revenue, withPrevious } from "@/reports/queries";
 
 /** `help` is plain, short sentences that explain the table to someone who has never seen it. */

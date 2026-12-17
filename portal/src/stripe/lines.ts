@@ -13,7 +13,8 @@ export function isCardFeeLine(line: Pick<Stripe.InvoiceLineItem, "description" |
 
 /** One-off onboarding fee lines (excluded from commission and package revenue). */
 export function isOnboardingLine(line: Pick<Stripe.InvoiceLineItem, "description" | "metadata">): boolean {
-  return line.metadata?.kind === "ONBOARDING" || /onboarding/i.test(line.description ?? "");
+  // "Onboarding fee" lines only, so a package with "onboarding" somewhere in its name isn't taken for the fee.
+  return line.metadata?.kind === "ONBOARDING" || /onboarding fee/i.test(line.description ?? "");
 }
 
 export function subscriptionIdOf(inv: Stripe.Invoice): string | null {
