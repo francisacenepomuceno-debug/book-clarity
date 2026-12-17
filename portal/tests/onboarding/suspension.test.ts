@@ -66,6 +66,18 @@ describe("auto-suspension", () => {
     expect(await runSuspensions(now, s)).toBe(0);
   });
 
+  it("a bill from a package that has ended doesn't suspend the client's live packages", async () => {
+    const { c, inv } = await failing(40);
+    await db.invoice.update({ where: { id: inv.id }, data: { stripeSubscriptionId: "sub_old" } });
+    await db.clientSubscription.create({ data: { clientId: c.id, stripeSubscriptionId: "sub_old", endedAt: new Date(now.getTime() - 10 * DAY) } });
+    await db.clientSubscription.create({ data: { clientId: c.id, stripeSubscriptionId: c.stripeSubscriptionId! } });
+    expect(await runSuspensions(now, s)).toBe(0);
+    expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+    // The same late bill on a live package still suspends.
+    await db.invoice.update({ where: { id: inv.id }, data: { stripeSubscriptionId: c.stripeSubscriptionId } });
+    expect(await runSuspensions(now, s)).toBe(1);
+  });
+
   it("paying resumes the client automatically", async () => {
     const { c, inv } = await failing(31);
     await runSuspensions(now, s);
