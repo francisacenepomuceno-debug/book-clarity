@@ -12,11 +12,13 @@ const LABEL: Record<string, string> = { SENT: "Sent", SKIPPED: "Not sent", FAILE
 const BADGE: Record<string, string> = { SENT: "CURRENT", SKIPPED: "UNPAID", FAILED: "PAST_DUE", PENDING: "UNPAID" };
 const when = (d: Date) => d.toLocaleString("en-US", { timeZone: TZ, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-export default async function MessagesPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function MessagesPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string }> }) {
   const viewer = await requirePermission("audit.view");
   const q = await searchParams;
   const status = STATUSES.find((s) => s === q.status);
-  const [{ rows, counts, total }, on] = await Promise.all([messageLog({ status }), noticesOn()]);
+  const search = q.q?.trim() ?? "";
+  const link = (s?: string) => `/messages${s || search ? "?" : ""}${[s ? `status=${s}` : "", search ? `q=${encodeURIComponent(search)}` : ""].filter(Boolean).join("&")}`;
+  const [{ rows, counts, total }, on] = await Promise.all([messageLog({ status, q: search }), noticesOn()]);
   const connected = ghlConfigured();
 
   return (
@@ -35,10 +37,15 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
             </ul>
           </section>
         )}
+        <form action="/messages" style={{ margin: "12px 0" }}>
+          {status && <input type="hidden" name="status" value={status} />}
+          <input name="q" type="search" defaultValue={search} style={{ width: "100%", maxWidth: 480 }} placeholder="Search by client, email, phone, subject, message text or type…" aria-label="Search messages" />
+          {search && <> <a href={link(status)} className="muted">Clear search</a></>}
+        </form>
         <section className="kpis">
-          <a href="/messages" className={`kpi ${!status ? "active" : ""}`}><div className="label">All</div><div className="value">{total}</div></a>
+          <a href={link()} className={`kpi ${!status ? "active" : ""}`}><div className="label">All</div><div className="value">{total}</div></a>
           {STATUSES.map((s) => (
-            <a key={s} href={`/messages?status=${s}`} className={`kpi ${status === s ? "active" : ""}`}>
+            <a key={s} href={link(s)} className={`kpi ${status === s ? "active" : ""}`}>
               <div className="label">{LABEL[s]}</div>
               <div className="value">{counts[s] ?? 0}</div>
             </a>
@@ -48,7 +55,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
           <table className="wrap">
             <thead><tr><th>When</th><th>Message</th><th>Client</th><th>To</th><th>Status</th></tr></thead>
             <tbody>
-              {rows.length === 0 && <tr><td colSpan={5} className="muted">No messages yet.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={5} className="muted">{search ? `No messages match "${search}".` : "No messages yet."}</td></tr>}
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td>{when(r.at)}</td>
