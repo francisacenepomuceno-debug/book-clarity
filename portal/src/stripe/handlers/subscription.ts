@@ -2,6 +2,7 @@ import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { idOf } from "@/stripe/lines";
 import { refreshClientStatus } from "@/stripe/clientStatusSync";
+import { windowMonthsFor } from "@/domain/commission";
 import { clientForStripe, ensureClientSubscription } from "@/clients/subscriptions";
 
 /**
@@ -28,9 +29,27 @@ export async function onSubscriptionChanged(sub: Stripe.Subscription, deleted: b
     });
     if (next) {
       // Another package is still running: it becomes the main one and the client stays active.
-      await db.client.update({
-        where: { id: client.id },
-        data: { stripeSubscriptionId: next.stripeSubscriptionId, subscriptionStatus: next.status, endedAt: null, ...(next.packageId ? { packageId: next.packageId } : {}) },
+      // The client's own commission terms (months already earned, window) belong to the main package, so they stay with
+      // the package that ended and the new main package's own terms move up, unless both are the same package
+      // (an ended subscription and its restart share one window).
+      const sameAsEnded = !!row.packageId && row.packageId === next.packageId;
+      await db.$transaction(async (tx) => {
+        if (!sameAsEnded) {
+          const c = await tx.client.findUniqueOrThrow({ where: { id: client.id } });
+          await tx.clientSubscription.update({
+            where: { id: row.id },
+            data: { commissionMonthsBeforePortal: c.commissionMonthsBeforePortal, commissionWindowMonths: windowMonthsFor(c) },
+          });
+          await tx.clientSubscription.update({ where: { id: next.id }, data: { commissionMonthsBeforePortal: 0, commissionWindowMonths: null } });
+          await tx.client.update({
+            where: { id: client.id },
+            data: { commissionMonthsBeforePortal: next.commissionMonthsBeforePortal, commissionWindowMonths: next.commissionWindowMonths },
+          });
+        }
+        await tx.client.update({
+          where: { id: client.id },
+          data: { stripeSubscriptionId: next.stripeSubscriptionId, subscriptionStatus: next.status, endedAt: null, ...(next.packageId ? { packageId: next.packageId } : {}) },
+        });
       });
       await refreshClientStatus(client.id);
       return;
