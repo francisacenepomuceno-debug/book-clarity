@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { answerContinuation, continuationToken, markContinuing, markEnded, startSetupFromToken } from "@/ace/continuation";
 import { signContinuation } from "@/ace/agreement";
@@ -39,7 +39,10 @@ async function aceClient(daysLeft: number, from: Date = now) {
   return c.id;
 }
 
+// The code under test reads the real clock, so pin it to the test's "today" (otherwise the fixed dates age out).
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
   await resetDb();
   sent.list = [];
   sessionRef.current = OWNER;
@@ -47,6 +50,7 @@ beforeEach(async () => {
   pkg = (await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 0, stripePriceId: "price_g", contractTemplate: "Contract Agreement\nDate: {{date}}\nClient: {{client_name}}\n{{check:agree_autopay}} I agree.\n{{signature:client}}\n{{signature:provider}}" } })).id;
   await db.user.create({ data: { email: "jose@bc.test", name: "Jose", role: "OWNER" } });
 });
+afterEach(() => { vi.useRealTimers(); });
 
 describe("ACE month-6 notices", () => {
   it("60-day notice once; the 30-day reminder is skipped after the client said Yes", async () => {
