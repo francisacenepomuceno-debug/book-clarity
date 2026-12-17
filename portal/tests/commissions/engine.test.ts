@@ -180,3 +180,20 @@ describe("a client's own commission window", () => {
     expect((await entries()).map((e) => e.windowIndex)).toEqual([2, 3, 4, 5, 6]);
   });
 });
+
+describe("months before the portal on an earlier subscription of the main package", () => {
+  it("can be set to 0 so the shared window counts only the client's own months", async () => {
+    const { commissionGroup, groupSubsOf } = await import("@/commissions/engine");
+    const pkg = await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 0 } });
+    await db.client.update({ where: { id: clientId }, data: { stripeSubscriptionId: "sub_new", packageId: pkg.id, commissionMonthsBeforePortal: 0, commissionWindowMonths: 6 } });
+    await db.clientSubscription.create({ data: { clientId, stripeSubscriptionId: "sub_new", packageId: pkg.id } });
+    const old = await db.clientSubscription.create({ data: { clientId, stripeSubscriptionId: "sub_old", packageId: pkg.id, commissionMonthsBeforePortal: 1 } });
+    const group = async () => {
+      const c = await db.client.findUniqueOrThrow({ where: { id: clientId } });
+      return commissionGroup(c, "sub_new", 0, groupSubsOf(c, await db.clientSubscription.findMany({ where: { clientId } })));
+    };
+    expect((await group()).monthsBefore).toBe(1);
+    await db.clientSubscription.update({ where: { id: old.id }, data: { commissionMonthsBeforePortal: 0 } });
+    expect(await group()).toMatchObject({ windowMonths: 6, monthsBefore: 0 });
+  });
+});

@@ -190,6 +190,8 @@ export async function commissionProgress(clientId: string) {
     ...main,
     mainPackageName: subs.find((s) => s.isMain)?.packageId ? pkgName.get(subs.find((s) => s.isMain)!.packageId!) ?? null : null,
     otherPackages,
+    /** Other subscriptions on the main package (an earlier, ended one): they share its window, and their own earlier months still count. */
+    mainPackageEarlier: subs.filter((s) => !s.isMain && mainGroupIds.has(s.subscriptionId)).map((s) => ({ subscriptionId: s.subscriptionId, monthsBeforePortal: s.monthsBeforePortal, ended: !!s.endedAt })),
     split: splitAt(shares, new Date()).map((s) => ({ executiveName: name.get(s.executiveId) ?? "(removed)", ratePercent: s.rateBp / 100 })),
   };
 }
