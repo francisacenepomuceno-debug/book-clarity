@@ -35,7 +35,8 @@ export async function postingMonthFor(executiveId: string, eventMonth: string, t
  * subscription; each has its own window (owner, 2026-11-22):
  * - the main subscription (the client's bookkeeping package): 12 paid months for Direct clients, 6 after the ACE
  *   months for ACE clients, less the months already earned before the portal;
- * - any other package: its own 12 paid months from its first payment.
+ * - any other package: its own paid months from its first payment, 12 for Direct clients and 6 for ACE clients
+ *   (owner, 2026-12-17: the ACE months already covered the first 6).
  * Invoices with no subscription recorded (older rows) count as the main one.
  */
 export function commissionGroup(
@@ -56,7 +57,7 @@ export function commissionGroup(
         : {}) as Prisma.InvoiceWhereInput,
     };
   }
-  return { isMain, windowMonths: 12, monthsBefore: packageMonthsBefore, invoiceWhere: { stripeSubscriptionId: subscriptionId } as Prisma.InvoiceWhereInput };
+  return { isMain, windowMonths: windowMonthsFor(client), monthsBefore: packageMonthsBefore, invoiceWhere: { stripeSubscriptionId: subscriptionId } as Prisma.InvoiceWhereInput };
 }
 
 const isEarlier = (a: Invoice, b: Invoice) =>

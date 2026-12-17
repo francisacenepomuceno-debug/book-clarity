@@ -126,3 +126,13 @@ describe("recomputeClient", () => {
     expect((await entries()).map((e) => e.windowIndex)).toEqual([1, 2]);
   });
 });
+
+describe("commissionGroup window for other packages", () => {
+  it("an ACE client's other package gets 6 paid months, a Direct client's gets 12", async () => {
+    const { commissionGroup } = await import("@/commissions/engine");
+    const sub = (type: "DIRECT" | "ACE") => ({ type, stripeSubscriptionId: "sub_main", commissionMonthsBeforePortal: 0 });
+    expect(commissionGroup(sub("ACE"), "sub_other", 1)).toMatchObject({ isMain: false, windowMonths: 6, monthsBefore: 1 });
+    expect(commissionGroup(sub("DIRECT"), "sub_other", 1)).toMatchObject({ isMain: false, windowMonths: 12, monthsBefore: 1 });
+    expect(commissionGroup(sub("ACE"), "sub_main")).toMatchObject({ isMain: true, windowMonths: 6 });
+  });
+});

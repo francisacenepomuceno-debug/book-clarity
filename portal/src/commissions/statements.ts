@@ -59,7 +59,7 @@ export async function statementLines(executiveId: string, month: string) {
   const clientById = new Map(clients.map((c) => [c.id, c]));
   const stripeId = new Map(invoices.map((i) => [i.id, i.stripeInvoiceId]));
   const subOf = new Map(invoices.map((i) => [i.id, i.stripeSubscriptionId]));
-  // Each package has its own window (the main package's depends on Direct/ACE; others are 12 months).
+  // Each package has its own window (the main package's depends on Direct/ACE; others follow the same Direct 12 / ACE 6 rule).
   const windowOf = (e: { clientId: string; invoiceId: string }) => {
     const c = clientById.get(e.clientId);
     return c ? commissionGroup(c, subOf.get(e.invoiceId) ?? null).windowMonths : windowMonthsFor({ type: "DIRECT" });
