@@ -56,6 +56,27 @@ describe("cancel a subscription", () => {
     expect(c.endedAt).not.toBeNull();
   });
 
+  it("when the main package ends, the client's commission terms stay with it and the new main package's own terms move up", async () => {
+    const g = await db.package.create({ data: { name: "Growth", monthlyPriceCents: 70000, onboardingFeeCents: 0 } });
+    const ap = await db.package.create({ data: { name: "AP/AR", monthlyPriceCents: 60000, onboardingFeeCents: 0 } });
+    await db.client.update({ where: { id: clientId }, data: { packageId: g.id, commissionMonthsBeforePortal: 1, commissionWindowMonths: 6 } });
+    await db.clientSubscription.update({ where: { stripeSubscriptionId: "sub_1" }, data: { packageId: g.id } });
+    await db.clientSubscription.update({ where: { stripeSubscriptionId: "sub_2" }, data: { packageId: ap.id, commissionMonthsBeforePortal: 7, commissionWindowMonths: null } });
+    await cancelClientNow(input({ when: "now" }), null, s);
+    const c = await db.client.findUniqueOrThrow({ where: { id: clientId } });
+    expect(c).toMatchObject({ stripeSubscriptionId: "sub_2", packageId: ap.id, commissionMonthsBeforePortal: 7, commissionWindowMonths: null });
+    expect(await db.clientSubscription.findUniqueOrThrow({ where: { stripeSubscriptionId: "sub_1" } })).toMatchObject({ commissionMonthsBeforePortal: 1, commissionWindowMonths: 6 });
+    expect(await db.clientSubscription.findUniqueOrThrow({ where: { stripeSubscriptionId: "sub_2" } })).toMatchObject({ commissionMonthsBeforePortal: 0, commissionWindowMonths: null });
+  });
+
+  it("a restart of the same package keeps its terms on the client (one shared window)", async () => {
+    const g = await db.package.create({ data: { name: "Growth", monthlyPriceCents: 70000, onboardingFeeCents: 0 } });
+    await db.client.update({ where: { id: clientId }, data: { packageId: g.id, commissionMonthsBeforePortal: 1, commissionWindowMonths: 6 } });
+    await db.clientSubscription.updateMany({ data: { packageId: g.id } });
+    await cancelClientNow(input({ when: "now" }), null, s);
+    expect(await db.client.findUniqueOrThrow({ where: { id: clientId } })).toMatchObject({ stripeSubscriptionId: "sub_2", commissionMonthsBeforePortal: 1, commissionWindowMonths: 6 });
+  });
+
   it("cancels all packages at once", async () => {
     const r = await cancelClientNow(input({ subscriptionId: "all" }), null, s);
     expect(r).toMatchObject({ ok: true, scheduled: 2 });
