@@ -52,7 +52,7 @@ export async function CommissionSection({ clientId, formKey, role }: { clientId:
         (executives.length === 0 ? (
           <p className="muted">Add executives on the <a href="/commissions">Commissions</a> page first.</p>
         ) : (
-          <CommissionForm subscriptionId={formKey} executives={executives.map((e) => ({ id: e.id, name: e.name }))} current={current} monthsBeforePortal={client.commissionMonthsBeforePortal} today={todayInTz()} />
+          <CommissionForm subscriptionId={formKey} executives={executives.map((e) => ({ id: e.id, name: e.name }))} current={current} monthsBeforePortal={client.commissionMonthsBeforePortal} windowMonths={client.commissionWindowMonths} today={todayInTz()} />
         ))}
     </section>
   );

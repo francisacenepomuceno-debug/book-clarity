@@ -51,9 +51,9 @@ export function splitAt(shares: Share[], at: Date): SplitLine[] {
   return eligible.filter((s) => s.effectiveFrom.getTime() === latest).map(({ executiveId, rateBp }) => ({ executiveId, rateBp }));
 }
 
-/** Paid months that earn commission: Direct 12; an ACE client who continues earns 6 more (months 7–12). */
-export function windowMonthsFor(client: { type: "DIRECT" | "ACE" }): number {
-  return client.type === "ACE" ? 6 : 12;
+/** Paid months that earn commission: Direct 12; an ACE client who continues earns 6 more (months 7–12); or the client's own setting. */
+export function windowMonthsFor(client: { type: "DIRECT" | "ACE"; commissionWindowMonths?: number | null }): number {
+  return client.commissionWindowMonths ?? (client.type === "ACE" ? 6 : 12);
 }
 
 /** Commission on one cleared payment. paidIndex is 1-based among paid months with a package amount. */
