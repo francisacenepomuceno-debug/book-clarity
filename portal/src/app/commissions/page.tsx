@@ -77,7 +77,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
               {statements.map((s) => (
                 <tr key={`${s.executiveId}-${s.month}`}>
                   <td><a href={`/commissions/${s.executiveId}/${s.month}`}>{fmtMonth(s.month)}</a></td>
-                  <td>{s.executiveName}</td>
+                  <td>{s.executiveName}{executives.find((e) => e.id === s.executiveId)?.kind === "AFFILIATE" && <> <span className="badge">Affiliate</span></>}</td>
                   <td className="num">{s.lineCount}</td>
                   <td className="num">{formatUsd(s.totalCents)}</td>
                   <td>{s.status === "PAID" ? `Paid ${fmtDate(s.paidAt)}${s.paidMethod ? ` · ${s.paidMethod}` : ""}` : s.month === thisMonth ? "In progress" : "Unpaid"}</td>
@@ -132,7 +132,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
                 <ul className="plain">
                   {group.map((e) => (
                     <li key={e.id} className="exec-row">
-                      <span>{e.name}{affiliate && e.w9Status !== "RECEIVED" && <span className="form-error"> · W-9 {e.w9Status === "REQUESTED" ? "requested, not received" : "not on file"}</span>}{affiliate && e.w9Status === "RECEIVED" && <span className="muted"> · W-9 received</span>}{!e.active && <span className="muted"> (inactive)</span>}{e.payoutMethod && <span className="muted"> · paid by {e.payoutMethod}{e.payoutDetails ? ` (${e.payoutDetails})` : ""}</span>}</span>
+                      <span>{e.name}{affiliate && <> <span className="badge">Affiliate</span></>}{affiliate && e.w9Status !== "RECEIVED" && <span className="form-error"> · W-9 {e.w9Status === "REQUESTED" ? "requested, not received" : "not on file"}</span>}{affiliate && e.w9Status === "RECEIVED" && <span className="muted"> · W-9 received</span>}{!e.active && <span className="muted"> (inactive)</span>}{e.payoutMethod && <span className="muted"> · paid by {e.payoutMethod}{e.payoutDetails ? ` (${e.payoutDetails})` : ""}</span>}</span>
                       {canPay && <AffiliateForm executiveId={e.id} kind={e.kind} w9Status={e.w9Status} />}
                       {canPay && <PayoutForm executiveId={e.id} method={e.payoutMethod ?? ""} details={e.payoutDetails ?? ""} methods={PAYOUT_METHODS} />}
                       {canPay && <MergeExecutiveForm from={{ id: e.id, name: e.name }} others={executives.filter((o) => o.id !== e.id && o.kind === e.kind).map((o) => ({ id: o.id, name: o.name }))} />}
