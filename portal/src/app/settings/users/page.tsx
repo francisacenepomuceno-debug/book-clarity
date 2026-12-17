@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { can, requirePermission } from "@/auth/permissions";
+import { requirePermission } from "@/auth/permissions";
 import { db } from "@/lib/db";
 import { fmtDate } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";

@@ -14,7 +14,7 @@ async function readCsv(f: FormData): Promise<string> {
   return String(f.get("csv") ?? "");
 }
 
-export async function importAction(prev: ImportState, f: FormData): Promise<ImportState> {
+export async function importAction(_prev: ImportState, f: FormData): Promise<ImportState> {
   try {
     const step = String(f.get("step") ?? "preview");
     const create = f.get("create") === "on";
