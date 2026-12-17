@@ -124,6 +124,7 @@ describe("commissionProgress", () => {
       remainingMonths: 7,
       mainPackageName: null,
       otherPackages: [],
+      mainPackageEarlier: [],
       split: [{ executiveName: "Jose", ratePercent: 10 }],
     });
   });

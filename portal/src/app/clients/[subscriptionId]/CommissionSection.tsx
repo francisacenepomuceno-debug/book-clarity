@@ -25,6 +25,16 @@ export async function CommissionSection({ clientId, formKey, role }: { clientId:
         {progress.otherPackages.length > 0 && <>{progress.mainPackageName ?? "Main package"}: </>}
         {progress.earnedMonths} of {progress.windowMonths} paid {client.type === "ACE" ? "autopay months (7–12)" : "months"} earned · {progress.remainingMonths} left
       </p>
+      {progress.mainPackageEarlier.length > 0 && (
+        <ul className="plain muted">
+          {progress.mainPackageEarlier.map((o) => (
+            <li key={o.subscriptionId}>
+              Earlier {progress.mainPackageName ?? "main package"} subscription{o.ended ? " (ended)" : ""}, same window as above:
+              {can(role, "commissions.markPaid") && <PackageMonthsForm subscriptionId={o.subscriptionId} pageKey={formKey} months={o.monthsBeforePortal} />}
+            </li>
+          ))}
+        </ul>
+      )}
       {progress.otherPackages.length > 0 && (
         <ul className="plain muted">
           {progress.otherPackages.map((o) => (
