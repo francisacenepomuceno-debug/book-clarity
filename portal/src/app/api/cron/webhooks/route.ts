@@ -1,3 +1,4 @@
+import { hasBearer } from "@/lib/secrets";
 import { retryUndeliveredEvents } from "@/stripe/webhookRetry";
 import { syncOpenInvoices } from "@/billing/invoiceSync";
 import { syncSubscriptionsAndCustomers } from "@/stripe/accountSync";
@@ -9,7 +10,7 @@ export const maxDuration = 300;
 /** Three times a day: resends Stripe events that were never delivered, then re-checks bills against Stripe (Vercel Cron sends `Authorization: Bearer $CRON_SECRET`). */
 export async function GET(req: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
+  if (!hasBearer(req, secret)) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
   const run = async <T,>(name: string, f: () => Promise<T>) => {

@@ -1,15 +1,10 @@
-import { timingSafeEqual } from "node:crypto";
+import { hasBearer } from "@/lib/secrets";
 import { ingestBotLeads, type BotLead } from "@/leads/intake";
 
 export const dynamic = "force-dynamic";
 
 function authorized(req: Request): boolean {
-  const secret = process.env.LEADS_INTAKE_TOKEN?.trim();
-  const got = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  if (!secret || !got) return false;
-  const a = Buffer.from(got);
-  const b = Buffer.from(secret);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return hasBearer(req, process.env.LEADS_INTAKE_TOKEN?.trim());
 }
 
 /**
