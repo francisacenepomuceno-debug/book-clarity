@@ -26,6 +26,24 @@ describe("message log", () => {
     expect((await messageLog({ status: "SENT" })).rows).toEqual([]);
   });
 
+  it("searches by client, recipient, subject, text and message type, and the counts follow the search", async () => {
+    const a = await db.client.create({ data: { name: "Jane Doe", companyName: "Acme LLC", email: "jane@x.co" } });
+    const b = await db.client.create({ data: { name: "Bob Roe", companyName: "Zeta Inc", email: "bob@z.co" } });
+    await db.setting.update({ where: { key: "launch" }, data: { value: { noticesOn: false, checks: {} } } });
+    await sendNotice({ key: "onboarding-invite:a", kind: "onboarding-invite", clientId: a.id, to: { name: "Jane Doe", email: "jane@x.co", phone: "6785550100" }, email: { subject: "Welcome aboard", html: "h" } });
+    await sendNotice({ key: "price_increase:b", kind: "price_increase", clientId: b.id, to: { name: "Bob Roe", email: "bob@z.co" }, email: { subject: "Rates are changing", html: "h" } });
+    const names = async (q: string) => (await messageLog({ q })).rows.map((r) => r.clientName);
+    expect(await names("acme")).toEqual(["Acme LLC"]); // company
+    expect(await names("bob@z")).toEqual(["Zeta Inc"]); // recipient / client email
+    expect(await names("rates are")).toEqual(["Zeta Inc"]); // subject
+    expect(await names("price increase")).toEqual(["Zeta Inc"]); // message type
+    expect(await names("nothing like this")).toEqual([]);
+    expect((await messageLog({ q: "acme" })).counts).toEqual({ SKIPPED: 1 });
+    expect((await messageLog({ q: "acme" })).total).toBe(1);
+    expect((await messageLog({ q: "acme", status: "SENT" })).rows).toEqual([]);
+    expect((await messageLog({ q: "  " })).rows).toHaveLength(2);
+  });
+
   it("is for Owners and Super Admin only", async () => {
     as("ADMIN");
     await expect(messageLog()).rejects.toThrow(/Forbidden|REDIRECT/);

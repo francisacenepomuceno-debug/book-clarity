@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requirePermission } from "@/auth/permissions";
 
@@ -52,12 +53,24 @@ export type MessageRow = {
 };
 
 /** Owners / Super Admin: the latest messages the portal tried to send, and why any weren't sent. */
-export async function messageLog(opts: { status?: string; limit?: number } = {}): Promise<{ rows: MessageRow[]; counts: Record<string, number>; total: number }> {
+export async function messageLog(opts: { status?: string; limit?: number; q?: string } = {}): Promise<{ rows: MessageRow[]; counts: Record<string, number>; total: number }> {
   await requirePermission("audit.view");
-  const grouped = await db.notification.groupBy({ by: ["status"], _count: { _all: true } });
+  // Search: the client's name, company or email, who it was sent to, the subject or text, and the message type.
+  const q = opts.q?.trim();
+  let search: Prisma.NotificationWhereInput = {};
+  if (q) {
+    const has = { contains: q, mode: "insensitive" as const };
+    const clientIds = (await db.client.findMany({ where: { OR: [{ name: has }, { companyName: has }, { email: has }] }, select: { id: true } })).map((c) => c.id);
+    const kinds = new Set<string>();
+    for (const k of Object.keys(MESSAGE_KIND_LABEL)) if (messageKindLabel(k).toLowerCase().includes(q.toLowerCase())) kinds.add(k);
+    const stored = await db.notification.findMany({ distinct: ["kind"], select: { kind: true } });
+    for (const { kind } of stored) if (messageKindLabel(kind).toLowerCase().includes(q.toLowerCase())) kinds.add(kind);
+    search = { OR: [{ clientId: { in: clientIds } }, { to: has }, { subject: has }, { smsText: has }, { kind: { in: [...kinds] } }] };
+  }
+  const grouped = await db.notification.groupBy({ by: ["status"], where: search, _count: { _all: true } });
   const counts: Record<string, number> = {};
   for (const g of grouped) counts[g.status] = g._count._all;
-  const where = opts.status ? { status: opts.status } : {};
+  const where: Prisma.NotificationWhereInput = opts.status ? { AND: [search, { status: opts.status }] } : search;
   const notes = await db.notification.findMany({ where, orderBy: { createdAt: "desc" }, take: opts.limit ?? 200 });
   const clients = await db.client.findMany({
     where: { id: { in: [...new Set(notes.flatMap((n) => (n.clientId ? [n.clientId] : [])))] } },
