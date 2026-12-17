@@ -166,11 +166,12 @@ export async function commissionProgress(clientId: string) {
     const g = commissionGroup(client, subscriptionId, 0, groupSubs);
     const ids = new Set(g.subscriptionIds);
     const mine = paid.filter((p) => (g.isMain ? !client.stripeSubscriptionId || !p.stripeSubscriptionId || p.stripeSubscriptionId === client.stripeSubscriptionId || ids.has(p.stripeSubscriptionId) : !!p.stripeSubscriptionId && ids.has(p.stripeSubscriptionId)));
-    const earnedMonths = Math.min(g.windowMonths, g.monthsBefore + mine.filter((p) => packagePaidCents(p) > 0).length);
-    return { windowMonths: g.windowMonths, earnedMonths, remainingMonths: g.windowMonths - earnedMonths };
+    const paidInPortal = mine.filter((p) => packagePaidCents(p) > 0).length;
+    const earnedMonths = Math.min(g.windowMonths, g.monthsBefore + paidInPortal);
+    return { windowMonths: g.windowMonths, earnedMonths, remainingMonths: g.windowMonths - earnedMonths, monthsBefore: g.monthsBefore, paidInPortal };
   };
   const main = progressFor(client.stripeSubscriptionId);
-  // One line per package: an ended subscription and the restart that replaced it are one window.
+  // One card per package: an ended subscription and the restart that replaced it are one window.
   const mainGroupIds = new Set(commissionGroup(client, client.stripeSubscriptionId, 0, groupSubs).subscriptionIds);
   const shown = new Set<string>();
   const otherPackages = subs
@@ -181,17 +182,16 @@ export async function commissionProgress(clientId: string) {
       const g = commissionGroup(client, s.subscriptionId, 0, groupSubs);
       g.subscriptionIds.forEach((id) => shown.add(id));
       const members = subs.filter((x) => g.subscriptionIds.includes(x.subscriptionId));
-      return [{ subscriptionId: s.subscriptionId, packageName: (s.packageId && pkgName.get(s.packageId)) || s.productName || "Other package", ended: members.every((x) => !!x.endedAt), monthsBeforePortal: s.monthsBeforePortal, ...progressFor(s.subscriptionId) }];
+      return [{ subscriptionId: s.subscriptionId, packageName: (s.packageId && pkgName.get(s.packageId)) || s.productName || "Other package", ended: members.every((x) => !!x.endedAt), ...progressFor(s.subscriptionId) }];
     });
   const shares = await db.commissionShare.findMany({ where: { clientId } });
   const execs = await db.executive.findMany({ where: { id: { in: shares.map((s) => s.executiveId) } } });
   const name = new Map(execs.map((e) => [e.id, e.name]));
   return {
     ...main,
+    mainSubscriptionId: client.stripeSubscriptionId,
     mainPackageName: subs.find((s) => s.isMain)?.packageId ? pkgName.get(subs.find((s) => s.isMain)!.packageId!) ?? null : null,
     otherPackages,
-    /** Other subscriptions on the main package (an earlier, ended one): they share its window, and their own earlier months still count. */
-    mainPackageEarlier: subs.filter((s) => !s.isMain && mainGroupIds.has(s.subscriptionId)).map((s) => ({ subscriptionId: s.subscriptionId, monthsBeforePortal: s.monthsBeforePortal, ended: !!s.endedAt })),
     split: splitAt(shares, new Date()).map((s) => ({ executiveName: name.get(s.executiveId) ?? "(removed)", ratePercent: s.rateBp / 100 })),
   };
 }

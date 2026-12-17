@@ -73,7 +73,7 @@ describe("a client with two packages billed on different days", () => {
     expect(arapEarned).toBe(12); // its own 12 paid months
     const p = await commissionProgress(clientId);
     expect(p).toMatchObject({ windowMonths: 12, earnedMonths: 12, remainingMonths: 0, mainPackageName: "Growth" });
-    expect(p.otherPackages).toEqual([{ subscriptionId: ARAP_SUB, packageName: "Custom AR/AP", ended: false, monthsBeforePortal: 0, windowMonths: 12, earnedMonths: 12, remainingMonths: 0 }]);
+    expect(p.otherPackages).toEqual([{ subscriptionId: ARAP_SUB, packageName: "Custom AR/AP", ended: false, monthsBefore: 0, paidInPortal: 14, windowMonths: 12, earnedMonths: 12, remainingMonths: 0 }]);
   });
 
   it("older invoices with no subscription recorded count toward the main package", async () => {
@@ -176,7 +176,7 @@ describe("a client with two packages billed on different days", () => {
     for (let m = 1; m <= 8; m++) arapEarned += (await recordPaymentCommission((await paid(ARAP_SUB, `2027-0${m}-15T15:00:00Z`, 60000)).id)) > 0 ? 1 : 0;
     expect(arapEarned).toBe(5);
     const other = (await commissionProgress(clientId)).otherPackages[0];
-    expect(other).toMatchObject({ monthsBeforePortal: 7, earnedMonths: 12, remainingMonths: 0 });
+    expect(other).toMatchObject({ monthsBefore: 7, earnedMonths: 12, remainingMonths: 0 });
   });
 
   it("the import sets an additional package's months by its subscription ID", async () => {

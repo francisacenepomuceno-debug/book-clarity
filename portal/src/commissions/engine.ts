@@ -35,21 +35,21 @@ export async function postingMonthFor(executiveId: string, eventMonth: string, t
  * subscription; each has its own window (owner, 2026-11-22):
  * - the main subscription (the client's bookkeeping package): 12 paid months for Direct clients, 6 after the ACE
  *   months for ACE clients, less the months already earned before the portal;
- * - any other package: its own paid months from its first payment, 12 for Direct clients and 6 for ACE clients
- *   (owner, 2026-12-17: the ACE months already covered the first 6).
+ * - any other package: its own 12 paid months from its first payment, unless that package's window is set otherwise.
  * Invoices with no subscription recorded (older rows) count as the main one.
  */
-export type GroupSub = { subscriptionId: string; packageId: string | null; monthsBefore: number };
+export type GroupSub = { subscriptionId: string; packageId: string | null; monthsBefore: number; windowMonths: number | null };
 
 /** The client's subscriptions in the shape commissionGroup needs (the main one falls back to the client's package). */
 export function groupSubsOf(
   client: { stripeSubscriptionId: string | null; packageId: string | null },
-  rows: { stripeSubscriptionId: string; packageId: string | null; commissionMonthsBeforePortal: number }[],
+  rows: { stripeSubscriptionId: string; packageId: string | null; commissionMonthsBeforePortal: number; commissionWindowMonths?: number | null }[],
 ): GroupSub[] {
   return rows.map((r) => ({
     subscriptionId: r.stripeSubscriptionId,
     packageId: r.packageId ?? (r.stripeSubscriptionId === client.stripeSubscriptionId ? client.packageId : null),
     monthsBefore: r.commissionMonthsBeforePortal,
+    windowMonths: r.commissionWindowMonths ?? null,
   }));
 }
 
@@ -73,7 +73,8 @@ export function commissionGroup(
     const isMain = isMainSelf || (!!mainId && ids.includes(mainId));
     return {
       isMain,
-      windowMonths: windowMonthsFor(client),
+      // The main package follows the client's setting (Direct 12, ACE 6); another package has its own, 12 unless set.
+      windowMonths: isMain ? windowMonthsFor(client) : siblings.find((x) => x.windowMonths != null)?.windowMonths ?? 12,
       monthsBefore: (isMain ? client.commissionMonthsBeforePortal : 0) + siblings.filter((x) => x.subscriptionId !== mainId).reduce((n, x) => n + x.monthsBefore, 0),
       subscriptionIds: ids,
       invoiceWhere: (isMain
@@ -95,7 +96,7 @@ export function commissionGroup(
   }
   return {
     isMain: false,
-    windowMonths: windowMonthsFor(client),
+    windowMonths: self?.windowMonths ?? 12,
     monthsBefore: self ? self.monthsBefore : packageMonthsBefore,
     subscriptionIds: [subscriptionId!],
     invoiceWhere: { stripeSubscriptionId: subscriptionId } as Prisma.InvoiceWhereInput,

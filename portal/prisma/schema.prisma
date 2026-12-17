@@ -143,6 +143,8 @@ model ClientSubscription {
   /// Paid months of this package that already earned commission before the portal (the main package uses the
   /// client's own setting).
   commissionMonthsBeforePortal Int       @default(0)
+  /// Paid months that earn commission on this package (null = 12). The main package uses the client's own setting.
+  commissionWindowMonths       Int?
   status                       String?
   endedAt                      DateTime?
   /// Stripe is set to end this subscription at this date (cancel at period end); null when no cancellation is scheduled.

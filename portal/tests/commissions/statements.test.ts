@@ -122,9 +122,11 @@ describe("commissionProgress", () => {
       windowMonths: 12,
       earnedMonths: 5,
       remainingMonths: 7,
+      monthsBefore: 3,
+      paidInPortal: 2,
+      mainSubscriptionId: null,
       mainPackageName: null,
       otherPackages: [],
-      mainPackageEarlier: [],
       split: [{ executiveName: "Jose", ratePercent: 10 }],
     });
   });
@@ -226,5 +228,38 @@ describe("commissionProgress", () => {
     expect(again.ok && again.assigned).toBe(0);
     sessionRef.current = ADMIN;
     expect((await assignOwnerToAceClients({ executiveId: jose, ratePercent: 10, effectiveFrom: new Date("2026-01-01") })).ok).toBe(false);
+  });
+});
+
+describe("package commission terms (an ACE client's Growth with a Direct AP/AR next to it)", () => {
+  it("sets one package's window and earlier months without touching the other", async () => {
+    const { setPackageCommissionTerms } = await import("@/commissions/splits");
+    const growth = await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 0 } });
+    await db.client.update({ where: { id: clientId }, data: { stripeSubscriptionId: "sub_g2", packageId: growth.id, commissionMonthsBeforePortal: 7 } });
+    await db.clientSubscription.createMany({ data: [
+      { clientId, stripeSubscriptionId: "sub_g2", packageId: growth.id },
+      { clientId, stripeSubscriptionId: "sub_g1", packageId: growth.id, commissionMonthsBeforePortal: 1, endedAt: new Date("2026-12-04") },
+      { clientId, stripeSubscriptionId: "sub_arap", productName: "AR/AP", commissionMonthsBeforePortal: 6 },
+    ] });
+    const inv = (id: string, sub: string, at: string) => db.invoice.create({ data: { stripeInvoiceId: id, clientId, stripeSubscriptionId: sub, status: "paid", kind: "SUBSCRIPTION", subtotalCents: 65000, totalCents: 65000, amountPaidCents: 65000, paidAt: new Date(at), periodStart: new Date(at), periodEnd: new Date(at), backfilled: id === "g_oct" || id === "a_oct" } });
+    await inv("g_oct", "sub_g1", "2026-10-08T15:00:00Z");
+    await inv("g_nov", "sub_g1", "2026-11-17T15:00:00Z");
+    await inv("a_oct", "sub_arap", "2026-10-21T15:00:00Z");
+    await inv("a_nov", "sub_arap", "2026-11-19T15:00:00Z");
+
+    const before = await commissionProgress(clientId);
+    expect(before).toMatchObject({ earnedMonths: 9, windowMonths: 12 });
+    expect(before.otherPackages).toMatchObject([{ packageName: "AR/AP", earnedMonths: 7, windowMonths: 12 }]);
+
+    expect(await setPackageCommissionTerms("sub_g2", { windowMonths: 6, monthsBefore: 1 })).toEqual({ ok: true });
+    const after = await commissionProgress(clientId);
+    expect(after).toMatchObject({ windowMonths: 6, earnedMonths: 2, remainingMonths: 4, monthsBefore: 1, paidInPortal: 1 });
+    expect(after.otherPackages).toMatchObject([{ packageName: "AR/AP", earnedMonths: 7, windowMonths: 12, remainingMonths: 5 }]);
+    // The earlier subscription's months were folded into the one number.
+    expect((await db.clientSubscription.findUniqueOrThrow({ where: { stripeSubscriptionId: "sub_g1" } })).commissionMonthsBeforePortal).toBe(0);
+    // The other package keeps its own terms; saving it doesn't change Growth.
+    expect(await setPackageCommissionTerms("sub_arap", { windowMonths: null, monthsBefore: 6 })).toEqual({ ok: true });
+    expect(await commissionProgress(clientId)).toMatchObject({ windowMonths: 6, earnedMonths: 2 });
+    expect(await setPackageCommissionTerms("sub_arap", { windowMonths: 13, monthsBefore: 6 })).toMatchObject({ ok: false });
   });
 });

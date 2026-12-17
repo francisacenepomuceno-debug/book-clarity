@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addExecutiveAction, mergeExecutiveAction, markPaidAction, undoPaidAction, setPayoutAction, setW9Action, setKindAction, countPaymentAction, addLineAction, removeLineAction, moveLineAction, assignAceAction, setCommissionAction, setPackageMonthsAction, type FormResult } from "./actions";
+import { addExecutiveAction, mergeExecutiveAction, markPaidAction, undoPaidAction, setPayoutAction, setW9Action, setKindAction, countPaymentAction, addLineAction, removeLineAction, moveLineAction, assignAceAction, setCommissionAction, setPackageMonthsAction, setPackageTermsAction, type FormResult } from "./actions";
 
 export function AddExecutiveForm({ kind = "PARTNER" }: { kind?: "PARTNER" | "AFFILIATE" }) {
   const [s, action, pending] = useActionState<FormResult, FormData>(addExecutiveAction, {});
@@ -193,9 +193,6 @@ export function CommissionForm(p: {
   subscriptionId: string;
   executives: { id: string; name: string }[];
   current: { executiveId: string; ratePercent: number }[];
-  monthsBeforePortal: number;
-  /** The client's own window, or null for the default (Direct 12, ACE 6). */
-  windowMonths?: number | null;
   today: string;
 }) {
   const [s, action, pending] = useActionState<FormResult, FormData>(setCommissionAction, {});
@@ -224,14 +221,6 @@ export function CommissionForm(p: {
       <label>
         Effective from
         <input name="effectiveFrom" type="date" defaultValue={p.today} required />
-      </label>
-      <label>
-        Paid months earned before the portal
-        <input name="monthsBeforePortal" type="number" min="0" max="12" step="1" defaultValue={p.monthsBeforePortal} />
-      </label>
-      <label>
-        Commission months in the window (blank = default: Direct 12, ACE 6)
-        <input name="windowMonths" type="number" min="1" max="12" step="1" defaultValue={p.windowMonths ?? ""} />
       </label>
       <button disabled={pending}>{pending ? "Saving…" : "Save commission"}</button>
       {s.error && <p className="form-error">{s.error}</p>}
@@ -274,6 +263,28 @@ export function MergeExecutiveForm(p: { from: { id: string; name: string }; othe
         {p.others.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
       </select>
       <button className="secondary" disabled={pending}>Merge</button>
+      {s.error && <span className="form-error">{s.error}</span>}
+    </form>
+  );
+}
+
+/** One package's commission terms: how many paid months earn commission, and how many were already earned before the portal. */
+export function PackageTermsForm(p: { subscriptionId: string; pageKey: string; windowMonths: number; monthsBefore: number; windowIsDefault: boolean }) {
+  const [s, action, pending] = useActionState<FormResult, FormData>(setPackageTermsAction, {});
+  return (
+    <form action={action} className="inline-form">
+      <input type="hidden" name="packageSubscriptionId" value={p.subscriptionId} />
+      <input type="hidden" name="pageKey" value={p.pageKey} />
+      <label>
+        Months that earn commission
+        <input name="windowMonths" type="number" min={1} max={12} step={1} defaultValue={p.windowIsDefault ? "" : p.windowMonths} placeholder={String(p.windowMonths)} />
+      </label>
+      <label>
+        Already earned before the portal
+        <input name="monthsBefore" type="number" min={0} max={12} step={1} defaultValue={p.monthsBefore} />
+      </label>
+      <button className="secondary" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
+      {s.ok && <span className="form-ok">Saved.</span>}
       {s.error && <span className="form-error">{s.error}</span>}
     </form>
   );
