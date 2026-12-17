@@ -39,25 +39,67 @@ export async function postingMonthFor(executiveId: string, eventMonth: string, t
  *   (owner, 2026-12-17: the ACE months already covered the first 6).
  * Invoices with no subscription recorded (older rows) count as the main one.
  */
+export type GroupSub = { subscriptionId: string; packageId: string | null; monthsBefore: number };
+
+/** The client's subscriptions in the shape commissionGroup needs (the main one falls back to the client's package). */
+export function groupSubsOf(
+  client: { stripeSubscriptionId: string | null; packageId: string | null },
+  rows: { stripeSubscriptionId: string; packageId: string | null; commissionMonthsBeforePortal: number }[],
+): GroupSub[] {
+  return rows.map((r) => ({
+    subscriptionId: r.stripeSubscriptionId,
+    packageId: r.packageId ?? (r.stripeSubscriptionId === client.stripeSubscriptionId ? client.packageId : null),
+    monthsBefore: r.commissionMonthsBeforePortal,
+  }));
+}
+
 export function commissionGroup(
   client: { type: "DIRECT" | "ACE"; stripeSubscriptionId: string | null; commissionMonthsBeforePortal: number },
   subscriptionId: string | null,
-  /** For another package: its own paid months already earned before the portal. */
+  /** For another package: its own paid months already earned before the portal (used when `subs` isn't given). */
   packageMonthsBefore = 0,
+  /**
+   * All the client's subscriptions. Subscriptions on the same package (an ended one and the restart that replaced it)
+   * are one package and share one window (owner, 2026-12-17).
+   */
+  subs: GroupSub[] = [],
 ) {
-  const isMain = !subscriptionId || !client.stripeSubscriptionId || subscriptionId === client.stripeSubscriptionId;
-  if (isMain) {
+  const mainId = client.stripeSubscriptionId;
+  const isMainSelf = !subscriptionId || !mainId || subscriptionId === mainId;
+  const self = subs.find((x) => x.subscriptionId === (isMainSelf ? mainId : subscriptionId));
+  const siblings = self?.packageId ? subs.filter((x) => x.packageId === self.packageId) : [];
+  if (siblings.length > 1) {
+    const ids = siblings.map((x) => x.subscriptionId);
+    const isMain = isMainSelf || (!!mainId && ids.includes(mainId));
     return {
       isMain,
       windowMonths: windowMonthsFor(client),
+      monthsBefore: (isMain ? client.commissionMonthsBeforePortal : 0) + siblings.filter((x) => x.subscriptionId !== mainId).reduce((n, x) => n + x.monthsBefore, 0),
+      subscriptionIds: ids,
+      invoiceWhere: (isMain
+        ? { OR: [{ stripeSubscriptionId: null }, { stripeSubscriptionId: { in: ids } }] }
+        : { stripeSubscriptionId: { in: ids } }) as Prisma.InvoiceWhereInput,
+    };
+  }
+  if (isMainSelf) {
+    return {
+      isMain: true,
+      windowMonths: windowMonthsFor(client),
       monthsBefore: client.commissionMonthsBeforePortal,
+      subscriptionIds: mainId ? [mainId] : [],
       // No main subscription known: every invoice counts as the main package.
-      invoiceWhere: (client.stripeSubscriptionId
-        ? { OR: [{ stripeSubscriptionId: null }, { stripeSubscriptionId: client.stripeSubscriptionId }] }
+      invoiceWhere: (mainId
+        ? { OR: [{ stripeSubscriptionId: null }, { stripeSubscriptionId: mainId }] }
         : {}) as Prisma.InvoiceWhereInput,
     };
   }
-  return { isMain, windowMonths: windowMonthsFor(client), monthsBefore: packageMonthsBefore, invoiceWhere: { stripeSubscriptionId: subscriptionId } as Prisma.InvoiceWhereInput };
+  return {
+    isMain: false,
+    windowMonths: windowMonthsFor(client),
+    monthsBefore: self ? self.monthsBefore : packageMonthsBefore,
+    subscriptionIds: [subscriptionId!],
+    invoiceWhere: { stripeSubscriptionId: subscriptionId } as Prisma.InvoiceWhereInput,
+  };
 }
 
 const isEarlier = (a: Invoice, b: Invoice) =>
@@ -93,10 +135,8 @@ export async function recordPaymentCommission(invoiceRowId: string): Promise<num
     if (split.length === 0) return 0;
 
     // Each package (Stripe subscription) has its own commission window (owner, 2026-11-22).
-    const pkgRow = inv.stripeSubscriptionId && inv.stripeSubscriptionId !== client.stripeSubscriptionId
-      ? await tx.clientSubscription.findUnique({ where: { stripeSubscriptionId: inv.stripeSubscriptionId }, select: { commissionMonthsBeforePortal: true } })
-      : null;
-    const group = commissionGroup(client, inv.stripeSubscriptionId, pkgRow?.commissionMonthsBeforePortal ?? 0);
+    const subRows = await tx.clientSubscription.findMany({ where: { clientId } });
+    const group = commissionGroup(client, inv.stripeSubscriptionId, 0, groupSubsOf(client, subRows));
     const windowMonths = group.windowMonths;
     const groupInvoiceIds = (await tx.invoice.findMany({ where: { clientId, ...group.invoiceWhere }, select: { id: true } })).map((i) => i.id);
     // Hard cap: months earned before the portal + invoices that have already earned.
@@ -177,10 +217,7 @@ export async function explainUnearnedPayments(clientId: string, limit = 6): Prom
       const first = new Date(Math.min(...shares.map((x) => x.effectiveFrom.getTime())));
       reason = `The commission owner starts ${day(first)}, after this payment (${day(paidAt)}). Change the start date to include it.`;
     } else {
-      const pkgRow = inv.stripeSubscriptionId && inv.stripeSubscriptionId !== client.stripeSubscriptionId
-        ? await db.clientSubscription.findUnique({ where: { stripeSubscriptionId: inv.stripeSubscriptionId }, select: { commissionMonthsBeforePortal: true } })
-        : null;
-      const group = commissionGroup(client, inv.stripeSubscriptionId, pkgRow?.commissionMonthsBeforePortal ?? 0);
+      const group = commissionGroup(client, inv.stripeSubscriptionId, 0, groupSubsOf(client, await db.clientSubscription.findMany({ where: { clientId } })));
       const groupIds = (await db.invoice.findMany({ where: { clientId, ...group.invoiceWhere }, select: { id: true } })).map((i) => i.id);
       const done = new Set(
         (await db.commissionEntry.findMany({ where: { clientId, kind: "EARNED", invoiceId: { in: groupIds } }, select: { invoiceId: true } })).map((e) => e.invoiceId),

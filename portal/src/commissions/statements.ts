@@ -2,7 +2,7 @@ import { openSlotLabels } from "@/ace/slots";
 import { db } from "@/lib/db";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { monthOf, packagePaidCents, splitAt, windowMonthsFor } from "@/domain/commission";
-import { commissionGroup } from "@/commissions/engine";
+import { commissionGroup, groupSubsOf } from "@/commissions/engine";
 import { subscriptionsOf } from "@/clients/subscriptions";
 import type { ActionResult } from "@/billing/discounts";
 import { lockExecutive } from "@/commissions/engine";
@@ -161,17 +161,28 @@ export async function commissionProgress(clientId: string) {
   const subs = await subscriptionsOf(client);
   const pkgs = await db.package.findMany({ where: { id: { in: subs.flatMap((s) => (s.packageId ? [s.packageId] : [])) } } });
   const pkgName = new Map(pkgs.map((p) => [p.id, p.name]));
-  const monthsBeforeOf = new Map(subs.map((s) => [s.subscriptionId, s.monthsBeforePortal]));
+  const groupSubs = groupSubsOf(client, await db.clientSubscription.findMany({ where: { clientId } }));
   const progressFor = (subscriptionId: string | null) => {
-    const g = commissionGroup(client, subscriptionId, (subscriptionId && monthsBeforeOf.get(subscriptionId)) || 0);
-    const mine = paid.filter((p) => (g.isMain ? !client.stripeSubscriptionId || !p.stripeSubscriptionId || p.stripeSubscriptionId === client.stripeSubscriptionId : p.stripeSubscriptionId === subscriptionId));
+    const g = commissionGroup(client, subscriptionId, 0, groupSubs);
+    const ids = new Set(g.subscriptionIds);
+    const mine = paid.filter((p) => (g.isMain ? !client.stripeSubscriptionId || !p.stripeSubscriptionId || p.stripeSubscriptionId === client.stripeSubscriptionId || ids.has(p.stripeSubscriptionId) : !!p.stripeSubscriptionId && ids.has(p.stripeSubscriptionId)));
     const earnedMonths = Math.min(g.windowMonths, g.monthsBefore + mine.filter((p) => packagePaidCents(p) > 0).length);
     return { windowMonths: g.windowMonths, earnedMonths, remainingMonths: g.windowMonths - earnedMonths };
   };
   const main = progressFor(client.stripeSubscriptionId);
+  // One line per package: an ended subscription and the restart that replaced it are one window.
+  const mainGroupIds = new Set(commissionGroup(client, client.stripeSubscriptionId, 0, groupSubs).subscriptionIds);
+  const shown = new Set<string>();
   const otherPackages = subs
-    .filter((s) => !s.isMain)
-    .map((s) => ({ subscriptionId: s.subscriptionId, packageName: (s.packageId && pkgName.get(s.packageId)) || s.productName || "Other package", ended: !!s.endedAt, monthsBeforePortal: s.monthsBeforePortal, ...progressFor(s.subscriptionId) }));
+    .filter((s) => !s.isMain && !mainGroupIds.has(s.subscriptionId))
+    .sort((a, b) => Number(!!a.endedAt) - Number(!!b.endedAt))
+    .flatMap((s) => {
+      if (shown.has(s.subscriptionId)) return [];
+      const g = commissionGroup(client, s.subscriptionId, 0, groupSubs);
+      g.subscriptionIds.forEach((id) => shown.add(id));
+      const members = subs.filter((x) => g.subscriptionIds.includes(x.subscriptionId));
+      return [{ subscriptionId: s.subscriptionId, packageName: (s.packageId && pkgName.get(s.packageId)) || s.productName || "Other package", ended: members.every((x) => !!x.endedAt), monthsBeforePortal: s.monthsBeforePortal, ...progressFor(s.subscriptionId) }];
+    });
   const shares = await db.commissionShare.findMany({ where: { clientId } });
   const execs = await db.executive.findMany({ where: { id: { in: shares.map((s) => s.executiveId) } } });
   const name = new Map(execs.map((e) => [e.id, e.name]));
