@@ -4,7 +4,7 @@ import { syncMeetingSeries } from "@/meetings/series";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-/** Every 5 minutes: books the repeating meetings for clients who just booked on the monthly or quarterly calendar. */
+/** Every 15 minutes: books the repeating meetings for clients who just booked on the monthly or quarterly calendar. */
 export async function GET(req: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET;
   if (!hasBearer(req, secret)) {

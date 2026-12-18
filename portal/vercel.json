@@ -2,6 +2,6 @@
   "crons": [
     { "path": "/api/cron/daily", "schedule": "0 13 * * *" },
     { "path": "/api/cron/webhooks", "schedule": "0 1,9,17 * * *" },
-    { "path": "/api/cron/meetings", "schedule": "*/5 * * * *" }
+    { "path": "/api/cron/meetings", "schedule": "*/15 * * * *" }
   ]
 }
