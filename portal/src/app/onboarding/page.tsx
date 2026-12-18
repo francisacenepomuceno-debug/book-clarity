@@ -6,7 +6,7 @@ import { stepLabel } from "@/domain/onboarding";
 import { PIPELINE_STAGES, STUCK_DAYS, byLongestWait, daysSince, filterRows, isStuck, progressSegments, stageNote, summarize, waitingForUs } from "@/domain/pipeline";
 import { fmtDate, fmtDateTime, todayInTz } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
-import { MarkStepDoneButton, NewClientForm, ResendLinkButton, WaiveFeeButton } from "./Forms";
+import { AddFromStripeForm, MarkStepDoneButton, NewClientForm, ResendLinkButton, WaiveFeeButton } from "./Forms";
 import { formatUsd } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -53,6 +53,12 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           <h3>New client</h3>
           <p className="muted">Creates the client and emails (and texts, if a phone is given) their onboarding link: package, details, agreement, questionnaire, onboarding fee (not for ACE clients, who are prepaid), and booking the call.</p>
           <NewClientForm packages={packages.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, isCustom: p.isCustom }))} canSetPrices={can(viewer.role, "discounts.apply")} aceBatches={aceBatches} today={todayInTz()} />
+        </section>)}
+        {can(viewer.role, "discounts.apply") && (
+        <section className="panel pad">
+          <h3>Add a client who is already in Stripe</h3>
+          <p className="muted">For a client signed up outside the portal whose subscription has not started yet (for example onboarding fee paid, first monthly charge scheduled). They are linked to their Stripe customer, so the subscription attaches to the same client when it starts, and they start in the pipeline as "Not started". Nothing is sent to the client. Find the ID (starts with cus_) on the customer's page in Stripe.</p>
+          <AddFromStripeForm />
         </section>)}
         <section className="panel pad">
           <h3>Pipeline: {inProgress} in progress{sum.stuck > 0 && <> · <span style={{ color: "var(--bad)" }}>{sum.stuck} stuck</span> ({STUCK_DAYS}+ days without progress)</>}</h3>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { startOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction } from "./actions";
+import { startOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction, addFromStripeAction } from "./actions";
 
 export type AceBatchOption = { id: string; label: string; packages: { id: string; name: string; open: number }[] };
 
@@ -101,6 +101,18 @@ export function MarkStepDoneButton({ onboardingId, stepLabel }: { onboardingId: 
       <input type="hidden" name="onboardingId" value={onboardingId} />
       <button className="secondary" disabled={pending} style={{ padding: "2px 8px" }}>{pending ? "Saving…" : "Mark step done"}</button>
       {s.error && <span className="form-error"> {s.error}</span>}
+    </form>
+  );
+}
+
+export function AddFromStripeForm() {
+  const [s, action, pending] = useActionState<StartFormResult & { name?: string }, FormData>(addFromStripeAction, {});
+  return (
+    <form action={action} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <input name="customerId" placeholder="Stripe customer ID (cus_…)" required style={{ minWidth: 260 }} />
+      <button disabled={pending}>{pending ? "Adding…" : "Add to client list and pipeline"}</button>
+      {s.ok && <span className="form-ok">Added {s.name}.</span>}
+      {s.error && <span className="form-error">{s.error}</span>}
     </form>
   );
 }
