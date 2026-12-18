@@ -8,6 +8,7 @@
 const { chromium } = require("playwright");
 const { authenticator } = require("otplib");
 const { PrismaClient } = require("@prisma/client");
+const { PrismaPg } = require("@prisma/adapter-pg");
 const { randomBytes, scryptSync } = require("node:crypto");
 
 const BASE = process.env.SMOKE_BASE_URL ?? "http://localhost:3000";
@@ -42,7 +43,7 @@ async function login(browser, email, password, totpSecret) {
     console.error(`Refusing to run against non-local database host "${host}".`);
     process.exit(2);
   }
-  const db = new PrismaClient();
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
   const browser = await chromium.launch();
   try {
     // Owner-level (Super Admin)

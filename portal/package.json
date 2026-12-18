@@ -13,12 +13,14 @@
     "lead-finder": "tsx bot/lead-finder/cli.ts"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "jose": "^6.2.18",
     "next": "^16.5.3",
     "otplib": "^12.0.1",
     "pdf-lib": "^1.17.1",
-    "prisma": "^6.19.3",
+    "pg": "^8.23.1",
+    "prisma": "^7.10.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

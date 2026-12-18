@@ -3,10 +3,8 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  // Neon on Vercel provides a pooled DATABASE_URL and a direct DATABASE_URL_UNPOOLED (used for migrations).
-  directUrl = env("DATABASE_URL_UNPOOLED")
+  provider = "postgresql"
+  // Connection URLs live in prisma.config.ts (migrations) and src/lib/db.ts (the app).
 }
 
 enum Role {
