@@ -22,4 +22,4 @@ book-clarity-portal.vercel.app, deployed from branch `claude/wizardly-euler-r5nz
 - **Reports** count money on the cleared (paid) date.
 - **Commission:** `monthsBeforePortal` of 12 means the commission window is full. Paused clients are excluded from expected commission.
 - **Pause** uses Stripe `pause_collection` (void) plus `bc_paused` metadata; only Super Admin and Owners can pause or resume.
-- Cron jobs (`vercel.json`): daily 13:00 UTC, webhook retry and Stripe sync 01/09/17 UTC, meeting series every 5 minutes.
+- Cron jobs (`vercel.json`): daily 13:00 UTC, webhook retry and Stripe sync 01/09/17 UTC, meeting series every 15 minutes (fewer runs let the Neon database sleep and cost less).
