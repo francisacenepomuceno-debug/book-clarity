@@ -1,6 +1,6 @@
 # Book Clarity LLC: project notes for Claude
 
-The client portal lives in `portal/` (Next.js 15, Prisma/Postgres, Stripe, GoHighLevel (GHL), Vitest). Live at
+The client portal lives in `portal/` (Next.js 16, Prisma 7/Postgres, Stripe, GoHighLevel (GHL), Vitest). Live at
 book-clarity-portal.vercel.app, deployed from branch `claude/wizardly-euler-r5nznu`.
 
 ## People
