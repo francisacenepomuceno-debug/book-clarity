@@ -1,4 +1,4 @@
-export type OnboardingStep = "package" | "details" | "contract" | "payment" | "intake" | "call" | "done";
+export type OnboardingStep = "package" | "details" | "contract" | "payment" | "intake" | "call" | "held" | "quickbooks" | "done";
 
 export const STEP_LABEL: Record<OnboardingStep, string> = {
   package: "Choosing a package",
@@ -7,6 +7,8 @@ export const STEP_LABEL: Record<OnboardingStep, string> = {
   payment: "Paying the onboarding fee",
   intake: "Filling in the questionnaire",
   call: "Booking the onboarding call",
+  held: "Onboarding call (the team confirms it took place)",
+  quickbooks: "Inviting Book Clarity to your QuickBooks",
   done: "Done",
 };
 
@@ -19,6 +21,10 @@ type Progress = {
   feeSubmittedAt?: Date | null;
   intakeAt: Date | null;
   callBookedAt: Date | null;
+  /** Staff confirmed the call took place. */
+  callHeldAt?: Date | null;
+  /** Staff accepted the QuickBooks invite (or skipped the step). */
+  quickbooksDoneAt?: Date | null;
   completedAt: Date | null;
 };
 
@@ -34,6 +40,8 @@ export function nextStep(o: Progress, type: "DIRECT" | "ACE"): OnboardingStep {
   if (!o.intakeAt) return "intake";
   if (type === "DIRECT" && !o.feePaidAt && !o.feeSubmittedAt) return "payment";
   if (!o.callBookedAt) return "call";
+  if (!o.callHeldAt) return "held";
+  if (!o.quickbooksDoneAt) return "quickbooks";
   return "done";
 }
 

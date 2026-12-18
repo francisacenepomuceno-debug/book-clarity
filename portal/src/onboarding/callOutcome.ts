@@ -1,0 +1,66 @@
+import { db } from "@/lib/db";
+import { ForbiddenError, requirePermission } from "@/auth/permissions";
+import { writeAudit } from "@/audit/log";
+import type { ActionResult } from "@/billing/discounts";
+import { sendNotice } from "@/notify/send";
+import { templates } from "@/notify/templates";
+import { onboardingLink } from "@/onboarding/start";
+import { completeIfReady } from "@/onboarding/finish";
+
+async function confirmer() {
+  try {
+    return { actor: await requirePermission("onboarding.confirm") };
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { error: "Only the Super Admin, Owners and Admins can confirm onboarding calls." };
+    throw e;
+  }
+}
+
+async function loadHeldStep(onboardingId: string, now: Date) {
+  const o = await db.onboarding.findUnique({ where: { id: onboardingId }, include: { client: true } });
+  if (!o) return { error: "Onboarding not found." } as const;
+  if (o.client.endedAt) return { error: "This client has ended." } as const;
+  if (!o.callBookedAt || o.callHeldAt || o.completedAt) return { error: "This onboarding isn't waiting for a call confirmation." } as const;
+  if (o.callStartsAt && o.callStartsAt.getTime() > now.getTime()) return { error: "The onboarding call hasn't happened yet." } as const;
+  return { o } as const;
+}
+
+/** Staff (Admin, Owner, Super Admin): the onboarding call took place. Finishes onboarding once QuickBooks is also done. */
+export async function confirmCallHeld(onboardingId: string, now: Date = new Date()): Promise<ActionResult> {
+  const a = await confirmer();
+  if ("error" in a) return { ok: false, error: a.error! };
+  const l = await loadHeldStep(onboardingId, now);
+  if ("error" in l) return { ok: false, error: l.error! };
+  const r = await db.onboarding.updateMany({ where: { id: l.o.id, callHeldAt: null }, data: { callHeldAt: now, callHeldById: a.actor.id, lastProgressAt: now } });
+  if (r.count !== 1) return { ok: false, error: "This call is already confirmed." };
+  await writeAudit({ actorId: a.actor.id, action: "onboarding_call_held", entity: "Onboarding", entityId: l.o.id, after: { callStartsAt: l.o.callStartsAt } });
+  await completeIfReady(l.o.id, now);
+  return { ok: true };
+}
+
+/**
+ * Staff (Admin, Owner, Super Admin): the client didn't show up. The booking is dropped (their GHL appointment is
+ * remembered and ignored), so they're back at "Booking the onboarding call", and they're emailed and texted a
+ * reschedule link right away.
+ */
+export async function markCallNoShow(onboardingId: string, now: Date = new Date()): Promise<ActionResult<{ noticeSent: boolean }>> {
+  const a = await confirmer();
+  if ("error" in a) return { ok: false, error: a.error! };
+  const l = await loadHeldStep(onboardingId, now);
+  if ("error" in l) return { ok: false, error: l.error! };
+  const { o } = l;
+  const count = o.noShowCount + 1;
+  const r = await db.onboarding.updateMany({
+    where: { id: o.id, callHeldAt: null, callBookedAt: { not: null } },
+    data: {
+      callBookedAt: null, callStartsAt: null, callStatus: null, callEventId: null,
+      noShowCount: count, noShowEventIds: o.callEventId ? [...o.noShowEventIds, o.callEventId] : o.noShowEventIds,
+      lastProgressAt: now,
+    },
+  });
+  if (r.count !== 1) return { ok: false, error: "This call was already handled." };
+  await writeAudit({ actorId: a.actor.id, action: "onboarding_call_no_show", entity: "Onboarding", entityId: o.id, after: { count, callStartsAt: o.callStartsAt } });
+  const t = templates.onboardingNoShow({ name: o.client.name, bookUrl: onboardingLink(o.id) });
+  const sent = await sendNotice({ key: `onboarding-noshow:${o.id}:${count}`, kind: "onboarding-noshow", clientId: o.clientId, to: { name: o.client.name, email: o.client.email, phone: o.client.phone, ghlContactId: o.client.ghlContactId }, email: t, sms: t.sms });
+  return { ok: true, noticeSent: sent === "SENT" };
+}

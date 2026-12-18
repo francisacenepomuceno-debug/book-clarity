@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { resendIntakeToOffice } from "@/onboarding/steps";
 import { addToPipeline, completeStepManually } from "@/onboarding/manual";
 import { addClientFromStripe } from "@/onboarding/fromStripe";
+import { confirmCallHeld, markCallNoShow } from "@/onboarding/callOutcome";
+import { resolveQuickbooks } from "@/onboarding/quickbooks";
 import { resendOnboardingLink, startOnboarding, waiveOnboardingFee } from "@/onboarding/start";
 
 export type StartFormResult = { ok?: boolean; error?: string; url?: string };
@@ -70,4 +72,27 @@ export async function addFromStripeAction(_: StartFormResult & { name?: string }
   revalidatePath("/onboarding");
   revalidatePath("/", "layout");
   return { ok: true, name: r.name };
+}
+
+const done = async (r: { ok: boolean; error?: string }): Promise<StartFormResult> => {
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/onboarding");
+  revalidatePath("/", "layout");
+  return { ok: true };
+};
+
+export async function callHeldAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
+  return done(await confirmCallHeld(String(f.get("onboardingId") ?? "")));
+}
+
+export async function callNoShowAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
+  return done(await markCallNoShow(String(f.get("onboardingId") ?? "")));
+}
+
+export async function quickbooksAcceptedAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
+  return done(await resolveQuickbooks(String(f.get("onboardingId") ?? ""), "ACCEPTED"));
+}
+
+export async function quickbooksSkippedAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
+  return done(await resolveQuickbooks(String(f.get("onboardingId") ?? ""), "SKIPPED"));
 }

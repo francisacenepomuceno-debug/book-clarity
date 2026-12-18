@@ -6,7 +6,7 @@ import { stepLabel } from "@/domain/onboarding";
 import { PIPELINE_STAGES, STUCK_DAYS, byLongestWait, daysSince, filterRows, isStuck, progressSegments, stageNote, summarize, waitingForUs } from "@/domain/pipeline";
 import { fmtDate, fmtDateTime, todayInTz } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
-import { AddFromStripeForm, MarkStepDoneButton, NewClientForm, ResendLinkButton, WaiveFeeButton } from "./Forms";
+import { AddFromStripeForm, ConfirmButton, MarkStepDoneButton, NewClientForm, ResendLinkButton, WaiveFeeButton } from "./Forms";
 import { formatUsd } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +36,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const now = Date.now();
   const owner = can(viewer.role, "ace.manage");
   const manage = can(viewer.role, "onboarding.manage");
+  const confirmer = can(viewer.role, "onboarding.confirm");
   const sum = summarize(rows, now);
   const shown = byLongestWait(filterRows(rows, { stage: sp.stage, stuck: sp.show === "stuck", type: sp.type }, now));
   const inProgress = rows.filter((r) => r.step !== "done").length;
@@ -98,7 +99,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
                       <td>{r.type === "ACE" ? "ACE" : "Direct"}</td>
                       <td>{r.packageName ?? "—"}</td>
                       <td><div className="trk">{progressSegments(r, now).map((g) => <i key={g.stage} title={STAGE_LABEL[g.stage]} className={g.state === "done" ? "d" : g.state === "current" ? "c" : g.state === "stuck" ? "x" : ""} />)}</div></td>
-                      <td>{r.notStarted ? "Not started" : stepLabel(r.step, r.feeCents === 0)}{wait && <div className="muted">signed · awaiting countersign</div>}</td>
+                      <td>{r.notStarted ? "Not started" : stepLabel(r.step, r.feeCents === 0)}{r.step === "quickbooks" && <div className="muted">{r.quickbooksInviteSentAt ? "client says the invite is sent: accept it in QuickBooks" : r.quickbooksInviteEmailedAt ? "waiting for the client to send the invite" : "invite email not sent yet"}</div>}{r.noShowCount > 0 && r.step === "call" && <div className="muted">missed {r.noShowCount === 1 ? "once" : `${r.noShowCount} times`} · asked to reschedule</div>}{wait && <div className="muted">signed · awaiting countersign</div>}</td>
                       <td>{r.step === "done" ? <span className="muted">Done</span> : <><span className={`days${stuck ? " bad" : days >= 2 ? " warn" : ""}`}>{days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"}`}</span>{note && <div className="muted">{note}</div>}</>}</td>
                       <td>{r.callStatus === "booked" && r.callStartsAt ? fmtDateTime(r.callStartsAt) : r.callStatus === "cancelled" ? <span className="badge AT_RISK">Cancelled</span> : r.callBookedAt ? `Booked (${fmtDate(r.callBookedAt)})` : "—"}</td>
                       {owner && (
@@ -109,7 +110,9 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
                       )}
                       <td>
                         {wait && owner && <div><a href={`/contracts/${r.onboardingId}`}>Countersign</a></div>}
-                        {owner && r.step !== "done" && <MarkStepDoneButton onboardingId={r.onboardingId} stepLabel={stepLabel(r.step, r.feeCents === 0)} />}
+                        {confirmer && r.step === "held" && <><ConfirmButton onboardingId={r.onboardingId} kind="held" /><ConfirmButton onboardingId={r.onboardingId} kind="noshow" /></>}
+                        {confirmer && r.step === "quickbooks" && <><ConfirmButton onboardingId={r.onboardingId} kind="accepted" /><ConfirmButton onboardingId={r.onboardingId} kind="skipped" /></>}
+                        {owner && r.step !== "done" && r.step !== "held" && r.step !== "quickbooks" && <MarkStepDoneButton onboardingId={r.onboardingId} stepLabel={stepLabel(r.step, r.feeCents === 0)} />}
                         {manage && r.step !== "done" && <ResendLinkButton onboardingId={r.onboardingId} label={r.step === "intake" ? "Resend intake link" : "Resend link"} />}
                         {manage && <input readOnly value={r.link} style={{ width: 140, marginTop: 4 }} />}
                       </td>

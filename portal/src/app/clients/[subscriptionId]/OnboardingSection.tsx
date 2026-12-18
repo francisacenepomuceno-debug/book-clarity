@@ -56,10 +56,13 @@ export async function OnboardingSection({ clientId, role }: { clientId: string; 
           : o.callStatus === "cancelled" ? <> · <span className="badge AT_RISK">Onboarding call cancelled</span> needs rebooking</>
           : o.callBookedAt ? <> · Call booked (confirmed by the client {fmtDate(o.callBookedAt)})</> : null}
         {o.signedAt && <> · Agreement signed {fmtDate(o.signedAt)} by {o.signerName}{o.countersignedAt ? ", countersigned" : ", awaiting countersignature"}{can(role, "ace.manage") && <> (<a href={`/contracts/${o.id}`}>view</a>{o.countersignedAt && <> · <a href={`/contracts/${o.id}/pdf`}>download PDF</a></>})</>}</>}
+        {o.callHeldAt && <> · Call confirmed {fmtDate(o.callHeldAt)}</>}
+        {o.noShowCount > 0 && <> · Missed the call {o.noShowCount === 1 ? "once" : `${o.noShowCount} times`}</>}
+        {o.quickbooksDoneAt ? <> · QuickBooks invite {o.quickbooksDoneKind === "SKIPPED" ? "skipped" : o.quickbooksDoneKind === "LEGACY" ? "not needed (onboarded before this step)" : `accepted ${fmtDate(o.quickbooksDoneAt)}`}</> : o.quickbooksInviteSentAt ? <> · QuickBooks invite: client says it's sent, waiting for us to accept it</> : o.quickbooksInviteEmailedAt ? <> · QuickBooks invite: asked, waiting for the client</> : null}
         {o.feePaidAt && <> · Onboarding fee paid {fmtDate(o.feePaidAt)}</>}
         {o.quickbooks && <> · QuickBooks: {o.quickbooks}</>}
       </p>
-      {owner && step !== "done" && (
+      {owner && step !== "done" && step !== "held" && step !== "quickbooks" && (
         <div>
           <p className="muted">{o.addedManually ? "Added by hand. " : ""}Handled outside the portal? Mark the current step done.</p>
           <MarkStepDoneButton onboardingId={o.id} stepLabel={stepLabel(step, o.onboardingFeeCents === 0)} />

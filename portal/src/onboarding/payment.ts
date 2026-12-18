@@ -10,6 +10,7 @@ import { loadOnboarding, type Details } from "@/onboarding/steps";
 import { onboardingLink } from "@/onboarding/start";
 import { sendIntakeEmailIfNext } from "@/onboarding/intakeEmail";
 import { sendNotice } from "@/notify/send";
+import { completeIfReady } from "@/onboarding/finish";
 import { templates } from "@/notify/templates";
 import { formatUsd } from "@/lib/money";
 
@@ -164,7 +165,7 @@ export async function onOnboardingSetupSucceeded(si: Stripe.SetupIntent, stripe:
 
 /** A client who already did every other step (their earlier payment bounced) is complete again once they've paid. */
 async function recompleteIfDone(onboardingId: string, now: Date) {
-  await db.onboarding.updateMany({ where: { id: onboardingId, completedAt: null, callBookedAt: { not: null }, intakeAt: { not: null } }, data: { completedAt: now } });
+  await completeIfReady(onboardingId, now);
 }
 
 /** Webhook (invoice.paid, kind ONBOARDING): records the fee and starts monthly billing 14 days after it was paid. */

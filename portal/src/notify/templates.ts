@@ -356,6 +356,71 @@ export const templates = {
     };
   },
 
+  onboardingNoShow(i: { name: string; bookUrl: string }): Message {
+    return {
+      subject: "We missed you: let's reschedule your Book Clarity onboarding call",
+      html: html(
+        [`Hi ${esc(firstName(i.name))},`, "We missed you on your onboarding call. No problem at all, these things happen. Please pick a new time that works for you so we can get your books started."],
+        { label: "Reschedule my onboarding call", url: i.bookUrl },
+      ),
+      sms: sms(`Book Clarity: we missed you on your onboarding call. Please pick a new time here: ${i.bookUrl}`),
+    };
+  },
+
+  onboardingCallReminder(i: { name: string; when: string; lead: string; bookUrl: string | null }): Message {
+    return {
+      subject: `Reminder: your Book Clarity onboarding call is ${i.lead}`,
+      html: html(
+        [
+          `Hi ${esc(firstName(i.name))},`,
+          `A friendly reminder that your Book Clarity onboarding call is ${esc(i.lead)}: <strong>${esc(i.when)}</strong>.`,
+          ...(i.bookUrl ? ["Need a different time? You can reschedule from the link below."] : []),
+        ],
+        i.bookUrl ? { label: "Reschedule my call", url: i.bookUrl } : undefined,
+      ),
+      sms: sms(`Book Clarity: reminder, your onboarding call is ${i.lead} (${i.when}).${i.bookUrl ? ` Need to reschedule? ${i.bookUrl}` : ""}`),
+    };
+  },
+
+  onboardingQuickbooksInvite(i: { name: string; qbEmail: string; url: string }): Message {
+    return {
+      subject: "One more step: invite Book Clarity to your QuickBooks",
+      html: html(
+        [
+          `Hi ${esc(firstName(i.name))},`,
+          `Your onboarding call is booked. Before we start, please invite Book Clarity to your QuickBooks Online as your accountant, so we can work in your books.`,
+          `In QuickBooks Online, go to <strong>Settings &rarr; Manage users &rarr; Accountant tab</strong>, enter <strong>${esc(i.qbEmail)}</strong> and send the invite. Then press the button below to let us know.`,
+        ],
+        { label: "I've sent the invite", url: i.url },
+      ),
+      sms: sms(`Book Clarity: please invite ${i.qbEmail} as your accountant in QuickBooks Online (Settings > Manage users > Accountant), then tell us here: ${i.url}`),
+    };
+  },
+
+  onboardingQuickbooksReminder(i: { name: string; qbEmail: string; url: string }): Message {
+    return {
+      subject: "Reminder: invite Book Clarity to your QuickBooks",
+      html: html(
+        [
+          `Hi ${esc(firstName(i.name))},`,
+          `A quick reminder: we still need your QuickBooks Online invite. Please invite <strong>${esc(i.qbEmail)}</strong> as your accountant (Settings &rarr; Manage users &rarr; Accountant tab), then press the button below.`,
+        ],
+        { label: "I've sent the invite", url: i.url },
+      ),
+      sms: sms(`Book Clarity: a reminder to invite ${i.qbEmail} as your accountant in QuickBooks Online, then tell us here: ${i.url}`),
+    };
+  },
+
+  quickbooksInviteSentStaff(i: { clientName: string; qbEmail: string; url: string }): { subject: string; html: string } {
+    return {
+      subject: `${i.clientName} says they invited us to QuickBooks`,
+      html: html(
+        [`${esc(i.clientName)} says they sent the QuickBooks accountant invite to <strong>${esc(i.qbEmail)}</strong>.`, "Please accept it in QuickBooks, then mark it accepted on their onboarding in the portal."],
+        { label: "Open the onboarding pipeline", url: i.url },
+      ),
+    };
+  },
+
   onboardingNudge(i: { name: string; step: string; url: string }): Message {
     return {
       subject: "Finish setting up with Book Clarity",

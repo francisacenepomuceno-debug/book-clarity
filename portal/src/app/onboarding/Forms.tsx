@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { startOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction, addFromStripeAction } from "./actions";
+import { startOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction, addFromStripeAction, callHeldAction, callNoShowAction, quickbooksAcceptedAction, quickbooksSkippedAction } from "./actions";
 
 export type AceBatchOption = { id: string; label: string; packages: { id: string; name: string; open: number }[] };
 
@@ -113,6 +113,27 @@ export function AddFromStripeForm() {
       <button disabled={pending}>{pending ? "Adding…" : "Add to client list and pipeline"}</button>
       {s.ok && <span className="form-ok">Added {s.name}.</span>}
       {s.error && <span className="form-error">{s.error}</span>}
+    </form>
+  );
+}
+
+type Confirm = { label: string; action: (s: StartFormResult, f: FormData) => Promise<StartFormResult>; ask: string; secondary?: boolean };
+const CONFIRMS: Record<"held" | "noshow" | "accepted" | "skipped", Confirm> = {
+  held: { label: "Call took place", action: callHeldAction, ask: "Confirm the onboarding call took place?" },
+  noshow: { label: "No show", action: callNoShowAction, secondary: true, ask: "Mark this client as a no-show? They'll be emailed and texted a link to reschedule right away." },
+  accepted: { label: "Invite accepted", action: quickbooksAcceptedAction, ask: "Confirm you accepted this client's QuickBooks invite (in QuickBooks Online)?" },
+  skipped: { label: "Skip (not on QuickBooks)", action: quickbooksSkippedAction, secondary: true, ask: "Skip the QuickBooks invite for this client? Use this when they aren't on QuickBooks." },
+};
+
+/** Admin, Owner, Super Admin: confirms the onboarding call, a no-show, or the QuickBooks invite. */
+export function ConfirmButton({ onboardingId, kind }: { onboardingId: string; kind: keyof typeof CONFIRMS }) {
+  const c = CONFIRMS[kind];
+  const [s, action, pending] = useActionState<StartFormResult, FormData>(c.action, {});
+  return (
+    <form action={action} style={{ display: "block", marginTop: 4 }} onSubmit={(e) => { if (!confirm(c.ask)) e.preventDefault(); }}>
+      <input type="hidden" name="onboardingId" value={onboardingId} />
+      <button className={c.secondary ? "secondary" : undefined} disabled={pending || s.ok} style={{ padding: "2px 8px" }}>{pending ? "Saving…" : s.ok ? "Done" : c.label}</button>
+      {s.error && <span className="form-error"> {s.error}</span>}
     </form>
   );
 }

@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { clientSentQuickbooksInvite } from "@/onboarding/quickbooks";
 import { choosePackage, confirmCallBooked, saveDetails, saveIntake, signContract, type Details } from "@/onboarding/steps";
 
 export type StepResult = { error?: string };
@@ -68,4 +69,10 @@ export async function payAction(f: FormData): Promise<void> {
   const r = await startOnboardingPayment(token, f.get("method") === "bank" ? "bank" : "card", base);
   if ("error" in r) redirect(`/onboard/${token}`);
   redirect(r.url);
+}
+
+export async function quickbooksSentAction(_: StepResult & { ok?: boolean }, f: FormData): Promise<StepResult & { ok?: boolean }> {
+  const r = await clientSentQuickbooksInvite(str(f, "token"));
+  if (!r.ok) return { error: r.error };
+  return { ok: true };
 }

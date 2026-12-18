@@ -53,14 +53,14 @@ describe("adding a client to the onboarding pipeline by hand", () => {
       if (!r.ok) break;
       seen.push(r.step);
     }
-    expect(seen).toEqual(["details", "contract", "intake", "payment", "call"]);
+    expect(seen).toEqual(["details", "contract", "intake", "payment", "call", "held", "quickbooks"]);
     const o = await db.onboarding.findUniqueOrThrow({ where: { id: onboardingId }, include: { client: true } });
     expect(nextStep(o, "DIRECT")).toBe("done");
     expect(o.completedAt).not.toBeNull();
     expect(o.countersignedAt).not.toBeNull();
     // Complete: they're a normal client again (a live subscription means Current).
     expect(o.client.status).not.toBe("ONBOARDING");
-    expect(await db.auditLog.count({ where: { action: "onboarding_step_marked_manually" } })).toBe(5);
+    expect(await db.auditLog.count({ where: { action: "onboarding_step_marked_manually" } })).toBe(7);
   });
 
   it("no failed-payment email while they're in the pipeline", async () => {
@@ -83,7 +83,7 @@ describe("an ACE client added to a slot", () => {
       steps.push(r.step);
       if (r.next === "done") break;
     }
-    expect(steps).toEqual(["details", "contract", "intake", "call"]);
+    expect(steps).toEqual(["details", "contract", "intake", "call", "held", "quickbooks"]);
     expect(sent.list).toEqual([]);
   });
 });

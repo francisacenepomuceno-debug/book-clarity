@@ -8,6 +8,8 @@ export const ALL_PERMISSIONS = [
   "payments.viewAmounts",
   "onboarding.view",
   "onboarding.manage",
+  /** Confirms the onboarding call took place (or was a no-show) and accepts the client's QuickBooks invite. */
+  "onboarding.confirm",
   "reviews.view",
   "leads.view",
   "leads.add",
@@ -24,7 +26,7 @@ export const ALL_PERMISSIONS = [
 ] as const;
 export type Permission = (typeof ALL_PERMISSIONS)[number];
 
-const ADMIN: Permission[] = ["clients.view", "payments.view", "onboarding.view", "onboarding.manage", "reviews.view"];
+const ADMIN: Permission[] = ["clients.view", "payments.view", "onboarding.view", "onboarding.manage", "onboarding.confirm", "reviews.view"];
 /** Read-only: looks at payment monitoring, commissions and the onboarding pipeline; changes nothing. */
 const VIEWER: Permission[] = ["clients.view", "payments.view", "payments.viewAmounts", "onboarding.view", "commissions.view", "leads.view"];
 const OWNER: Permission[] = ALL_PERMISSIONS.filter((p) => p !== "settings.manage" && p !== "users.manage");

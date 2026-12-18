@@ -1,6 +1,6 @@
 import type { OnboardingStep } from "./onboarding";
 
-export type PipelineStage = "not_started" | "details" | "agreement" | "questionnaire" | "payment" | "call" | "done";
+export type PipelineStage = "not_started" | "details" | "agreement" | "questionnaire" | "payment" | "call" | "held" | "quickbooks" | "done";
 
 /** Days without progress before a client counts as stuck (same as the daily alert). */
 export const STUCK_DAYS = 3;
@@ -13,6 +13,8 @@ export const PIPELINE_STAGES: { key: Exclude<PipelineStage, "done">; label: stri
   { key: "questionnaire", label: "Questionnaire" },
   { key: "payment", label: "Payment" },
   { key: "call", label: "Booking call" },
+  { key: "held", label: "Call confirmation" },
+  { key: "quickbooks", label: "QuickBooks invite" },
 ];
 
 export function stageOf(step: OnboardingStep): PipelineStage {

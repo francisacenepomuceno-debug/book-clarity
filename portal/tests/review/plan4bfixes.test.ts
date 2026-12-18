@@ -38,7 +38,7 @@ describe("#1 a bank payment that bounces after onboarding finished", () => {
   });
   it("completes again once a new payment goes through", async () => {
     const c = await db.client.create({ data: { name: "Acme", email: "a@acme.co", stripeCustomerId: "cus_1" } });
-    const o = await db.onboarding.create({ data: { clientId: c.id, packageId: "p", details: {}, signedAt: now, intakeAt: now, callBookedAt: now, onboardingFeeCents: 50000, feeInvoiceId: "in_old" } });
+    const o = await db.onboarding.create({ data: { clientId: c.id, packageId: "p", details: {}, signedAt: now, intakeAt: now, callBookedAt: now, callHeldAt: now, quickbooksDoneAt: now, onboardingFeeCents: 50000, feeInvoiceId: "in_old" } });
     const stripe = {
       setupIntents: { retrieve: vi.fn(async () => ({ id: "seti_2", customer: "cus_1", payment_method: { id: "pm", type: "card", card: { funding: "debit" } } })) },
       customers: { update: vi.fn(), retrieve: vi.fn(async () => ({ id: "cus_1", address: null })) },
