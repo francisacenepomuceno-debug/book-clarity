@@ -5,6 +5,7 @@ import { getCountersigner } from "@/settings/onboarding";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
 import { baseUrl } from "@/notify/payments";
+import { runQuickbooksReminders } from "@/onboarding/quickbooks";
 
 const DAY_MS = 86400_000;
 export const NUDGE_AFTER_DAYS = 3;
@@ -23,7 +24,7 @@ export function intakeReminderDue(elapsedMs: number): number {
 }
 
 /** Daily: nudge clients with no onboarding progress for 3 days (once per step); remind the countersigner after 2 days. */
-export async function runOnboardingReminders(now: Date = new Date()): Promise<{ nudges: number; countersignReminders: number; intakeReminders: number }> {
+export async function runOnboardingReminders(now: Date = new Date()): Promise<{ nudges: number; countersignReminders: number; intakeReminders: number; quickbooksReminders: number }> {
   let nudges = 0;
   let countersignReminders = 0;
   let intakeReminders = 0;
@@ -33,7 +34,7 @@ export async function runOnboardingReminders(now: Date = new Date()): Promise<{ 
   });
   for (const o of stuck) {
     const step = nextStep(o, o.client.type);
-    if (step === "done" || step === "intake") continue; // the intake step has its own reminder schedule below
+    if (step === "done" || step === "intake" || step === "held" || step === "quickbooks") continue; // intake and the QuickBooks invite have their own reminder schedules; "held" waits on us
     const t = templates.onboardingNudge({ name: o.client.name, step: stepLabel(step, o.onboardingFeeCents === 0).toLowerCase(), url: onboardingLink(o.id) });
     const r = await sendNotice({ key: `onboarding-nudge:${o.id}:${step}`, kind: "onboarding-nudge", clientId: o.clientId, to: { name: o.client.name, email: o.client.email, phone: o.client.phone, ghlContactId: o.client.ghlContactId }, email: t, sms: t.sms });
     if (r === "SENT") nudges++;
@@ -61,5 +62,6 @@ export async function runOnboardingReminders(now: Date = new Date()): Promise<{ 
     const r = await sendNotice({ key: `countersign-reminder:${o.id}:${signer!.id}`, kind: "countersign-reminder", to: { name: signer!.name, email: signer!.email }, email: { ...t, subject: `Reminder: ${o.client.name}'s agreement is waiting for your countersignature` } });
     if (r === "SENT") countersignReminders++;
   }
-  return { nudges, countersignReminders, intakeReminders };
+  const quickbooksReminders = await runQuickbooksReminders(now);
+  return { nudges, countersignReminders, intakeReminders, quickbooksReminders };
 }

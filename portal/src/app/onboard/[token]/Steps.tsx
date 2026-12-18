@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { isShown, type IntakeQuestion } from "@/domain/intake";
 import { SignaturePad, SignMethod } from "@/app/SignaturePad";
-import { callBookedAction, detailsAction, intakeAction, packageAction, signAction, type StepResult } from "./actions";
+import { callBookedAction, quickbooksSentAction, detailsAction, intakeAction, packageAction, signAction, type StepResult } from "./actions";
 
 const Err = ({ s }: { s: StepResult }) => (s.error ? <p className="form-error">{s.error}</p> : null);
 
@@ -144,5 +144,27 @@ export function CallStep(p: { token: string; calendarUrl: string }) {
       <button disabled={pending}>{p.calendarUrl ? "I've booked my call" : "Finish"}</button>
       <Err s={s} />
     </form>
+  );
+}
+
+/** After the call is booked: when it is, and the QuickBooks invite (the team confirms the call; we accept the invite). */
+export function AfterCallStep(p: { token: string; callAt: string | null; qbEmail: string | null; inviteSent: boolean; qbDone: boolean }) {
+  const [s, action, pending] = useActionState(quickbooksSentAction, {});
+  return (
+    <div className="stack">
+      <p>Your onboarding call is booked{p.callAt ? <> for <strong>{p.callAt}</strong></> : null}. We'll send you reminders before it.</p>
+      {p.qbDone ? (
+        <p>Thank you, we have your QuickBooks invite.</p>
+      ) : p.qbEmail ? (
+        <form action={action} className="stack">
+          <input type="hidden" name="token" value={p.token} />
+          <p>One more thing before the call: please invite Book Clarity to your QuickBooks Online as your accountant. In QuickBooks go to <strong>Settings &rarr; Manage users &rarr; Accountant</strong> tab and send an invite to <strong>{p.qbEmail}</strong>.</p>
+          {p.inviteSent || s.ok ? <p className="form-ok">Thank you! We'll accept your invite shortly.</p> : <button disabled={pending}>I've sent the invite</button>}
+          <Err s={s} />
+        </form>
+      ) : (
+        <p>Our team will be in touch about access to your QuickBooks.</p>
+      )}
+    </div>
   );
 }

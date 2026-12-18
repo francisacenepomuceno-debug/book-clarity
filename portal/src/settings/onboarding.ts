@@ -18,6 +18,8 @@ export type OnboardingSettings = {
   suspendAfterDays: number;
   /** Office copy of every fully signed agreement (empty = none). */
   contractCopyEmail: string;
+  /** Book Clarity's main QuickBooks Online login email: clients are asked to invite it as their accountant. Empty = no invite step email. */
+  quickbooksInviteEmail: string;
 };
 
 export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
@@ -27,6 +29,7 @@ export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
   ghlCalendarId: "",
   suspendAfterDays: 30,
   contractCopyEmail: "info@book-clarity.com",
+  quickbooksInviteEmail: "",
 };
 
 export async function getOnboardingSettings(): Promise<OnboardingSettings> {
@@ -45,7 +48,7 @@ export async function getCountersigner() {
 }
 
 /** Owners: the questionnaire, who countersigns, the onboarding-call booking link, and when unpaid clients are suspended. */
-export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contractCopyEmail" | "ghlCalendarId"> & { contractCopyEmail?: string; ghlCalendarId?: string }): Promise<ActionResult> {
+export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contractCopyEmail" | "ghlCalendarId" | "quickbooksInviteEmail"> & { contractCopyEmail?: string; ghlCalendarId?: string; quickbooksInviteEmail?: string }): Promise<ActionResult> {
   let actor;
   try {
     actor = await requirePermission("ace.manage");
@@ -68,7 +71,9 @@ export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contra
   }
   const copy = (i.contractCopyEmail ?? (await getOnboardingSettings()).contractCopyEmail).trim().toLowerCase();
   if (copy && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(copy)) return { ok: false, error: "Enter a valid email for signed-agreement copies, or leave it empty." };
-  const value = { contractCopyEmail: copy, intakeQuestions: i.intakeQuestions.replace(/\r\n/g, "\n").trim(), countersignerUserId: i.countersignerUserId, calendarUrl, ghlCalendarId, suspendAfterDays: i.suspendAfterDays };
+  const qbEmail = (i.quickbooksInviteEmail ?? (await getOnboardingSettings()).quickbooksInviteEmail).trim().toLowerCase();
+  if (qbEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(qbEmail)) return { ok: false, error: "Enter a valid email for the QuickBooks invite, or leave it empty." };
+  const value = { contractCopyEmail: copy, quickbooksInviteEmail: qbEmail, intakeQuestions: i.intakeQuestions.replace(/\r\n/g, "\n").trim(), countersignerUserId: i.countersignerUserId, calendarUrl, ghlCalendarId, suspendAfterDays: i.suspendAfterDays };
   const before = await getOnboardingSettings();
   await db.setting.upsert({ where: { key: "onboarding" }, create: { key: "onboarding", value }, update: { value } });
   await writeAudit({ actorId: actor.id, action: "onboarding_settings_saved", entity: "Setting", entityId: "onboarding", before, after: value });

@@ -525,6 +525,19 @@ model Onboarding {
   callEventId           String?
   /// "booked" or "cancelled", as last seen in GHL.
   callStatus            String?
+  /// Staff confirmed the onboarding call took place (set by hand after the call).
+  callHeldAt            DateTime?
+  callHeldById          String?
+  /// Calls marked "no show": their GHL appointment IDs (ignored when looking for the next booking) and how many.
+  noShowEventIds        String[]  @default([])
+  noShowCount           Int       @default(0)
+  /// QuickBooks: we emailed the invite request; the client says they sent it; staff accepted it (or skipped the step).
+  quickbooksInviteEmailedAt DateTime?
+  quickbooksInviteSentAt    DateTime?
+  quickbooksDoneAt          DateTime?
+  /// "ACCEPTED" (staff accepted the invite in QuickBooks), "SKIPPED" (client isn't on QuickBooks) or "LEGACY" (before this step existed).
+  quickbooksDoneKind        String?
+  quickbooksDoneById        String?
   completedAt           DateTime?
   lastProgressAt        DateTime  @default(now())
   /// Put in the pipeline by staff for a client who was signed up outside the portal (DocuSign + Stripe by hand).

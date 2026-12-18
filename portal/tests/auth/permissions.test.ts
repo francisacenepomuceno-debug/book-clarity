@@ -7,10 +7,10 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const ADMIN_ALLOWED: Permission[] = ["clients.view", "payments.view", "onboarding.view", "onboarding.manage", "reviews.view"];
+const ADMIN_ALLOWED: Permission[] = ["clients.view", "payments.view", "onboarding.view", "onboarding.manage", "onboarding.confirm", "reviews.view"];
 
 describe("can", () => {
-  it("Admins get only the four views", () => {
+  it("Admins get only the views, onboarding management and confirming onboarding steps", () => {
     for (const p of ALL_PERMISSIONS) expect(can("ADMIN", p), p).toBe(ADMIN_ALLOWED.includes(p));
   });
   it("Owners get everything except settings and users", () => {

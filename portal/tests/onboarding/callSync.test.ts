@@ -48,12 +48,12 @@ describe("pickCall", () => {
 });
 
 describe("syncOnboardingCalls", () => {
-  it("a booked call on the GHL calendar finishes onboarding and records its time", async () => {
+  it("a booked call on the GHL calendar records its time and moves on to the call confirmation (not done yet)", async () => {
     const { o, c } = await onboardingAt("call");
     ghl.events.mockResolvedValue([ev({})]);
-    expect(await syncOnboardingCalls({ now })).toMatchObject({ checked: 1, booked: 1, completed: 1 });
+    expect(await syncOnboardingCalls({ now })).toMatchObject({ checked: 1, booked: 1, completed: 0, recorded: 1 });
     expect(await db.onboarding.findUniqueOrThrow({ where: { id: o.id } })).toMatchObject({
-      callStartsAt: new Date("2026-12-02T15:00:00Z"), callStatus: "booked", callEventId: "ev1", callBookedAt: now, completedAt: now,
+      callStartsAt: new Date("2026-12-02T15:00:00Z"), callStatus: "booked", callEventId: "ev1", callBookedAt: now, completedAt: null,
     });
     // The client's GHL contact (matched by email) is remembered for messages too.
     expect(ghl.upsert).toHaveBeenCalledWith({ email: "jane@acme.co", phone: null });
@@ -68,7 +68,7 @@ describe("syncOnboardingCalls", () => {
     expect(await db.onboarding.findUniqueOrThrow({ where: { id: o.id } })).toMatchObject({ callStatus: "booked", callBookedAt: null, completedAt: null });
   });
 
-  it("picks up a reschedule and a cancellation after onboarding is done", async () => {
+  it("picks up a reschedule and a cancellation; a cancelled call goes back to booking", async () => {
     const { o } = await onboardingAt("call");
     ghl.events.mockResolvedValue([ev({})]);
     await syncOnboardingCalls({ now });
@@ -81,7 +81,7 @@ describe("syncOnboardingCalls", () => {
     await db.onboarding.update({ where: { id: o.id }, data: { callStatus: "booked" } });
     ghl.events.mockResolvedValue([]);
     await syncOnboardingCalls({ now });
-    expect(await db.onboarding.findUniqueOrThrow({ where: { id: o.id } })).toMatchObject({ callStatus: "cancelled", completedAt: now });
+    expect(await db.onboarding.findUniqueOrThrow({ where: { id: o.id } })).toMatchObject({ callStatus: "cancelled", callBookedAt: null, completedAt: null });
   });
 
   it("does nothing without a calendar ID", async () => {
@@ -93,7 +93,7 @@ describe("syncOnboardingCalls", () => {
 });
 
 describe("I've booked my call", () => {
-  it("finishes only when the booking is on the GHL calendar", async () => {
+  it("moves on only when the booking is on the GHL calendar", async () => {
     const a = await onboardingAt("call");
     const tokenA = onboardingLink(a.o.id, "https://p").split("/onboard/")[1];
     ghl.events.mockResolvedValue([]); // calendar connected, nothing booked
@@ -110,7 +110,7 @@ describe("I've booked my call", () => {
 
     ghl.events.mockReset().mockResolvedValue([ev({})]);
     expect(await confirmCallBooked(tokenA, now)).toEqual({ ok: true });
-    expect(await db.onboarding.findUniqueOrThrow({ where: { id: a.o.id } })).toMatchObject({ completedAt: now, callStatus: "booked" });
+    expect(await db.onboarding.findUniqueOrThrow({ where: { id: a.o.id } })).toMatchObject({ callBookedAt: now, completedAt: null, callStatus: "booked" });
   });
 
   it("takes the client's word only when no calendar is connected", async () => {
@@ -118,7 +118,7 @@ describe("I've booked my call", () => {
     const { o } = await onboardingAt("call");
     const token = onboardingLink(o.id, "https://p").split("/onboard/")[1];
     expect(await confirmCallBooked(token, now)).toEqual({ ok: true });
-    expect((await db.onboarding.findUniqueOrThrow({ where: { id: o.id } })).completedAt).toEqual(now);
+    expect((await db.onboarding.findUniqueOrThrow({ where: { id: o.id } })).callBookedAt).toEqual(now);
   });
 });
 

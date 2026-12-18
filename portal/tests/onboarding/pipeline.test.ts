@@ -21,9 +21,9 @@ describe("pipeline", () => {
   });
   it("progress segments: ACE skips payment, current/stuck marked", () => {
     const d = progressSegments(row({ step: "intake" }), now).map((s) => s.state);
-    expect(d).toEqual(["done", "done", "current", "todo", "todo"]);
+    expect(d).toEqual(["done", "done", "current", "todo", "todo", "todo", "todo"]);
     const a = progressSegments(row({ type: "ACE", step: "call", lastProgressAt: ago(5) }), now);
-    expect(a.map((s) => s.stage)).toEqual(["details", "agreement", "questionnaire", "call"]);
+    expect(a.map((s) => s.stage)).toEqual(["details", "agreement", "questionnaire", "call", "held", "quickbooks"]);
     expect(a[3].state).toBe("stuck");
   });
   it("summarizes counts, oldest, waiting for us and done", () => {
@@ -43,7 +43,7 @@ describe("pipeline", () => {
   it("a manually added client with nothing started is in Not started, and counted there", () => {
     expect(stageOfRow(row({ notStarted: true }))).toBe("not_started");
     expect(stageOfRow(row({ notStarted: true, step: "done" }))).toBe("done");
-    expect(progressSegments(row({ notStarted: true }), now).map((x) => x.state)).toEqual(["todo", "todo", "todo", "todo", "todo"]);
+    expect(progressSegments(row({ notStarted: true }), now).map((x) => x.state)).toEqual(["todo", "todo", "todo", "todo", "todo", "todo", "todo"]);
     expect(summarize([row({ notStarted: true, lastProgressAt: ago(4) })], now).stages.find((x) => x.stage === "not_started")).toMatchObject({ count: 1, oldestDays: 4, stuck: 1 });
     expect(filterRows([row({ notStarted: true }), row()], { stage: "not_started" }, now)).toHaveLength(1);
   });

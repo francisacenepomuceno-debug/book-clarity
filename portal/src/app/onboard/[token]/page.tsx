@@ -5,12 +5,13 @@ import { renderContract } from "@/domain/contract";
 import { getOnboardingSettings } from "@/settings/onboarding";
 import { stepLabel, type OnboardingStep } from "@/domain/onboarding";
 import { formatUsd } from "@/lib/money";
-import { CallStep, DetailsStep, IntakeStep, PackageStep, SignStep } from "./Steps";
+import { fmtDateTime } from "@/lib/format";
+import { AfterCallStep, CallStep, DetailsStep, IntakeStep, PackageStep, SignStep } from "./Steps";
 import { PaymentStep } from "./PaymentStep";
 
 export const dynamic = "force-dynamic";
 
-const ORDER: OnboardingStep[] = ["package", "details", "contract", "intake", "payment", "call"];
+const ORDER: OnboardingStep[] = ["package", "details", "contract", "intake", "payment", "call", "quickbooks"];
 
 function Shell({ children, step, ace, waived }: { children: React.ReactNode; step?: OnboardingStep; ace?: boolean; waived?: boolean }) {
   const steps = ORDER.filter((s) => !(ace && (s === "package" || s === "payment")));
@@ -85,6 +86,22 @@ export default async function OnboardPage({ params }: { params: Promise<{ token:
   const { syncOnboardingCalls } = await import("@/onboarding/callSync");
   const synced = await syncOnboardingCalls({ onboardingIds: [l.onboarding.id] }).catch(() => null);
   if (synced?.completed) redirect("/setup-complete?onboarded=1");
+  if (synced?.recorded) redirect(`/onboard/${token}`);
+  if (s === "held" || s === "quickbooks") {
+    const { quickbooksInviteEmail } = await getOnboardingSettings();
+    const o = l.onboarding;
+    return (
+      <Shell step={s === "held" ? "quickbooks" : s} ace={ace} waived={waived}>
+        <AfterCallStep
+          token={token}
+          callAt={o.callStartsAt ? fmtDateTime(o.callStartsAt) : null}
+          qbEmail={quickbooksInviteEmail || null}
+          inviteSent={!!o.quickbooksInviteSentAt}
+          qbDone={!!o.quickbooksDoneAt}
+        />
+      </Shell>
+    );
+  }
   return (
     <Shell step={s} ace={ace} waived={waived}>
       <p>Last step: book your onboarding call.</p>

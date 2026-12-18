@@ -21,6 +21,10 @@ export type OnboardingRow = {
   callBookedAt: Date | null;
   callStartsAt: Date | null;
   callStatus: string | null;
+  /** QuickBooks invite: we asked the client / the client says they sent it. */
+  quickbooksInviteEmailedAt: Date | null;
+  quickbooksInviteSentAt: Date | null;
+  noShowCount: number;
   signedAt: Date | null;
   countersignedAt: Date | null;
   completedAt: Date | null;
@@ -63,6 +67,9 @@ export async function listOnboardings(): Promise<OnboardingRow[]> {
     callBookedAt: o.callBookedAt,
     callStartsAt: o.callStartsAt,
     callStatus: o.callStatus,
+    quickbooksInviteEmailedAt: o.quickbooksInviteEmailedAt,
+    quickbooksInviteSentAt: o.quickbooksInviteSentAt,
+    noShowCount: o.noShowCount,
     signedAt: o.signedAt,
     countersignedAt: o.countersignedAt,
     completedAt: o.completedAt,

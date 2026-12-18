@@ -72,11 +72,19 @@ export async function completeStepManually(onboardingId: string, now: Date = new
     data.feePaidAt = now;
   } else if (step === "call") {
     data.callBookedAt = now;
+  } else if (step === "held") {
+    Object.assign(data, { callHeldAt: now, callHeldById: a.actor.id });
+  } else if (step === "quickbooks") {
+    Object.assign(data, { quickbooksDoneAt: now, quickbooksDoneKind: "ACCEPTED", quickbooksDoneById: a.actor.id });
   }
   const after = { ...o, ...data };
   const next = nextStep(after as never, c.type);
   if (next === "done") data.completedAt = now;
   await db.onboarding.update({ where: { id: o.id }, data: { ...data, lastProgressAt: now, clientStartedAt: o.clientStartedAt ?? now } });
+  if (step === "call") {
+    const { sendQuickbooksInvite } = await import("@/onboarding/quickbooks");
+    await sendQuickbooksInvite(o.id).catch((e) => console.warn("[onboarding] QuickBooks invite not sent", e));
+  }
   await writeAudit({ actorId: a.actor.id, action: "onboarding_step_marked_manually", entity: "Onboarding", entityId: o.id, after: { step, label: STEP_LABEL[step], next } });
   await refreshClientStatus(c.id, now);
   return { ok: true, step, next };

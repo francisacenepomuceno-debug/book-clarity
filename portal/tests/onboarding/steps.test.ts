@@ -67,7 +67,10 @@ describe("client onboarding steps", () => {
     expect(office).toMatchObject({ kind: "intake-submitted-staff" });
     expect(JSON.stringify(office)).toContain("info@book-clarity.com");
     expect(await confirmCallBooked(token, now)).toEqual({ ok: true });
-    expect((await db.onboarding.findUniqueOrThrow({ where: { id } })).completedAt).toEqual(now);
+    // Booked, but not finished: the team still confirms the call and accepts the QuickBooks invite.
+    expect(await db.onboarding.findUniqueOrThrow({ where: { id } })).toMatchObject({ callBookedAt: now, completedAt: null });
+    expect((await loadOnboarding(token)).step).toBe("held");
+    await db.onboarding.update({ where: { id }, data: { callHeldAt: now, quickbooksDoneAt: now, completedAt: now } });
   });
 
   it("refuses a tampered link and a finished onboarding", async () => {

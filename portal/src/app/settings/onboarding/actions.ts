@@ -13,6 +13,7 @@ export async function saveOnboardingSettingsAction(_: SettingsResult, f: FormDat
     ghlCalendarId: String(f.get("ghlCalendarId") ?? ""),
     suspendAfterDays: Number(f.get("suspendAfterDays")),
     contractCopyEmail: String(f.get("contractCopyEmail") ?? ""),
+    quickbooksInviteEmail: String(f.get("quickbooksInviteEmail") ?? ""),
   });
   if (!r.ok) return { error: r.error };
   revalidatePath("/settings/onboarding");

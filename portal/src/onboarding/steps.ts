@@ -40,7 +40,7 @@ export async function loadOnboarding(token: string): Promise<Loaded | { error: s
   const o = id ? await db.onboarding.findUnique({ where: { id }, include: { client: true } }) : null;
   if (!o) return { error: BAD_LINK };
   if (o.client.endedAt) return { error: "This onboarding link is no longer active. Please contact Book Clarity." };
-  if (o.completedAt) return { error: "Your onboarding is already complete. Thank you! We'll see you on your onboarding call." };
+  if (o.completedAt) return { error: "Your onboarding is already complete. Thank you!" };
   const pkg = o.packageId ? await db.package.findUnique({ where: { id: o.packageId } }) : null;
   const { client, ...onboarding } = o;
   return { onboarding, client, pkg, step: nextStep(onboarding, client.type) };
@@ -241,7 +241,7 @@ export async function confirmCallBooked(token: string, now: Date = new Date()): 
     console.warn("[onboarding] GHL calendar check failed", e);
     checkFailed = true;
   }
-  if (synced?.completed) return { ok: true };
+  if (synced?.recorded || synced?.completed) return { ok: true };
   const calendarConnected = checkFailed || (synced !== null && !synced.skipped);
   if (calendarConnected) {
     return {
@@ -251,6 +251,10 @@ export async function confirmCallBooked(token: string, now: Date = new Date()): 
         : "We don't see your onboarding call on our calendar yet. Please pick a time with the Book your onboarding call button, then press this again.",
     };
   }
-  const ok = await advance(l.onboarding.id, { callBookedAt: null }, { callBookedAt: now, completedAt: now }, now);
+  const ok = await advance(l.onboarding.id, { callBookedAt: null }, { callBookedAt: now }, now);
+  if (ok) {
+    const { sendQuickbooksInvite } = await import("@/onboarding/quickbooks");
+    await sendQuickbooksInvite(l.onboarding.id).catch((e) => console.warn("[onboarding] QuickBooks invite not sent", e));
+  }
   return ok ? { ok: true } : { ok: false, error: "This step isn't available right now. Please reload the page." };
 }
