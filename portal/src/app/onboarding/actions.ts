@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { resendIntakeToOffice } from "@/onboarding/steps";
 import { addToPipeline, completeStepManually } from "@/onboarding/manual";
+import { addClientFromStripe } from "@/onboarding/fromStripe";
 import { resendOnboardingLink, startOnboarding, waiveOnboardingFee } from "@/onboarding/start";
 
 export type StartFormResult = { ok?: boolean; error?: string; url?: string };
@@ -61,4 +62,12 @@ export async function markStepDoneAction(_: StartFormResult, f: FormData): Promi
   revalidatePath("/onboarding");
   revalidatePath("/", "layout");
   return { ok: true };
+}
+
+export async function addFromStripeAction(_: StartFormResult & { name?: string }, f: FormData): Promise<StartFormResult & { name?: string }> {
+  const r = await addClientFromStripe(String(f.get("customerId") ?? ""));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/onboarding");
+  revalidatePath("/", "layout");
+  return { ok: true, name: r.name };
 }
