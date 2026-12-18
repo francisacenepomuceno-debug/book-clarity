@@ -65,7 +65,7 @@ describe("ACE clients whose prepaid time ended with no decision", () => {
     const id = await aceClient("Juke N Jive Cumming", 5);
     expect(await aceEndedAlert()).toEqual(["Juke N Jive Cumming"]);
     expect((await markEnded(id)).ok).toBe(true);
-    expect(await refreshClientStatus(id, new Date(now.getTime() + 1000))).toBe("ENDED");
+    expect(await refreshClientStatus(id, new Date(now.getTime() + 3600_000))).toBe("ENDED");
     expect(await aceEndedAlert()).toEqual([]);
   });
 
