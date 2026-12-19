@@ -6,7 +6,7 @@ import { stepLabel } from "@/domain/onboarding";
 import { PIPELINE_STAGES, STUCK_DAYS, byLongestWait, daysSince, filterRows, isStuck, progressSegments, stageNote, summarize, waitingForUs } from "@/domain/pipeline";
 import { fmtDate, fmtDateTime, todayInTz } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
-import { AddFromStripeForm, ConfirmButton, MarkStepDoneButton, NewClientForm, ResendLinkButton, WaiveFeeButton } from "./Forms";
+import { AddFromStripeForm, ConfirmButton, MarkStepDoneButton, NewClientForm, RemoveOnboardingButton, ResendLinkButton, WaiveFeeButton } from "./Forms";
 import { formatUsd } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -114,6 +114,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
                         {confirmer && r.step === "quickbooks" && <><ConfirmButton onboardingId={r.onboardingId} kind="accepted" /><ConfirmButton onboardingId={r.onboardingId} kind="skipped" /></>}
                         {owner && r.step !== "done" && r.step !== "held" && r.step !== "quickbooks" && <MarkStepDoneButton onboardingId={r.onboardingId} stepLabel={stepLabel(r.step, r.feeCents === 0)} />}
                         {manage && r.step !== "done" && <ResendLinkButton onboardingId={r.onboardingId} label={r.step === "intake" ? "Resend intake link" : "Resend link"} />}
+                        {owner && r.removable && <RemoveOnboardingButton onboardingId={r.onboardingId} />}
                         {manage && <input readOnly value={r.link} style={{ width: 140, marginTop: 4 }} />}
                       </td>
                     </tr>
