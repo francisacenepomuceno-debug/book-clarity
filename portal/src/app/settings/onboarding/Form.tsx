@@ -17,7 +17,7 @@ export function OnboardingSettingsForm(p: { settings: OnboardingSettings; owners
       <label>Send a copy of every fully signed agreement to (leave empty for none)
         <input name="contractCopyEmail" type="email" defaultValue={p.settings.contractCopyEmail} placeholder="info@book-clarity.com" />
       </label>
-      <label>Book Clarity's QuickBooks Online login email (clients are asked to invite this address as their accountant; empty = no QuickBooks invite email)
+      <label>Email clients send their QuickBooks accountant invite to (the email of Book Clarity's own QuickBooks Online account; clients are asked to invite this address as their accountant; empty = no QuickBooks invite email)
         <input name="quickbooksInviteEmail" type="email" defaultValue={p.settings.quickbooksInviteEmail} placeholder="accounting@book-clarity.com" />
       </label>
       <label>Onboarding call booking link (GHL calendar)
