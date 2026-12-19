@@ -34,6 +34,8 @@ export type OnboardingRow = {
   link: string;
   /** Onboarding fee not yet paid or under way (an Owner can still waive it). */
   feeWaivable: boolean;
+  /** Never paid, no subscription, not finished: staff can remove it from the pipeline (a test, or a change of mind). */
+  removable: boolean;
   feeCents: number | null;
 };
 
@@ -77,6 +79,7 @@ export async function listOnboardings(): Promise<OnboardingRow[]> {
     lastNoticeAt: lastNotice.get(o.clientId) ?? null,
     link: onboardingLink(o.id),
     feeCents: o.onboardingFeeCents,
+    removable: !o.feePaidAt && !o.stripeSubscriptionId && !o.completedAt,
     feeWaivable: o.client.type === "DIRECT" && !o.feePaidAt && !o.feeSubmittedAt && !o.feeInvoiceId && !o.completedAt && (o.onboardingFeeCents ?? 1) > 0,
   }));
 }

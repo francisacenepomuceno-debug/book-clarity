@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { startOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction, addFromStripeAction, callHeldAction, callNoShowAction, quickbooksAcceptedAction, quickbooksSkippedAction } from "./actions";
+import { startOnboardingAction, removeOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction, addFromStripeAction, callHeldAction, callNoShowAction, quickbooksAcceptedAction, quickbooksSkippedAction } from "./actions";
 
 export type AceBatchOption = { id: string; label: string; packages: { id: string; name: string; open: number }[] };
 
@@ -133,6 +133,18 @@ export function ConfirmButton({ onboardingId, kind }: { onboardingId: string; ki
     <form action={action} style={{ display: "block", marginTop: 4 }} onSubmit={(e) => { if (!confirm(c.ask)) e.preventDefault(); }}>
       <input type="hidden" name="onboardingId" value={onboardingId} />
       <button className={c.secondary ? "secondary" : undefined} disabled={pending || s.ok} style={{ padding: "2px 8px" }}>{pending ? "Saving…" : s.ok ? "Done" : c.label}</button>
+      {s.error && <span className="form-error"> {s.error}</span>}
+    </form>
+  );
+}
+
+export function RemoveOnboardingButton({ onboardingId }: { onboardingId: string }) {
+  const [s, action, pending] = useActionState<StartFormResult, FormData>(removeOnboardingAction, {});
+  if (s.ok) return <span className="muted">Removed</span>;
+  return (
+    <form action={action} style={{ display: "block", marginTop: 4 }} onSubmit={(e) => { if (!confirm("Remove this client from the pipeline? This deletes the record and can't be undone. Only possible while they have not paid or been billed.")) e.preventDefault(); }}>
+      <input type="hidden" name="onboardingId" value={onboardingId} />
+      <button className="secondary" disabled={pending} style={{ padding: "2px 8px" }}>{pending ? "Removing…" : "Remove"}</button>
       {s.error && <span className="form-error"> {s.error}</span>}
     </form>
   );

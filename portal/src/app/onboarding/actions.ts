@@ -6,6 +6,7 @@ import { addToPipeline, completeStepManually } from "@/onboarding/manual";
 import { addClientFromStripe } from "@/onboarding/fromStripe";
 import { confirmCallHeld, markCallNoShow } from "@/onboarding/callOutcome";
 import { resolveQuickbooks, sendQuickbooksInviteToClient } from "@/onboarding/quickbooks";
+import { removeUnpaidOnboarding } from "@/onboarding/remove";
 import { resendOnboardingLink, startOnboarding, waiveOnboardingFee } from "@/onboarding/start";
 
 export type StartFormResult = { ok?: boolean; error?: string; url?: string };
@@ -102,4 +103,11 @@ export async function sendQuickbooksInviteAction(_: StartFormResult & { sentTo?:
   if (!r.ok) return { error: r.error };
   revalidatePath("/onboarding");
   return { ok: true, sentTo: r.sentTo };
+}
+
+export async function removeOnboardingAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
+  const r = await removeUnpaidOnboarding(String(f.get("onboardingId") ?? ""));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/onboarding");
+  return { ok: true };
 }
