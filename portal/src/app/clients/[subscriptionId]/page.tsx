@@ -11,6 +11,7 @@ import { fmtDate, } from "@/lib/format";
 import { CommissionSection } from "./CommissionSection";
 import { NotesSection } from "./NotesSection";
 import { ImportedIntakeSection, OnboardingSection } from "./OnboardingSection";
+import { QuickbooksInviteSection } from "./QuickbooksInviteSection";
 import { MergeSection } from "./MergeSection";
 import { SuspensionSection } from "./SuspensionSection";
 import { PaymentReminderSection } from "./PaymentReminderSection";
@@ -206,6 +207,7 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
         {client && <RestartSection clientId={client.id} role={viewer.role} />}
         {client && <RetryChargeSection clientId={client.id} role={viewer.role} />}
         {client && <OnboardingSection clientId={client.id} role={viewer.role} />}
+        {client && can(viewer.role, "onboarding.confirm") && <QuickbooksInviteSection clientId={client.id} />}
         {client && <ImportedIntakeSection clientId={client.id} role={viewer.role} />}
         {client && <MergeSection clientId={client.id} role={viewer.role} />}
         {client && <NotesSection clientId={client.id} role={viewer.role} />}

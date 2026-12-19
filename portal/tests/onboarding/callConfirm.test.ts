@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { syncOnboardingCalls } from "@/onboarding/callSync";
 import { confirmCallHeld, markCallNoShow } from "@/onboarding/callOutcome";
-import { clientSentQuickbooksInvite, qbReminderDue, resolveQuickbooks, runQuickbooksReminders, sendQuickbooksInvite } from "@/onboarding/quickbooks";
+import { clientSentQuickbooksInvite, qbReminderDue, resolveQuickbooks, runQuickbooksReminders, sendQuickbooksInvite, sendQuickbooksInviteToClient } from "@/onboarding/quickbooks";
 import { dueCallReminders, runCallReminders } from "@/onboarding/callReminders";
 import { onboardingLink } from "@/onboarding/start";
 import { nextStep } from "@/domain/onboarding";
@@ -190,5 +190,24 @@ describe("QuickBooks invite", () => {
     expect(await sendQuickbooksInvite(id)).toBe("NONE");
     const token = onboardingLink(id).split("/onboard/")[1];
     expect((await clientSentQuickbooksInvite(token, now)).ok).toBe(false);
+  });
+});
+
+describe("QuickBooks invite request to any client", () => {
+  it("emails and texts an existing client, each click a new message; Admin and up only; needs the QuickBooks email set", async () => {
+    const clientId = (await get() && (await db.onboarding.findUniqueOrThrow({ where: { id } })).clientId);
+    as("VIEWER");
+    expect((await sendQuickbooksInviteToClient(clientId)).ok).toBe(false);
+    as("ADMIN");
+    const r = await sendQuickbooksInviteToClient(clientId);
+    expect(r).toEqual({ ok: true, sentTo: "jane@acme.co and +15555550100" });
+    const n = sent.list.find((x) => x.key.startsWith(`qbo-invite-request:${clientId}:`))!;
+    expect(n.subject).toMatch(/QuickBooks/);
+    expect(n.sms).toContain("books@book-clarity.test");
+    await sendQuickbooksInviteToClient(clientId);
+    expect(sent.list.filter((x) => x.key.startsWith("qbo-invite-request:"))).toHaveLength(2);
+    expect(await db.auditLog.count({ where: { action: "quickbooks_invite_requested" } })).toBe(2);
+    await db.setting.update({ where: { key: "onboarding" }, data: { value: { ghlCalendarId: CAL } } });
+    expect((await sendQuickbooksInviteToClient(clientId)).ok).toBe(false);
   });
 });

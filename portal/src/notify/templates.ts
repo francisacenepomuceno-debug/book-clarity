@@ -382,6 +382,18 @@ export const templates = {
     };
   },
 
+  quickbooksInviteRequest(i: { name: string; qbEmail: string }): Message {
+    return {
+      subject: "Please invite Book Clarity to your QuickBooks",
+      html: html([
+        `Hi ${esc(firstName(i.name))},`,
+        `To work in your books, we need you to invite Book Clarity to your QuickBooks Online as your accountant.`,
+        `In QuickBooks Online, go to <strong>Settings &rarr; Manage users &rarr; Accountant tab</strong>, enter <strong>${esc(i.qbEmail)}</strong> and send the invite. Once it's sent, just reply to this email to let us know and we'll accept it right away.`,
+      ]),
+      sms: sms(`Book Clarity: please invite ${i.qbEmail} as your accountant in QuickBooks Online (Settings > Manage users > Accountant), then reply to let us know.`),
+    };
+  },
+
   onboardingQuickbooksInvite(i: { name: string; qbEmail: string; url: string }): Message {
     return {
       subject: "One more step: invite Book Clarity to your QuickBooks",
