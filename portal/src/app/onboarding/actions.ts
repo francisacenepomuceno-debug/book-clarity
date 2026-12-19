@@ -5,7 +5,7 @@ import { resendIntakeToOffice } from "@/onboarding/steps";
 import { addToPipeline, completeStepManually } from "@/onboarding/manual";
 import { addClientFromStripe } from "@/onboarding/fromStripe";
 import { confirmCallHeld, markCallNoShow } from "@/onboarding/callOutcome";
-import { resolveQuickbooks } from "@/onboarding/quickbooks";
+import { resolveQuickbooks, sendQuickbooksInviteToClient } from "@/onboarding/quickbooks";
 import { resendOnboardingLink, startOnboarding, waiveOnboardingFee } from "@/onboarding/start";
 
 export type StartFormResult = { ok?: boolean; error?: string; url?: string };
@@ -95,4 +95,11 @@ export async function quickbooksAcceptedAction(_: StartFormResult, f: FormData):
 
 export async function quickbooksSkippedAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
   return done(await resolveQuickbooks(String(f.get("onboardingId") ?? ""), "SKIPPED"));
+}
+
+export async function sendQuickbooksInviteAction(_: StartFormResult & { sentTo?: string }, f: FormData): Promise<StartFormResult & { sentTo?: string }> {
+  const r = await sendQuickbooksInviteToClient(String(f.get("clientId") ?? ""));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/onboarding");
+  return { ok: true, sentTo: r.sentTo };
 }

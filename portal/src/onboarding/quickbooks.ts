@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
@@ -98,4 +99,25 @@ export async function resolveQuickbooks(onboardingId: string, kind: "ACCEPTED" |
   await writeAudit({ actorId: a.actor.id, action: kind === "ACCEPTED" ? "onboarding_quickbooks_accepted" : "onboarding_quickbooks_skipped", entity: "Onboarding", entityId: o.id, after: { kind } });
   await completeIfReady(o.id, now);
   return { ok: true };
+}
+
+/**
+ * Staff (Admin, Owner, Super Admin): emails and texts any client the QuickBooks accountant-invite request, outside
+ * the onboarding pipeline (for example a client who onboarded before this step existed). Each click sends a new
+ * message, so it doubles as a reminder. The client replies to the email once the invite is sent.
+ */
+export async function sendQuickbooksInviteToClient(clientId: string): Promise<ActionResult<{ sentTo: string }>> {
+  const a = await confirmer();
+  if ("error" in a) return { ok: false, error: a.error! };
+  const c = await db.client.findUnique({ where: { id: clientId } });
+  if (!c) return { ok: false, error: "Client not found." };
+  if (c.endedAt) return { ok: false, error: "This client has ended." };
+  if (!c.email && !c.phone) return { ok: false, error: "This client has no email or phone on file." };
+  const { quickbooksInviteEmail } = await getOnboardingSettings();
+  if (!quickbooksInviteEmail) return { ok: false, error: "Set the QuickBooks invite email first (Settings → Onboarding)." };
+  const t = templates.quickbooksInviteRequest({ name: c.name, qbEmail: quickbooksInviteEmail });
+  const r = await sendNotice({ key: `qbo-invite-request:${c.id}:${randomUUID()}`, kind: "qbo-invite-request", clientId: c.id, to: who(c), email: t, sms: t.sms });
+  if (r !== "SENT") return { ok: false, error: r === "SKIPPED" ? "Not sent: Client notices is off or GHL isn't connected (Launch page). See the Notification log." : "The message could not be sent. See the Notification log." };
+  await writeAudit({ actorId: a.actor.id, action: "quickbooks_invite_requested", entity: "Client", entityId: c.id, after: { to: [c.email, c.phone].filter(Boolean).join(" / ") } });
+  return { ok: true, sentTo: [c.email, c.phone].filter(Boolean).join(" and ") };
 }
