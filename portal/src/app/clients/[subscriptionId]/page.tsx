@@ -206,8 +206,8 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
         {client && <CancelSection clientId={client.id} role={viewer.role} />}
         {client && <RestartSection clientId={client.id} role={viewer.role} />}
         {client && <RetryChargeSection clientId={client.id} role={viewer.role} />}
-        {client && <OnboardingSection clientId={client.id} role={viewer.role} />}
         {client && can(viewer.role, "onboarding.confirm") && <QuickbooksInviteSection clientId={client.id} />}
+        {client && <OnboardingSection clientId={client.id} role={viewer.role} />}
         {client && <ImportedIntakeSection clientId={client.id} role={viewer.role} />}
         {client && <MergeSection clientId={client.id} role={viewer.role} />}
         {client && <NotesSection clientId={client.id} role={viewer.role} />}
