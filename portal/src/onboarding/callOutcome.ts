@@ -64,3 +64,21 @@ export async function markCallNoShow(onboardingId: string, now: Date = new Date(
   const sent = await sendNotice({ key: `onboarding-noshow:${o.id}:${count}`, kind: "onboarding-noshow", clientId: o.clientId, to: { name: o.client.name, email: o.client.email, phone: o.client.phone, ghlContactId: o.client.ghlContactId }, email: t, sms: t.sms });
   return { ok: true, noticeSent: sent === "SENT" };
 }
+
+/**
+ * Staff (Admin, Owner, Super Admin): records that the onboarding call took place for a client who is already Done but
+ * was never confirmed through the portal (finished by hand, or onboarded before the confirmation step existed).
+ * The portal cannot check the call itself, so this takes the staff member's word; the audit log keeps who said so.
+ */
+export async function recordCallHeldAfterTheFact(onboardingId: string, now: Date = new Date()): Promise<ActionResult> {
+  const a = await confirmer();
+  if ("error" in a) return { ok: false, error: a.error! };
+  const o = await db.onboarding.findUnique({ where: { id: onboardingId }, include: { client: true } });
+  if (!o) return { ok: false, error: "Onboarding not found." };
+  if (!o.completedAt) return { ok: false, error: "This onboarding isn't finished yet: use the call confirmation step in the pipeline." };
+  if (o.callHeldById) return { ok: false, error: "Someone already confirmed this call." };
+  const r = await db.onboarding.updateMany({ where: { id: o.id, callHeldById: null, completedAt: { not: null } }, data: { callHeldAt: o.callHeldAt ?? now, callHeldById: a.actor.id } });
+  if (r.count !== 1) return { ok: false, error: "Someone already confirmed this call." };
+  await writeAudit({ actorId: a.actor.id, action: "onboarding_call_held", entity: "Onboarding", entityId: o.id, after: { recordedAfterTheFact: true, callStartsAt: o.callStartsAt, callStatus: o.callStatus } });
+  return { ok: true };
+}

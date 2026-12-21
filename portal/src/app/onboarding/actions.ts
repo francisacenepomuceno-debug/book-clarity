@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { resendIntakeToOffice } from "@/onboarding/steps";
 import { addToPipeline, completeStepManually } from "@/onboarding/manual";
 import { addClientFromStripe } from "@/onboarding/fromStripe";
-import { confirmCallHeld, markCallNoShow } from "@/onboarding/callOutcome";
+import { confirmCallHeld, markCallNoShow, recordCallHeldAfterTheFact } from "@/onboarding/callOutcome";
 import { resolveQuickbooks, sendQuickbooksInviteToClient } from "@/onboarding/quickbooks";
 import { removeUnpaidOnboarding } from "@/onboarding/remove";
 import { resendOnboardingLink, startOnboarding, waiveOnboardingFee } from "@/onboarding/start";
@@ -84,6 +84,10 @@ const done = async (r: { ok: boolean; error?: string }): Promise<StartFormResult
 
 export async function callHeldAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
   return done(await confirmCallHeld(String(f.get("onboardingId") ?? "")));
+}
+
+export async function callHeldLateAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
+  return done(await recordCallHeldAfterTheFact(String(f.get("onboardingId") ?? "")));
 }
 
 export async function callNoShowAction(_: StartFormResult, f: FormData): Promise<StartFormResult> {
