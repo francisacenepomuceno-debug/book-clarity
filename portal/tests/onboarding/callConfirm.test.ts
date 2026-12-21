@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { syncOnboardingCalls } from "@/onboarding/callSync";
-import { confirmCallHeld, markCallNoShow } from "@/onboarding/callOutcome";
+import { confirmCallHeld, markCallNoShow, recordCallHeldAfterTheFact } from "@/onboarding/callOutcome";
 import { clientSentQuickbooksInvite, qbReminderDue, resolveQuickbooks, runQuickbooksReminders, sendQuickbooksInvite, sendQuickbooksInviteToClient } from "@/onboarding/quickbooks";
 import { dueCallReminders, runCallReminders } from "@/onboarding/callReminders";
 import { onboardingLink } from "@/onboarding/start";
@@ -237,5 +237,34 @@ describe("a client onboarded before the QuickBooks step (LEGACY)", () => {
     await sendQuickbooksInviteToClient(clientId);
     sent.list = [];
     expect(await runQuickbooksReminders(new Date(Date.now() + 10 * DAY))).toBe(0);
+  });
+});
+
+describe("recording a call as held after the fact", () => {
+  const finishByHand = () => db.onboarding.update({ where: { id }, data: { callBookedAt: now, callStatus: "cancelled", quickbooksDoneAt: now, quickbooksDoneKind: "ACCEPTED", completedAt: now } });
+
+  it("logs who confirmed it for a Done client nobody confirmed; Admin and up; only once", async () => {
+    await finishByHand();
+    as("VIEWER");
+    expect((await recordCallHeldAfterTheFact(id, now)).ok).toBe(false);
+    as("ADMIN");
+    expect((await recordCallHeldAfterTheFact(id, now)).ok).toBe(true);
+    const o = await get();
+    expect(o.callHeldAt).not.toBeNull();
+    expect(o.callHeldById).toBe("u1");
+    expect(o.completedAt).not.toBeNull();
+    const log = await db.auditLog.findMany({ where: { action: "onboarding_call_held", entityId: id } });
+    expect(log).toHaveLength(1);
+    expect((log[0].after as { recordedAfterTheFact?: boolean }).recordedAfterTheFact).toBe(true);
+    expect((await recordCallHeldAfterTheFact(id, now)).ok).toBe(false);
+  });
+
+  it("keeps an earlier held date and refuses an onboarding that isn't finished", async () => {
+    expect((await recordCallHeldAfterTheFact(id, now)).ok).toBe(false);
+    const earlier = new Date("2026-12-01T10:00:00Z");
+    await finishByHand();
+    await db.onboarding.update({ where: { id }, data: { callHeldAt: earlier } });
+    expect((await recordCallHeldAfterTheFact(id, now)).ok).toBe(true);
+    expect((await get()).callHeldAt?.getTime()).toBe(earlier.getTime());
   });
 });

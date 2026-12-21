@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { startOnboardingAction, removeOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction, addFromStripeAction, callHeldAction, callNoShowAction, quickbooksAcceptedAction, quickbooksSkippedAction } from "./actions";
+import { startOnboardingAction, removeOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction, addFromStripeAction, callHeldAction, callHeldLateAction, callNoShowAction, quickbooksAcceptedAction, quickbooksSkippedAction } from "./actions";
 
 export type AceBatchOption = { id: string; label: string; packages: { id: string; name: string; open: number }[] };
 
@@ -118,8 +118,9 @@ export function AddFromStripeForm() {
 }
 
 type Confirm = { label: string; action: (s: StartFormResult, f: FormData) => Promise<StartFormResult>; ask: string; secondary?: boolean };
-const CONFIRMS: Record<"held" | "noshow" | "accepted" | "skipped", Confirm> = {
+const CONFIRMS: Record<"held" | "heldlate" | "noshow" | "accepted" | "skipped", Confirm> = {
   held: { label: "Call took place", action: callHeldAction, ask: "Confirm the onboarding call took place?" },
+  heldlate: { label: "Record: call took place", action: callHeldLateAction, secondary: true, ask: "Record that this client's onboarding call took place? The portal can't check this itself: it will log that you confirmed it." },
   noshow: { label: "No show", action: callNoShowAction, secondary: true, ask: "Mark this client as a no-show? They'll be emailed and texted a link to reschedule right away." },
   accepted: { label: "Invite accepted", action: quickbooksAcceptedAction, ask: "Confirm you accepted this client's QuickBooks invite (in QuickBooks Online)?" },
   skipped: { label: "Skip (not on QuickBooks)", action: quickbooksSkippedAction, secondary: true, ask: "Skip the QuickBooks invite for this client? Use this when they aren't on QuickBooks." },

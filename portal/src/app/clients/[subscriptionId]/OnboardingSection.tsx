@@ -62,6 +62,12 @@ export async function OnboardingSection({ clientId, role }: { clientId: string; 
         {o.feePaidAt && <> · Onboarding fee paid {fmtDate(o.feePaidAt)}</>}
         {o.quickbooks && <> · QuickBooks: {o.quickbooks}</>}
       </p>
+      {o.completedAt && !o.callHeldById && can(role, "onboarding.confirm") && (
+        <div>
+          <p className="muted">Nobody has confirmed through the portal that this client's onboarding call took place.</p>
+          <ConfirmButton onboardingId={o.id} kind="heldlate" />
+        </div>
+      )}
       {o.quickbooksDoneKind === "LEGACY" && can(role, "onboarding.confirm") && (
         <div>
           <ConfirmButton onboardingId={o.id} kind="accepted" />
