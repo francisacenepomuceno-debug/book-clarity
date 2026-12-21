@@ -211,3 +211,31 @@ describe("QuickBooks invite request to any client", () => {
     expect((await sendQuickbooksInviteToClient(clientId)).ok).toBe(false);
   });
 });
+
+describe("a client onboarded before the QuickBooks step (LEGACY)", () => {
+  const legacy = async () => {
+    await db.onboarding.update({ where: { id }, data: { callBookedAt: now, callHeldAt: now, quickbooksDoneAt: now, quickbooksDoneKind: "LEGACY", completedAt: now } });
+    return (await get()).clientId;
+  };
+
+  it("remembers the invite request, then lets staff record that it was accepted (and stays done)", async () => {
+    const clientId = await legacy();
+    expect((await get()).quickbooksInviteEmailedAt).toBeNull();
+    expect((await sendQuickbooksInviteToClient(clientId)).ok).toBe(true);
+    expect((await get()).quickbooksInviteEmailedAt).not.toBeNull();
+    expect((await resolveQuickbooks(id, "ACCEPTED", now)).ok).toBe(true);
+    const o = await get();
+    expect(o).toMatchObject({ quickbooksDoneKind: "ACCEPTED" });
+    expect(o.completedAt).not.toBeNull();
+    expect(await db.auditLog.count({ where: { action: "onboarding_quickbooks_accepted", entityId: id } })).toBe(1);
+    // Once recorded, it can't be changed again.
+    expect((await resolveQuickbooks(id, "SKIPPED", now)).ok).toBe(false);
+  });
+
+  it("sends no reminders for it", async () => {
+    const clientId = await legacy();
+    await sendQuickbooksInviteToClient(clientId);
+    sent.list = [];
+    expect(await runQuickbooksReminders(new Date(Date.now() + 10 * DAY))).toBe(0);
+  });
+});
