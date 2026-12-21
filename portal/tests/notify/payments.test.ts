@@ -70,7 +70,7 @@ describe("payment reminders", () => {
   });
 
   it("ACE-prepaid and ended clients get nothing", async () => {
-    await db.client.update({ where: { id: clientId }, data: { acePrepaidUntil: new Date(now.getTime() + 30 * DAY) } });
+    await db.client.update({ where: { id: clientId }, data: { acePrepaidUntil: new Date(Date.now() + 30 * DAY) } });
     const inv = await failedInvoice(3);
     await onPaymentFailedNotice(inv.id);
     await runPaymentReminders(now);

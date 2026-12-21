@@ -93,8 +93,10 @@ export async function resolveQuickbooks(onboardingId: string, kind: "ACCEPTED" |
   if (!o) return { ok: false, error: "Onboarding not found." };
   if (o.client.endedAt) return { ok: false, error: "This client has ended." };
   if (!o.callBookedAt) return { ok: false, error: "The client hasn't booked their onboarding call yet." };
-  if (o.quickbooksDoneAt) return { ok: false, error: "This step is already done." };
-  const r = await db.onboarding.updateMany({ where: { id: o.id, quickbooksDoneAt: null }, data: { quickbooksDoneAt: now, quickbooksDoneKind: kind, quickbooksDoneById: a.actor.id, lastProgressAt: now } });
+  // A client who onboarded before this step existed is marked LEGACY (done without a request): staff can still record the real outcome.
+  const legacy = o.quickbooksDoneKind === "LEGACY";
+  if (o.quickbooksDoneAt && !legacy) return { ok: false, error: "This step is already done." };
+  const r = await db.onboarding.updateMany({ where: { id: o.id, OR: [{ quickbooksDoneAt: null }, { quickbooksDoneKind: "LEGACY" }] }, data: { quickbooksDoneAt: now, quickbooksDoneKind: kind, quickbooksDoneById: a.actor.id, lastProgressAt: now } });
   if (r.count !== 1) return { ok: false, error: "This step is already done." };
   await writeAudit({ actorId: a.actor.id, action: kind === "ACCEPTED" ? "onboarding_quickbooks_accepted" : "onboarding_quickbooks_skipped", entity: "Onboarding", entityId: o.id, after: { kind } });
   await completeIfReady(o.id, now);
@@ -118,6 +120,8 @@ export async function sendQuickbooksInviteToClient(clientId: string): Promise<Ac
   const t = templates.quickbooksInviteRequest({ name: c.name, qbEmail: quickbooksInviteEmail });
   const r = await sendNotice({ key: `qbo-invite-request:${c.id}:${randomUUID()}`, kind: "qbo-invite-request", clientId: c.id, to: who(c), email: t, sms: t.sms });
   if (r !== "SENT") return { ok: false, error: r === "SKIPPED" ? "Not sent: Client notices is off or GHL isn't connected (Launch page). See the Notification log." : "The message could not be sent. See the Notification log." };
+  // Remember the request on the client's onboarding (if any) so the Onboarding section can say it is waiting for the client.
+  await db.onboarding.updateMany({ where: { clientId: c.id, quickbooksInviteEmailedAt: null }, data: { quickbooksInviteEmailedAt: new Date() } });
   await writeAudit({ actorId: a.actor.id, action: "quickbooks_invite_requested", entity: "Client", entityId: c.id, after: { to: [c.email, c.phone].filter(Boolean).join(" / ") } });
   return { ok: true, sentTo: [c.email, c.phone].filter(Boolean).join(" and ") };
 }

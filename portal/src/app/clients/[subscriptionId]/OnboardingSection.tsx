@@ -3,7 +3,7 @@ import { can } from "@/auth/permissions";
 import { db } from "@/lib/db";
 import { nextStep, stepLabel } from "@/domain/onboarding";
 import { SendIntakeButton } from "./SendIntakeButton";
-import { AddToPipelineButton, MarkStepDoneButton } from "@/app/onboarding/Forms";
+import { AddToPipelineButton, ConfirmButton, MarkStepDoneButton } from "@/app/onboarding/Forms";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 
 /** Intake answers imported from the GHL intake spreadsheet (kept on the client, apart from onboarding). */
@@ -58,10 +58,16 @@ export async function OnboardingSection({ clientId, role }: { clientId: string; 
         {o.signedAt && <> · Agreement signed {fmtDate(o.signedAt)} by {o.signerName}{o.countersignedAt ? ", countersigned" : ", awaiting countersignature"}{can(role, "ace.manage") && <> (<a href={`/contracts/${o.id}`}>view</a>{o.countersignedAt && <> · <a href={`/contracts/${o.id}/pdf`}>download PDF</a></>})</>}</>}
         {o.callHeldAt && (o.quickbooksDoneKind === "LEGACY" ? <> · Call booked {fmtDate(o.callHeldAt)}</> : <> · Call confirmed {fmtDate(o.callHeldAt)}</>)}
         {o.noShowCount > 0 && <> · Missed the call {o.noShowCount === 1 ? "once" : `${o.noShowCount} times`}</>}
-        {o.quickbooksDoneAt ? <> · QuickBooks invite {o.quickbooksDoneKind === "SKIPPED" ? "skipped" : o.quickbooksDoneKind === "LEGACY" ? "not requested yet (onboarded before this step)" : `accepted ${fmtDate(o.quickbooksDoneAt)}`}</> : o.quickbooksInviteSentAt ? <> · QuickBooks invite: client says it's sent, waiting for us to accept it</> : o.quickbooksInviteEmailedAt ? <> · QuickBooks invite: asked, waiting for the client</> : null}
+        {o.quickbooksDoneAt ? <> · QuickBooks invite {o.quickbooksDoneKind === "SKIPPED" ? "skipped" : o.quickbooksDoneKind === "LEGACY" ? (o.quickbooksInviteEmailedAt ? `requested ${fmtDate(o.quickbooksInviteEmailedAt)}, waiting for the client; once you accept it in QuickBooks, click "Invite accepted" below` : "not requested yet (onboarded before this step)") : `accepted ${fmtDate(o.quickbooksDoneAt)}`}</> : o.quickbooksInviteSentAt ? <> · QuickBooks invite: client says it's sent, waiting for us to accept it</> : o.quickbooksInviteEmailedAt ? <> · QuickBooks invite: asked, waiting for the client</> : null}
         {o.feePaidAt && <> · Onboarding fee paid {fmtDate(o.feePaidAt)}</>}
         {o.quickbooks && <> · QuickBooks: {o.quickbooks}</>}
       </p>
+      {o.quickbooksDoneKind === "LEGACY" && can(role, "onboarding.confirm") && (
+        <div>
+          <ConfirmButton onboardingId={o.id} kind="accepted" />
+          <ConfirmButton onboardingId={o.id} kind="skipped" />
+        </div>
+      )}
       {owner && step !== "done" && step !== "held" && step !== "quickbooks" && (
         <div>
           <p className="muted">{o.addedManually ? "Added by hand. " : ""}Handled outside the portal? Mark the current step done.</p>
