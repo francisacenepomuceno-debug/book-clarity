@@ -7,7 +7,7 @@ const ghl = vi.hoisted(() => ({
   configured: true,
   upsert: vi.fn(async () => "ct_1"),
   send: vi.fn(async () => "msg"),
-  ensure: vi.fn(async () => undefined),
+  ensure: vi.fn(async (id: string) => id),
 }));
 vi.mock("@/ghl/client", () => ({
   ghlConfigured: () => ghl.configured,
@@ -33,11 +33,21 @@ beforeEach(async () => {
   ghl.configured = true;
   ghl.upsert.mockReset().mockResolvedValue("ct_1");
   ghl.send.mockReset().mockResolvedValue("msg");
-  ghl.ensure.mockReset().mockResolvedValue(undefined);
+  ghl.ensure.mockReset().mockImplementation(async (id: string) => id);
   clientId = (await db.client.create({ data: { name: "Acme", email: "a@acme.test" } })).id;
 });
 
 describe("sendNotice", () => {
+  it("uses the contact that already has the email when GHL won't duplicate it, and remembers that contact", async () => {
+    await db.client.update({ where: { id: clientId }, data: { ghlContactId: "ct_info" } });
+    ghl.send.mockRejectedValueOnce(new Error('GHL (400): {"canonicalCode":"CONVERSATIONS_MSG_INVALID_EMAILTO"}'));
+    ghl.ensure.mockResolvedValue("ct_owner");
+    expect(await sendNotice(notice({ to: { name: "Acme", email: "a@acme.test", phone: "+15550000000", ghlContactId: "ct_info" } }))).toBe("SENT");
+    expect(ghl.send).toHaveBeenCalledWith(expect.objectContaining({ contactId: "ct_owner", type: "Email", emailTo: "a@acme.test" }));
+    expect(ghl.send).toHaveBeenCalledWith(expect.objectContaining({ contactId: "ct_owner", type: "SMS" }));
+    expect((await db.client.findUnique({ where: { id: clientId } }))?.ghlContactId).toBe("ct_owner");
+  });
+
   it("adds the portal's email to the GHL contact and retries when GHL says it isn't on the contact", async () => {
     ghl.send.mockRejectedValueOnce(new Error('GHL /conversations/messages failed (400): {"canonicalCode":"CONVERSATIONS_MSG_INVALID_EMAILTO"}'));
     expect(await sendNotice(notice({ to: { name: "Acme", email: "a@acme.test" }, sms: undefined }))).toBe("SENT");

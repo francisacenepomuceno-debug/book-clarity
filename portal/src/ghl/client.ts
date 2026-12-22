@@ -88,16 +88,17 @@ export async function ghlUpsertContact(
 }
 
 /**
- * Makes sure an email address is one of the contact's emails (GHL only accepts an `emailTo` that is on the contact).
- * If it isn't, it's added as an additional email; the contact's primary email and its other emails are left as they are.
+ * Returns the id of the contact to email an address through. GHL only accepts an `emailTo` that is on the contact, so:
+ * if the address is already one of this contact's emails, it's this contact; otherwise it is added as an additional
+ * email. If another contact in the location already has that address (GHL refuses duplicates), that contact is used.
  */
-export async function ghlEnsureContactEmail(contactId: string, email: string, f: typeof fetch = fetch): Promise<void> {
+export async function ghlEnsureContactEmail(contactId: string, email: string, f: typeof fetch = fetch): Promise<string> {
   const r = await get<{ contact?: { email?: string | null; additionalEmails?: unknown } }>(`/contacts/${encodeURIComponent(contactId)}`, f);
   const want = email.trim().toLowerCase();
   const extra = Array.isArray(r.contact?.additionalEmails)
     ? (r.contact!.additionalEmails as unknown[]).map((e) => (typeof e === "string" ? e : (e as { email?: string } | null)?.email)).filter((e): e is string => !!e)
     : [];
-  if ([r.contact?.email, ...extra].some((e) => e?.trim().toLowerCase() === want)) return;
+  if ([r.contact?.email, ...extra].some((e) => e?.trim().toLowerCase() === want)) return contactId;
   const res = await f(`${BASE}/contacts/${encodeURIComponent(contactId)}`, {
     method: "PUT",
     headers: { Authorization: `Bearer ${ghlToken()}`, Version: VERSION, "Content-Type": "application/json", Accept: "application/json" },
@@ -107,8 +108,12 @@ export async function ghlEnsureContactEmail(contactId: string, email: string, f:
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
+    // Another contact already has this address: that is the contact to use.
+    const owner = /duplicated contacts/i.test(text) ? /"contactId"\s*:\s*"([A-Za-z0-9]+)"/.exec(text)?.[1] : undefined;
+    if (owner && owner !== contactId) return owner;
     throw new GhlError(res.status, `GHL /contacts update failed (${res.status}): ${text.slice(0, 300)}`);
   }
+  return contactId;
 }
 
 /** Sends an email or SMS to a contact through GHL Conversations; returns the message id. */

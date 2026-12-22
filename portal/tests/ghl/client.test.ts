@@ -45,13 +45,19 @@ describe("GHL client", () => {
 
   it("adds an email to the contact only when it isn't already one of its emails", async () => {
     const f = vi.fn(async (_u: string, init?: RequestInit) => (init?.method === "PUT" ? ok({}) : ok({ contact: { email: "info@client.test", additionalEmails: ["old@client.test"] } })));
-    await ghlEnsureContactEmail("ct_1", "Owner@client.test", f as unknown as typeof fetch);
+    expect(await ghlEnsureContactEmail("ct_1", "Owner@client.test", f as unknown as typeof fetch)).toBe("ct_1");
     const put = f.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "PUT")!;
     expect(String(put[0])).toBe("https://services.leadconnectorhq.com/contacts/ct_1");
     expect(JSON.parse(String((put[1] as RequestInit).body))).toEqual({ additionalEmails: [{ email: "old@client.test" }, { email: "Owner@client.test" }] });
     const g = vi.fn(async () => ok({ contact: { email: "Owner@client.test" } }));
     await ghlEnsureContactEmail("ct_1", "owner@client.test", g as unknown as typeof fetch);
     expect(g).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the other contact when GHL says it already has that email", async () => {
+    const dup = '{"statusCode":400,"message":"This location does not allow duplicated contacts.","meta":{"contactName":"Acme","contactId":"otzOwner123","matchingField":"additionalEmail"}}';
+    const f = vi.fn(async (_u: string, init?: RequestInit) => (init?.method === "PUT" ? new Response(dup, { status: 400 }) : ok({ contact: { email: "info@client.test" } })));
+    expect(await ghlEnsureContactEmail("ct_1", "owner@client.test", f as unknown as typeof fetch)).toBe("otzOwner123");
   });
 
   it("throws GhlError with the HTTP status", async () => {
