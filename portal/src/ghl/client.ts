@@ -89,13 +89,15 @@ export async function ghlUpsertContact(
 
 /** Sends an email or SMS to a contact through GHL Conversations; returns the message id. */
 export async function ghlSendMessage(
-  i: { contactId: string; type: "Email" | "SMS"; subject?: string; html?: string; message?: string },
+  i: { contactId: string; type: "Email" | "SMS"; subject?: string; html?: string; message?: string; emailTo?: string },
   f: typeof fetch = fetch,
 ): Promise<string> {
   const body: Record<string, string> = { type: i.type, contactId: i.contactId };
   if (i.type === "Email") {
     body.subject = i.subject ?? "";
     body.html = i.html ?? "";
+    // Without this GHL uses the contact's primary email, which can differ from the address we have on file.
+    if (i.emailTo) body.emailTo = i.emailTo;
   } else {
     body.message = i.message ?? "";
   }

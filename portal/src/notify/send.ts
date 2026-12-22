@@ -95,7 +95,7 @@ async function sendNoticeInner(n: Notice): Promise<SendResult> {
   const errors: string[] = [];
   for (const ch of channels) {
     try {
-      if (ch === "email") await ghlSendMessage({ contactId, type: "Email", subject: n.email!.subject, html: withLogo(n.email!.html) });
+      if (ch === "email") await ghlSendMessage({ contactId, type: "Email", subject: n.email!.subject, html: withLogo(n.email!.html), emailTo: n.to.email ?? undefined });
       else await ghlSendMessage({ contactId, type: "SMS", message: n.sms! });
       ok.push(ch);
     } catch (e) {
