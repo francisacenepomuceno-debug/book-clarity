@@ -37,6 +37,12 @@ describe("GHL client", () => {
     expect(JSON.parse(String(init.body))).toEqual({ type: "SMS", contactId: "ct_1", message: "Hi" });
   });
 
+  it("can address an email to a specific address, not the contact's primary one", async () => {
+    const f = vi.fn(async () => ok({ messageId: "msg_2" }));
+    await ghlSendMessage({ contactId: "ct_1", type: "Email", subject: "S", html: "<p>H</p>", emailTo: "owner@client.test" }, f as unknown as typeof fetch);
+    expect(JSON.parse(String((f.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ type: "Email", contactId: "ct_1", subject: "S", html: "<p>H</p>", emailTo: "owner@client.test" });
+  });
+
   it("throws GhlError with the HTTP status", async () => {
     const f = vi.fn(async () => new Response("bad", { status: 422 }));
     await expect(ghlSendMessage({ contactId: "x", type: "Email", subject: "s", html: "h" }, f as unknown as typeof fetch)).rejects.toMatchObject({ status: 422 });

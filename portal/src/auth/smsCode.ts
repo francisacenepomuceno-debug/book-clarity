@@ -70,6 +70,7 @@ async function sendThroughGhl(i: Parameters<CodeSender>[0]): Promise<void> {
     await ghlSendMessage({
       contactId,
       type: "Email",
+      emailTo: i.email,
       subject: `Your Book Clarity sign-in code: ${i.code}`,
       html: withLogo(`<p>Your Book Clarity portal sign-in code is:</p><p style="font-size:24px;font-weight:700;letter-spacing:4px">${i.code}</p><p>It expires in ${CODE_MINUTES} minutes. Never share it. If you didn't try to sign in, ignore this email.</p>`),
     });

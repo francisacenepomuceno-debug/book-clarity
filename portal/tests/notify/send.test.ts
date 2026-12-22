@@ -35,6 +35,13 @@ beforeEach(async () => {
 });
 
 describe("sendNotice", () => {
+  it("addresses the email to the portal's email even when the GHL contact was matched earlier", async () => {
+    await db.client.update({ where: { id: clientId }, data: { ghlContactId: "ct_existing" } });
+    expect(await sendNotice(notice({ to: { name: "Acme", email: "a@acme.test", phone: "+15550000000", ghlContactId: "ct_existing" } }))).toBe("SENT");
+    expect(ghl.send).toHaveBeenCalledWith(expect.objectContaining({ contactId: "ct_existing", type: "Email", emailTo: "a@acme.test" }));
+    expect(ghl.send).toHaveBeenCalledWith(expect.objectContaining({ type: "SMS" }));
+  });
+
   it("sends email and SMS once per key and remembers the GHL contact", async () => {
     expect(await sendNotice(notice())).toBe("SENT");
     expect(ghl.send).toHaveBeenCalledTimes(2);
