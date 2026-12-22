@@ -95,7 +95,7 @@ async function sendNoticeInner(n: Notice): Promise<SendResult> {
   const errors: string[] = [];
   for (const ch of channels) {
     try {
-      if (ch === "email") await sendEmail(contactId, n);
+      if (ch === "email") contactId = await sendEmail(contactId, n);
       else await ghlSendMessage({ contactId, type: "SMS", message: n.sms! });
       ok.push(ch);
     } catch (e) {
@@ -113,15 +113,19 @@ async function sendNoticeInner(n: Notice): Promise<SendResult> {
 
 /**
  * Emails the address the portal has on file. GHL only accepts an address that is on the contact, so when the contact
- * was matched earlier under a different primary email, the portal's address is added to it and the send is retried.
+ * was matched earlier under a different primary email, the portal's address is added to it (or, if another contact
+ * already has that address, that contact is used and remembered) and the send is retried. Returns the contact used.
  */
-async function sendEmail(contactId: string, n: Notice): Promise<void> {
-  const msg = { contactId, type: "Email" as const, subject: n.email!.subject, html: withLogo(n.email!.html), emailTo: n.to.email ?? undefined };
+async function sendEmail(contactId: string, n: Notice): Promise<string> {
+  const msg = (id: string) => ({ contactId: id, type: "Email" as const, subject: n.email!.subject, html: withLogo(n.email!.html), emailTo: n.to.email ?? undefined });
   try {
-    await ghlSendMessage(msg);
+    await ghlSendMessage(msg(contactId));
+    return contactId;
   } catch (e) {
     if (!n.to.email || !/INVALID_EMAILTO|emailTo is not under/i.test((e as Error).message)) throw e;
-    await ghlEnsureContactEmail(contactId, n.to.email);
-    await ghlSendMessage(msg);
+    const id = await ghlEnsureContactEmail(contactId, n.to.email);
+    await ghlSendMessage(msg(id));
+    if (id !== contactId && n.clientId) await db.client.updateMany({ where: { id: n.clientId }, data: { ghlContactId: id } });
+    return id;
   }
 }
