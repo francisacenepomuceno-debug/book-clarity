@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { ghlConfigured, ghlSendMessage, ghlUpsertContact } from "@/ghl/client";
+import { ghlConfigured, ghlEnsureContactEmail, ghlSendMessage, ghlUpsertContact } from "@/ghl/client";
 import { looksLikeName } from "@/notify/templates";
 import { noticesOn } from "@/settings/launch";
 import { withLogo } from "./brand";
@@ -95,7 +95,7 @@ async function sendNoticeInner(n: Notice): Promise<SendResult> {
   const errors: string[] = [];
   for (const ch of channels) {
     try {
-      if (ch === "email") await ghlSendMessage({ contactId, type: "Email", subject: n.email!.subject, html: withLogo(n.email!.html), emailTo: n.to.email ?? undefined });
+      if (ch === "email") await sendEmail(contactId, n);
       else await ghlSendMessage({ contactId, type: "SMS", message: n.sms! });
       ok.push(ch);
     } catch (e) {
@@ -109,4 +109,19 @@ async function sendNoticeInner(n: Notice): Promise<SendResult> {
   console.error(`[notify] ${n.key} failed:`, errors.join("; "));
   await finish("FAILED", { error: errors.join("; ").slice(0, 500), channels: channels.join(",") });
   return "FAILED";
+}
+
+/**
+ * Emails the address the portal has on file. GHL only accepts an address that is on the contact, so when the contact
+ * was matched earlier under a different primary email, the portal's address is added to it and the send is retried.
+ */
+async function sendEmail(contactId: string, n: Notice): Promise<void> {
+  const msg = { contactId, type: "Email" as const, subject: n.email!.subject, html: withLogo(n.email!.html), emailTo: n.to.email ?? undefined };
+  try {
+    await ghlSendMessage(msg);
+  } catch (e) {
+    if (!n.to.email || !/INVALID_EMAILTO|emailTo is not under/i.test((e as Error).message)) throw e;
+    await ghlEnsureContactEmail(contactId, n.to.email);
+    await ghlSendMessage(msg);
+  }
 }

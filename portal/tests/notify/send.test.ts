@@ -7,11 +7,13 @@ const ghl = vi.hoisted(() => ({
   configured: true,
   upsert: vi.fn(async () => "ct_1"),
   send: vi.fn(async () => "msg"),
+  ensure: vi.fn(async () => undefined),
 }));
 vi.mock("@/ghl/client", () => ({
   ghlConfigured: () => ghl.configured,
   ghlUpsertContact: ghl.upsert,
   ghlSendMessage: ghl.send,
+  ghlEnsureContactEmail: ghl.ensure,
   GhlError: class extends Error {},
 }));
 
@@ -31,10 +33,25 @@ beforeEach(async () => {
   ghl.configured = true;
   ghl.upsert.mockReset().mockResolvedValue("ct_1");
   ghl.send.mockReset().mockResolvedValue("msg");
+  ghl.ensure.mockReset().mockResolvedValue(undefined);
   clientId = (await db.client.create({ data: { name: "Acme", email: "a@acme.test" } })).id;
 });
 
 describe("sendNotice", () => {
+  it("adds the portal's email to the GHL contact and retries when GHL says it isn't on the contact", async () => {
+    ghl.send.mockRejectedValueOnce(new Error('GHL /conversations/messages failed (400): {"canonicalCode":"CONVERSATIONS_MSG_INVALID_EMAILTO"}'));
+    expect(await sendNotice(notice({ to: { name: "Acme", email: "a@acme.test" }, sms: undefined }))).toBe("SENT");
+    expect(ghl.ensure).toHaveBeenCalledWith("ct_1", "a@acme.test");
+    expect(ghl.send).toHaveBeenCalledTimes(2);
+    expect(ghl.send).toHaveBeenLastCalledWith(expect.objectContaining({ type: "Email", emailTo: "a@acme.test" }));
+  });
+
+  it("doesn't retry other GHL errors", async () => {
+    ghl.send.mockRejectedValue(new Error("GHL /conversations/messages failed (500): boom"));
+    expect(await sendNotice(notice({ sms: undefined }))).toBe("FAILED");
+    expect(ghl.ensure).not.toHaveBeenCalled();
+  });
+
   it("addresses the email to the portal's email even when the GHL contact was matched earlier", async () => {
     await db.client.update({ where: { id: clientId }, data: { ghlContactId: "ct_existing" } });
     expect(await sendNotice(notice({ to: { name: "Acme", email: "a@acme.test", phone: "+15550000000", ghlContactId: "ct_existing" } }))).toBe("SENT");

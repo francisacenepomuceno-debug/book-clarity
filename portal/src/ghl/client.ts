@@ -87,6 +87,29 @@ export async function ghlUpsertContact(
   return r.contact.id;
 }
 
+/**
+ * Makes sure an email address is one of the contact's emails (GHL only accepts an `emailTo` that is on the contact).
+ * If it isn't, it's added as an additional email; the contact's primary email and its other emails are left as they are.
+ */
+export async function ghlEnsureContactEmail(contactId: string, email: string, f: typeof fetch = fetch): Promise<void> {
+  const r = await get<{ contact?: { email?: string | null; additionalEmails?: unknown } }>(`/contacts/${encodeURIComponent(contactId)}`, f);
+  const want = email.trim().toLowerCase();
+  const extra = Array.isArray(r.contact?.additionalEmails)
+    ? (r.contact!.additionalEmails as unknown[]).map((e) => (typeof e === "string" ? e : (e as { email?: string } | null)?.email)).filter((e): e is string => !!e)
+    : [];
+  if ([r.contact?.email, ...extra].some((e) => e?.trim().toLowerCase() === want)) return;
+  const res = await f(`${BASE}/contacts/${encodeURIComponent(contactId)}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${ghlToken()}`, Version: VERSION, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ additionalEmails: [...extra, email.trim()] }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new GhlError(res.status, `GHL /contacts update failed (${res.status}): ${text.slice(0, 300)}`);
+  }
+}
+
 /** Sends an email or SMS to a contact through GHL Conversations; returns the message id. */
 export async function ghlSendMessage(
   i: { contactId: string; type: "Email" | "SMS"; subject?: string; html?: string; message?: string; emailTo?: string },
