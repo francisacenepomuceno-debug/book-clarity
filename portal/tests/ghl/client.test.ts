@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GhlError, ghlConfigured, ghlSendMessage, ghlUpsertContact } from "@/ghl/client";
+import { GhlError, ghlConfigured, ghlEnsureContactEmail, ghlSendMessage, ghlUpsertContact } from "@/ghl/client";
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 
@@ -41,6 +41,17 @@ describe("GHL client", () => {
     const f = vi.fn(async () => ok({ messageId: "msg_2" }));
     await ghlSendMessage({ contactId: "ct_1", type: "Email", subject: "S", html: "<p>H</p>", emailTo: "owner@client.test" }, f as unknown as typeof fetch);
     expect(JSON.parse(String((f.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ type: "Email", contactId: "ct_1", subject: "S", html: "<p>H</p>", emailTo: "owner@client.test" });
+  });
+
+  it("adds an email to the contact only when it isn't already one of its emails", async () => {
+    const f = vi.fn(async (_u: string, init?: RequestInit) => (init?.method === "PUT" ? ok({}) : ok({ contact: { email: "info@client.test", additionalEmails: ["old@client.test"] } })));
+    await ghlEnsureContactEmail("ct_1", "Owner@client.test", f as unknown as typeof fetch);
+    const put = f.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "PUT")!;
+    expect(String(put[0])).toBe("https://services.leadconnectorhq.com/contacts/ct_1");
+    expect(JSON.parse(String((put[1] as RequestInit).body))).toEqual({ additionalEmails: ["old@client.test", "Owner@client.test"] });
+    const g = vi.fn(async () => ok({ contact: { email: "Owner@client.test" } }));
+    await ghlEnsureContactEmail("ct_1", "owner@client.test", g as unknown as typeof fetch);
+    expect(g).toHaveBeenCalledTimes(1);
   });
 
   it("throws GhlError with the HTTP status", async () => {

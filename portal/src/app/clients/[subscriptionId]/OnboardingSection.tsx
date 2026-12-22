@@ -69,9 +69,9 @@ export async function OnboardingSection({ clientId, role }: { clientId: string; 
           <ConfirmButton onboardingId={o.id} kind="noshow" />
         </div>
       )}
-      {can(role, "onboarding.confirm") && step === "call" && o.callEventId && !o.callHeldById && (
+      {can(role, "onboarding.confirm") && step === "call" && !o.callHeldById && (
         <div>
-          <p className="muted">A call was scheduled but didn't go through? "No show" emails and texts the client a link to reschedule right away.</p>
+          <p className="muted">Was a call scheduled that didn't go through (including one booked outside the portal)? "No show" emails and texts the client a link to reschedule right away.</p>
           <ConfirmButton onboardingId={o.id} kind="noshow" />
         </div>
       )}
