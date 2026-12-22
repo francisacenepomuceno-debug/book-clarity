@@ -13,6 +13,7 @@ import { templates } from "@/notify/templates";
 import { planCardFeeLines } from "@/billing/pricing";
 import type { ActionResult } from "@/billing/discounts";
 import { activeSubscriptionsOnPackage } from "@/clients/subscriptions";
+import { existingClientsOn } from "@/settings/priceChange";
 
 const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
 const DAY = 86400_000;
@@ -191,7 +192,8 @@ async function processClient(change: PriceChange & { package: { name: string } }
 /**
  * Daily: runs every price change in progress.
  * - On the start date the package itself switches (list price and Stripe price), so new clients get the new price.
- * - Current clients are noticed 30 days before their first new-price bill and moved just before it.
+ * - Current clients are noticed 30 days before their first new-price bill and moved just before it, but only when an
+ *   Owner has turned that on (Settings → Packages); until then current clients are neither emailed nor moved.
  */
 export async function runPriceChanges(now: Date = new Date()) {
   const changes = await db.priceChange.findMany({
@@ -201,6 +203,7 @@ export async function runPriceChanges(now: Date = new Date()) {
   const counts = { switched: 0, noticed: 0, moved: 0, failed: 0 };
   if (!changes.length) return counts;
   const stripe = getStripe();
+  const reachExisting = await existingClientsOn();
   for (const change of changes) {
     if (!change.packageSwitchedAt && now >= change.effectiveAt) {
       const before = change.package;
@@ -209,6 +212,8 @@ export async function runPriceChanges(now: Date = new Date()) {
       await writeAudit({ actorId: null, action: "package_price_switched", entity: "Package", entityId: change.packageId, before, after: { monthlyPriceCents: change.newMonthlyCents, stripePriceId: change.newStripePriceId } });
       counts.switched++;
     }
+    // Held (the default): no notice and no move for current clients. New clients still get the new price from the switch above.
+    if (!reachExisting) continue;
     // Every running subscription on this package: a client's main one and any extra ones.
     const moved = new Set(change.moves.map((m) => m.subscriptionId));
     const subs = await activeSubscriptionsOnPackage(change.packageId);

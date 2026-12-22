@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { cancelPriceIncrease, runPriceChanges, schedulePriceIncrease } from "@/billing/priceChanges";
 import { addMonth, firstBillOnOrAfter } from "@/domain/priceChange";
+import { setExistingClientsOn } from "@/settings/priceChange";
 import { resetDb } from "../helpers/db";
 
 const sessionRef: { current: unknown } = { current: null };
@@ -49,6 +50,7 @@ beforeEach(async () => {
   await db.user.create({ data: { id: "u1", email: "jose@bc.test", name: "Jose", role: "OWNER" } });
   pkg = (await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 50000, stripePriceId: "price_growth_650" } })).id;
   as("OWNER");
+  await setExistingClientsOn(true); // these tests cover current clients; the held default has its own tests below
   ghl.upsert.mockReset().mockResolvedValue("ct");
   ghl.send.mockReset().mockResolvedValue("m");
   stripeRef.current = fakeStripe([]);
@@ -183,5 +185,31 @@ describe("the daily run", () => {
     s().subs.get("sub_full")!.periodEnd = "2027-01-20T15:00:00Z";
     expect(await runPriceChanges(new Date("2027-01-02T15:00:00Z"))).toMatchObject({ switched: 0, noticed: 0, moved: 0 });
     expect((await db.package.findUniqueOrThrow({ where: { id: pkg } })).monthlyPriceCents).toBe(65000);
+  });
+});
+
+describe("current clients held (the default)", () => {
+  it("the package still switches for new clients, but no current client is emailed or moved, until an Owner turns it on", async () => {
+    await db.setting.deleteMany({ where: { key: "priceChangeExistingClients" } });
+    const full = await client("Full Price", "sub_hold");
+    stripeRef.current = fakeStripe([{ id: "sub_hold", amount: 65000, periodEnd: "2027-01-20T15:00:00Z" }]);
+    await schedulePriceIncrease({ packageId: pkg, newMonthlyCents: 70000, startsOn: "2027-01-01" }, new Date("2026-11-20T15:00:00Z"));
+
+    const r = await runPriceChanges(new Date("2027-01-02T15:00:00Z"));
+    expect(r).toMatchObject({ switched: 1, noticed: 0, moved: 0 });
+    expect((await db.package.findUniqueOrThrow({ where: { id: pkg } })).monthlyPriceCents).toBe(70000);
+    expect(await db.notification.count()).toBe(0);
+    expect(s().subscriptions.update).not.toHaveBeenCalled();
+    expect(ghl.send).not.toHaveBeenCalled();
+
+    await setExistingClientsOn(true);
+    const r2 = await runPriceChanges(new Date("2027-01-02T15:00:00Z"));
+    expect(r2).toMatchObject({ noticed: 1 });
+    expect(await db.notification.count({ where: { clientId: full } })).toBe(1);
+  });
+
+  it("only Owners and the Super Admin can change it", async () => {
+    as("ADMIN");
+    expect(await setExistingClientsOn(true)).toMatchObject({ ok: false });
   });
 });
