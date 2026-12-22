@@ -9,7 +9,7 @@ import { isCardFeeLine } from "@/stripe/lines";
 
 const ON = { enabled: true, rateBasisPoints: 300, excludedStates: ["CT"] };
 
-function fakeStripe(pm: { type: string; card?: { funding: string } } | null, state = "TX") {
+function fakeStripe(pm: { type: string; card?: { funding: string; brand?: string; wallet?: { type: string } } } | null, state = "TX") {
   return {
     subscriptions: { retrieve: vi.fn(async () => ({ id: "sub_1", default_payment_method: pm ? { id: "pm_1", ...pm } : null })) },
     customers: { retrieve: vi.fn(async () => ({ id: "cus_1", address: { state }, invoice_settings: { default_payment_method: null } })) },
@@ -55,6 +55,12 @@ describe("applyCardFeeToDraft", () => {
       { idempotencyKey: "bc-card-fee-in_1" },
     );
     expect(await db.auditLog.count({ where: { action: "card_fee_added" } })).toBe(1);
+  });
+
+  it("adds the fee when the saved method is Stripe Link recorded as a card (brand link, funding unknown)", async () => {
+    const s = fakeStripe({ type: "card", card: { funding: "unknown", brand: "link", wallet: { type: "link" } } });
+    expect(await applyCardFeeToDraft(draft(), s)).toBe("added");
+    expect(s.invoiceItems.create).toHaveBeenCalledWith(expect.objectContaining({ amount: 2400 }), { idempotencyKey: "bc-card-fee-in_1" });
   });
 
   it("does nothing when the invoice already has a portal fee line (replayed event)", async () => {

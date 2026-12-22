@@ -6,6 +6,7 @@ import { applyCardFeeToDraft, reconcileCardFee } from "@/stripe/handlers/cardFee
 import { recordPaymentCommission, recordRefundClawback } from "@/commissions/engine";
 import { db } from "@/lib/db";
 import { methodLabel } from "@/receipts/lines";
+import { feeMethodType } from "@/domain/cardFee";
 import { issueReceipt } from "@/receipts/issue";
 
 function methodFromCharge(ch: Stripe.Charge | null | undefined): PaidMethod | null {
@@ -14,9 +15,10 @@ function methodFromCharge(ch: Stripe.Charge | null | undefined): PaidMethod | nu
   const bt = ch.balance_transaction;
   const feeCents = bt && typeof bt === "object" ? bt.fee : null;
   const funding = d.type === "card" ? d.card?.funding ?? "unknown" : null;
-  const label = methodLabel({ type: d.type, funding, brand: d.type === "card" ? d.card?.brand : null, last4: d.type === "card" ? d.card?.last4 : d.type === "us_bank_account" ? d.us_bank_account?.last4 : null });
+  const type = feeMethodType(d.type, d.type === "card" ? d.card : null) ?? d.type;
+  const label = methodLabel({ type, funding, brand: d.type === "card" ? d.card?.brand : null, last4: d.type === "card" ? d.card?.last4 : d.type === "us_bank_account" ? d.us_bank_account?.last4 : null });
   const pmId = typeof ch.payment_method === "string" ? ch.payment_method : null;
-  return { type: d.type, funding, chargeId: ch.id, paymentMethodId: pmId, feeCents, label };
+  return { type, funding, chargeId: ch.id, paymentMethodId: pmId, feeCents, label };
 }
 
 /** Finds the successful charge behind a paid invoice (invoice payments → payment intent → latest charge). */

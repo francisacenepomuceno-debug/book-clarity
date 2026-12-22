@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 import { deriveClientStatus, type ClientStatus } from "@/domain/clientStatus";
 import { classifyProduct } from "@/stripe/catalog";
+import { feeMethodType } from "@/domain/cardFee";
 
 export type LiveClientRow = {
   clientType?: "DIRECT" | "ACE";
@@ -40,9 +41,10 @@ function idOf(x: string | { id: string } | null | undefined): string | null {
 
 function paymentMethodLabel(pm: unknown): string {
   if (!pm || typeof pm === "string") return pm ? "On file" : "None on file";
-  const p = pm as { type?: string; object?: string; funding?: string; card?: { funding?: string } };
+  const p = pm as { type?: string; object?: string; funding?: string; card?: { funding?: string; brand?: string | null; wallet?: { type?: string | null } | null } };
   // Legacy Source/Card objects carry funding at the top level.
   const type = p.type ?? (p.object === "card" ? "card" : undefined);
+  if (feeMethodType(type, p.card) === "link") return "Link";
   if (type === "card") {
     const f = p.card?.funding ?? p.funding;
     return f === "credit" ? "Credit card" : f === "debit" ? "Debit card" : f === "prepaid" ? "Prepaid card" : "Card";
