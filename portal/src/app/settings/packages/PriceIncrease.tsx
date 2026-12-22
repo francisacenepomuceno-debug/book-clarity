@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { cancelPriceIncreaseAction, schedulePriceIncreaseAction, type PriceChangeFormState } from "./price-actions";
+import { cancelPriceIncreaseAction, schedulePriceIncreaseAction, setExistingClientsAction, type PriceChangeFormState } from "./price-actions";
 
 export function PriceIncreaseForm(p: { packageId: string; packageName: string; currentPrice: string; earliest: string; suggested: string }) {
   const [s, action, pending] = useActionState<PriceChangeFormState, FormData>(schedulePriceIncreaseAction, {});
@@ -31,6 +31,27 @@ export function CancelPriceIncrease({ priceChangeId }: { priceChangeId: string }
     <form action={action} onSubmit={(e) => { if (!window.confirm("Cancel this price increase? No client has been moved yet.")) e.preventDefault(); }}>
       <input type="hidden" name="priceChangeId" value={priceChangeId} />
       <button className="secondary" disabled={pending}>Cancel price increase</button>
+      {s.error && <p className="form-error">{s.error}</p>}
+    </form>
+  );
+}
+
+/** Whether a scheduled increase also emails and moves current clients. Off by default: only new clients get the new price. */
+export function ExistingClientsSwitch({ on }: { on: boolean }) {
+  const [s, action, pending] = useActionState<PriceChangeFormState, FormData>(setExistingClientsAction, {});
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!on && !window.confirm("Turn this on? Current clients on the full price will be emailed 30 days before their first new-price bill and moved to the new price.")) e.preventDefault();
+      }}
+    >
+      <p>
+        Price increases and current clients: <strong>{on ? "emailed and moved" : "held"}</strong>
+        <span className="muted"> · {on ? "Current clients get the 30-day notice and move to the new price." : "Only new clients get the new price. No current client is emailed or moved."}</span>
+      </p>
+      <input type="hidden" name="on" value={on ? "0" : "1"} />
+      <button className="secondary" disabled={pending}>{on ? "Hold current clients" : "Email and move current clients"}</button>
       {s.error && <p className="form-error">{s.error}</p>}
     </form>
   );

@@ -11,7 +11,8 @@ import { getLiveSnapshot } from "@/stripe/liveSnapshot";
 import { priceChangeView } from "@/billing/priceChangeView";
 import { PRICE_NOTICE_DAYS } from "@/domain/priceChange";
 import { fmtDate } from "@/lib/format";
-import { CancelPriceIncrease, PriceIncreaseForm } from "./PriceIncrease";
+import { CancelPriceIncrease, ExistingClientsSwitch, PriceIncreaseForm } from "./PriceIncrease";
+import { existingClientsOn } from "@/settings/priceChange";
 
 export const dynamic = "force-dynamic";
 const dollars = (c: number) => (c / 100).toFixed(2);
@@ -26,6 +27,7 @@ export default async function PackagesPage() {
   const newerDefault = await Promise.all(packages.map((p) => hasNewerDefault(p)));
   const rows = await getLiveSnapshot().then((s) => s.rows).catch(() => null);
   const views = await Promise.all(packages.map((p) => (p.isCustom ? null : priceChangeView(p.id, p.monthlyPriceCents, rows))));
+  const reachExisting = await existingClientsOn();
   const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
   const ymd = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ });
   const earliest = ymd(new Date(Date.now() + PRICE_NOTICE_DAYS * 86400_000));
@@ -38,6 +40,7 @@ export default async function PackagesPage() {
       <main>
         <p><a href="/">← All clients</a></p>
         <h2>Packages</h2>
+        <ExistingClientsSwitch on={reachExisting} />
         <section className="plan-grid" aria-label="Packages">
           {packages.map((p) => {
             const st = stats.get(p.id)!;
