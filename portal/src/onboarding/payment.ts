@@ -1,7 +1,7 @@
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { getStripe } from "@/stripe/client";
-import { CARD_FEE_DESCRIPTION, decideCardFee } from "@/domain/cardFee";
+import { CARD_FEE_DESCRIPTION, decideCardFee, feeMethodType } from "@/domain/cardFee";
 import { getFeeSettings } from "@/settings/cardFee";
 import { CARD_FEE_METADATA_KEY, idOf } from "@/stripe/lines";
 import { writeAudit } from "@/audit/log";
@@ -116,8 +116,8 @@ export async function onOnboardingSetupSucceeded(si: Stripe.SetupIntent, stripe:
   const cus = (await stripe.customers.retrieve(customer)) as Stripe.Customer;
   const fee = decideCardFee({
     baseCents: feeCents,
-    paymentMethodType: pm.type,
-    cardFunding: pm.type === "card" ? ((pm.card?.funding ?? "unknown") as "credit") : null,
+    paymentMethodType: feeMethodType(pm.type, pm.card),
+    cardFunding: feeMethodType(pm.type, pm.card) === "card" ? ((pm.card?.funding ?? "unknown") as "credit") : null,
     billingState: cus.address?.state ?? null,
     settings: await getFeeSettings(),
   });

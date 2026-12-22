@@ -8,6 +8,7 @@ import { formatUsd } from "@/lib/money";
 import type { ActionResult } from "@/billing/discounts";
 import { getFeeSettings } from "@/settings/cardFee";
 import { subscriptionRef } from "@/clients/subscriptions";
+import { feeMethodType } from "@/domain/cardFee";
 
 const FORBIDDEN = { ok: false as const, error: "Only Owners and the Super Admin can do that." };
 
@@ -150,7 +151,7 @@ export async function planCardFeeLines(items: Stripe.SubscriptionItem[], sub: St
   const settings = await getFeeSettings();
   const customer = typeof sub.customer === "object" ? (sub.customer as Stripe.Customer) : null;
   const pm = (sub.default_payment_method ?? customer?.invoice_settings?.default_payment_method ?? null) as Stripe.PaymentMethod | string | null;
-  const credit = !!pm && typeof pm === "object" && (pm.type === "link" || (pm.type === "card" && pm.card?.funding === "credit"));
+  const credit = !!pm && typeof pm === "object" && (feeMethodType(pm.type, pm.card) === "link" || (pm.type === "card" && pm.card?.funding === "credit"));
   const cents = Math.round((listCents * settings.rateBasisPoints) / 10_000);
   const changes: FeeChange[] = items.map((item) => {
     const old = formatUsd((item.price.unit_amount ?? 0) * (item.quantity ?? 1));

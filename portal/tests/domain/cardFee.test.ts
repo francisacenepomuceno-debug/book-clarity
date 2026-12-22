@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideCardFee, type FeeSettings } from "@/domain/cardFee";
+import { decideCardFee, feeMethodType, type FeeSettings } from "@/domain/cardFee";
 
 const s: FeeSettings = { enabled: true, rateBasisPoints: 300, excludedStates: ["CT"] };
 const credit = { baseCents: 80000, paymentMethodType: "card" as const, cardFunding: "credit" as const, billingState: "TX", settings: s };
@@ -37,5 +37,20 @@ describe("decideCardFee", () => {
   it("zero or negative base → no fee", () => {
     expect(decideCardFee({ ...credit, baseCents: 0 }).feeCents).toBe(0);
     expect(decideCardFee({ ...credit, baseCents: -500 }).feeCents).toBe(0);
+  });
+});
+
+describe("feeMethodType", () => {
+  it("reads Stripe Link whether it arrives as type link or as a card with the Link brand or wallet", () => {
+    expect(feeMethodType("link")).toBe("link");
+    expect(feeMethodType("card", { brand: "link", wallet: { type: "link" } })).toBe("link");
+    expect(feeMethodType("card", { brand: "visa", wallet: { type: "link" } })).toBe("link");
+    expect(feeMethodType("card", { brand: "link" })).toBe("link");
+  });
+  it("leaves real cards, bank accounts and no method alone", () => {
+    expect(feeMethodType("card", { brand: "visa", wallet: null })).toBe("card");
+    expect(feeMethodType("card", { brand: "visa", wallet: { type: "apple_pay" } })).toBe("card");
+    expect(feeMethodType("us_bank_account")).toBe("us_bank_account");
+    expect(feeMethodType(undefined)).toBeNull();
   });
 });

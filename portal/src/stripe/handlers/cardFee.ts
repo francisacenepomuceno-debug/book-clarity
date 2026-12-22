@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import { CARD_FEE_DESCRIPTION, decideCardFee } from "@/domain/cardFee";
+import { CARD_FEE_DESCRIPTION, decideCardFee, feeMethodType } from "@/domain/cardFee";
 import { getFeeSettings } from "@/settings/cardFee";
 import { writeAudit } from "@/audit/log";
 import { CARD_FEE_METADATA_KEY, idOf, isCardFeeLine, subscriptionIdOf } from "@/stripe/lines";
@@ -8,7 +8,7 @@ import type { PaidMethod } from "@/stripe/handlers/invoice";
 const SUBSCRIPTION_REASONS = new Set(["subscription_cycle", "subscription_create"]);
 const REFUND_METADATA_KEY = "bc_card_fee_refund";
 
-type PmLike = { type?: string; card?: { funding?: string } | null } | null;
+type PmLike = { type?: string; card?: { funding?: string; brand?: string | null; wallet?: { type?: string | null } | null } | null } | null;
 
 async function defaultPaymentMethod(inv: Stripe.Invoice, stripe: Stripe): Promise<{ pm: PmLike; state: string | null }> {
   const subId = subscriptionIdOf(inv);
@@ -45,8 +45,8 @@ export async function applyCardFeeToDraft(
   const discounts = (inv.total_discount_amounts ?? []).reduce((n, d) => n + d.amount, 0);
   const decision = decideCardFee({
     baseCents: inv.subtotal - discounts,
-    paymentMethodType: pm?.type ?? null,
-    cardFunding: pm?.type === "card" ? ((pm.card?.funding ?? "unknown") as "credit") : null,
+    paymentMethodType: feeMethodType(pm?.type, pm?.card),
+    cardFunding: feeMethodType(pm?.type, pm?.card) === "card" ? ((pm?.card?.funding ?? "unknown") as "credit") : null,
     billingState: state,
     settings,
   });

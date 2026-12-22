@@ -6,6 +6,15 @@ export const CARD_FEE_DESCRIPTION = "Credit card / Link processing fee (3%)";
 export type FeeSettings = { enabled: boolean; rateBasisPoints: number; excludedStates: string[] };
 export const DEFAULT_FEE_SETTINGS: FeeSettings = { enabled: true, rateBasisPoints: 300, excludedStates: [] };
 
+/**
+ * Stripe Link often reaches us as a "card" whose brand or wallet is "link" (funding "unknown", whatever really funds it),
+ * not as a payment method of type "link". Both are Link for the fee.
+ */
+export function feeMethodType(type: string | null | undefined, card?: { brand?: string | null; wallet?: { type?: string | null } | null } | null): string | null {
+  if (type === "card" && (card?.brand === "link" || card?.wallet?.type === "link")) return "link";
+  return type ?? null;
+}
+
 export type FeeDecision = {
   feeCents: number;
   reason: "credit_card" | "link" | "not_credit" | "no_method" | "state_excluded" | "disabled";
