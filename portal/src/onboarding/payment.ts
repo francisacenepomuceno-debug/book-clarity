@@ -13,6 +13,7 @@ import { sendNotice } from "@/notify/send";
 import { completeIfReady } from "@/onboarding/finish";
 import { templates } from "@/notify/templates";
 import { formatUsd } from "@/lib/money";
+import { findPaidOnboardingFee } from "@/onboarding/priorPayment";
 
 /** First monthly charge: this many days after the onboarding fee is paid (owner, 2026-11-20). */
 export const FIRST_CHARGE_DAYS = 14;
@@ -26,10 +27,12 @@ export type PayOptions = {
   /** Monthly amount, and its 3% with a credit card: charged right away when the fee is waived. */
   monthlyCents: number;
   creditCardMonthlyFeeCents: number;
+  /** An onboarding fee was already paid outside the portal: nothing is charged now, they only set up autopay. */
+  alreadyPaid: boolean;
 };
 
 /** Public: the payment step: the fee, the extra for a credit card, and whether the last attempt was declined. */
-export async function onboardingPayOptions(token: string): Promise<PayOptions | { error: string }> {
+export async function onboardingPayOptions(token: string, stripe?: Stripe): Promise<PayOptions | { error: string }> {
   const l = await loadOnboarding(token);
   if ("error" in l) return l;
   if (l.step !== "payment") return { error: "This step isn't available right now. Please reload the page." };
@@ -37,12 +40,16 @@ export async function onboardingPayOptions(token: string): Promise<PayOptions | 
   const fee = decideCardFee({ baseCents: feeCents, paymentMethodType: "card", cardFunding: "credit", billingState: (l.onboarding.details as Partial<Details> | null)?.state ?? null, settings: await getFeeSettings() });
   const monthlyCents = l.onboarding.monthlyCents ?? l.pkg?.monthlyPriceCents ?? 0;
   const monthlyFee = decideCardFee({ baseCents: monthlyCents, paymentMethodType: "card", cardFunding: "credit", billingState: (l.onboarding.details as Partial<Details> | null)?.state ?? null, settings: await getFeeSettings() });
-  return { onboardingId: l.onboarding.id, feeCents, creditCardFeeCents: fee.feeCents, declined: Boolean(l.onboarding.feeInvoiceId), monthlyCents, creditCardMonthlyFeeCents: monthlyFee.feeCents };
+  // Already paid the onboarding fee some other way (an invoice sent by hand)? Then nothing is charged here.
+  let alreadyPaid = false;
+  const cus = (await db.client.findUnique({ where: { id: l.onboarding.clientId }, select: { stripeCustomerId: true } }))?.stripeCustomerId;
+  if (cus && feeCents > 0) alreadyPaid = !!(await findPaidOnboardingFee(stripe ?? getStripe(), cus, l.onboarding.id).catch(() => null));
+  return { onboardingId: l.onboarding.id, feeCents, creditCardFeeCents: fee.feeCents, declined: Boolean(l.onboarding.feeInvoiceId), monthlyCents, creditCardMonthlyFeeCents: monthlyFee.feeCents, alreadyPaid };
 }
 
 /** Public: opens Stripe to save a bank account or card (nothing is charged on that page). */
 export async function startOnboardingPayment(token: string, method: "bank" | "card", baseUrl: string, stripe: Stripe = getStripe()): Promise<{ url: string } | { error: string }> {
-  const opts = await onboardingPayOptions(token);
+  const opts = await onboardingPayOptions(token, stripe);
   if ("error" in opts) return opts;
   const o = await db.onboarding.findUniqueOrThrow({ where: { id: opts.onboardingId }, include: { client: true } });
   let customer = o.client.stripeCustomerId;
@@ -102,6 +109,22 @@ export async function onOnboardingSetupSucceeded(si: Stripe.SetupIntent, stripe:
     await recompleteIfDone(o.id, now);
     await sendIntakeEmailIfNext(o.id);
     // Waived fee: the first month is billed now, then monthly on this date (owner, 2026-11-21).
+    await ensureSubscription(o.id, stripe, pm);
+    return;
+  }
+
+  // They already paid an onboarding fee outside the portal (an invoice sent by hand): don't charge it again.
+  const prior = await findPaidOnboardingFee(stripe, customer, o.id);
+  if (prior) {
+    if (o.feeInvoiceId) {
+      const prev = await stripe.invoices.retrieve(o.feeInvoiceId);
+      if (prev.status === "open" || prev.status === "draft") await stripe.invoices.voidInvoice(prev.id!);
+    }
+    const now = new Date();
+    await db.onboarding.update({ where: { id: o.id }, data: { feeSetupSessionId: si.id, feePaymentMethodId: pm.id, feeInvoiceId: prior.invoiceId, feePaidAt: now, feeSubmittedAt: now, lastProgressAt: now } });
+    await writeAudit({ actorId: null, action: "onboarding_fee_already_paid", entity: "Onboarding", entityId: o.id, after: { invoiceId: prior.invoiceId, amountCents: prior.amountCents, paidAt: prior.paidAt } });
+    await recompleteIfDone(o.id, now);
+    await sendIntakeEmailIfNext(o.id);
     await ensureSubscription(o.id, stripe, pm);
     return;
   }

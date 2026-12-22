@@ -14,7 +14,13 @@ const stripeRef: { current: unknown } = { current: null };
 vi.mock("@/stripe/client", () => ({ getStripe: () => stripeRef.current }));
 const as = (role: string) => (sessionRef.current = { user: { id: "u1", email: "j@x.co", name: "Jose", role, totpEnabled: true }, twoFactorVerified: true });
 
-const fakeStripe = (customer: Record<string, unknown> | Error) => ({
+const handPaidInvoice = {
+  id: "in_hand", status: "paid", metadata: {}, amount_paid: 41200,
+  status_transitions: { paid_at: Math.floor(new Date("2026-11-23T20:28:00Z").getTime() / 1000) },
+  lines: { data: [{ id: "il_1", amount: 40000, description: "Essentials - Onboarding fee", metadata: {} }] },
+};
+const fakeStripe = (customer: Record<string, unknown> | Error, invoices: unknown[] = []) => ({
+  invoices: { list: vi.fn(async () => ({ data: invoices })) },
   customers: { retrieve: vi.fn(async () => { if (customer instanceof Error) throw customer; return customer; }) },
   subscriptions: { list: vi.fn(async () => ({ data: [] })) },
   subscriptionSchedules: { list: vi.fn(async () => ({ data: [{ status: "not_started", phases: [{ items: [{ price: "price_ess" }, { price: "price_fee" }] }] }] })) },
@@ -41,6 +47,16 @@ describe("adding a client from Stripe", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ notStarted: true, addedManually: true });
     expect(sent.list).toEqual([]);
+  });
+
+  it("an onboarding fee already paid in Stripe is recorded, so the payment step isn't left open to be paid again", async () => {
+    stripeRef.current = fakeStripe(CUS, [handPaidInvoice]);
+    const r = await addClientFromStripe("cus_ABC123");
+    expect(r.ok).toBe(true);
+    const o = await db.onboarding.findFirstOrThrow({});
+    expect(o).toMatchObject({ feeInvoiceId: "in_hand" });
+    expect(o.feePaidAt?.toISOString()).toBe("2026-11-23T20:28:00.000Z");
+    expect(await db.auditLog.count({ where: { action: "onboarding_fee_already_paid" } })).toBe(1);
   });
 
   it("the subscription that starts later attaches to the same client (no second record)", async () => {
