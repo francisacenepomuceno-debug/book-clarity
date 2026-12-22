@@ -101,7 +101,8 @@ export async function ghlEnsureContactEmail(contactId: string, email: string, f:
   const res = await f(`${BASE}/contacts/${encodeURIComponent(contactId)}`, {
     method: "PUT",
     headers: { Authorization: `Bearer ${ghlToken()}`, Version: VERSION, "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ additionalEmails: [...extra, email.trim()] }),
+    // GHL wants each additional email as an object, not a bare string.
+    body: JSON.stringify({ additionalEmails: [...extra, email.trim()].map((e) => ({ email: e })) }),
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {

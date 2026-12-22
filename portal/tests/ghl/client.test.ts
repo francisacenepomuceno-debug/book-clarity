@@ -48,7 +48,7 @@ describe("GHL client", () => {
     await ghlEnsureContactEmail("ct_1", "Owner@client.test", f as unknown as typeof fetch);
     const put = f.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "PUT")!;
     expect(String(put[0])).toBe("https://services.leadconnectorhq.com/contacts/ct_1");
-    expect(JSON.parse(String((put[1] as RequestInit).body))).toEqual({ additionalEmails: ["old@client.test", "Owner@client.test"] });
+    expect(JSON.parse(String((put[1] as RequestInit).body))).toEqual({ additionalEmails: [{ email: "old@client.test" }, { email: "Owner@client.test" }] });
     const g = vi.fn(async () => ok({ contact: { email: "Owner@client.test" } }));
     await ghlEnsureContactEmail("ct_1", "owner@client.test", g as unknown as typeof fetch);
     expect(g).toHaveBeenCalledTimes(1);
