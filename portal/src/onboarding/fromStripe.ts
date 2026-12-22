@@ -5,6 +5,7 @@ import { writeAudit } from "@/audit/log";
 import { getStripe } from "@/stripe/client";
 import { matchPackage, type PriceItem } from "@/domain/packageMatch";
 import { addToPipeline } from "@/onboarding/manual";
+import { findPaidOnboardingFee } from "@/onboarding/priorPayment";
 import type { ActionResult } from "@/billing/discounts";
 
 const CUSTOMER_ID = /^cus_[A-Za-z0-9]+$/;
@@ -68,5 +69,12 @@ export async function addClientFromStripe(customerIdInput: string): Promise<Acti
     return { ok: false, error: added.error };
   }
   await writeAudit({ actorId, action: "client_added_from_stripe", entity: "Client", entityId: client.id, after: { stripeCustomerId: customerId, packageId } });
+  // Onboarding fee already paid in Stripe (an invoice sent by hand): record it, so the payment step isn't left open for
+  // the client to pay again.
+  const prior = await findPaidOnboardingFee(stripe, customerId, added.onboardingId).catch(() => null);
+  if (prior) {
+    await db.onboarding.update({ where: { id: added.onboardingId }, data: { feePaidAt: prior.paidAt, feeSubmittedAt: prior.paidAt, feeInvoiceId: prior.invoiceId } });
+    await writeAudit({ actorId, action: "onboarding_fee_already_paid", entity: "Onboarding", entityId: added.onboardingId, after: { invoiceId: prior.invoiceId, amountCents: prior.amountCents, paidAt: prior.paidAt } });
+  }
   return { ok: true, clientId: client.id, onboardingId: added.onboardingId, name };
 }

@@ -42,7 +42,7 @@ describe("#1 a bank payment that bounces after onboarding finished", () => {
     const stripe = {
       setupIntents: { retrieve: vi.fn(async () => ({ id: "seti_2", customer: "cus_1", payment_method: { id: "pm", type: "card", card: { funding: "debit" } } })) },
       customers: { update: vi.fn(), retrieve: vi.fn(async () => ({ id: "cus_1", address: null })) },
-      invoices: { retrieve: vi.fn(async () => ({ id: "in_old", status: "void" })), create: vi.fn(async () => ({ id: "in_2" })), finalizeInvoice: vi.fn(), pay: vi.fn(async () => ({ status: "paid" })), voidInvoice: vi.fn() },
+      invoices: { list: vi.fn(async () => ({ data: [] })), retrieve: vi.fn(async () => ({ id: "in_old", status: "void" })), create: vi.fn(async () => ({ id: "in_2" })), finalizeInvoice: vi.fn(), pay: vi.fn(async () => ({ status: "paid" })), voidInvoice: vi.fn() },
       invoiceItems: { create: vi.fn() },
     };
     await onOnboardingSetupSucceeded({ id: "seti_2", metadata: { onboardingId: o.id } } as unknown as Stripe.SetupIntent, stripe as unknown as Stripe);
@@ -119,7 +119,7 @@ describe("#10 the fee invoice names the saved payment method type", () => {
     const stripe = {
       setupIntents: { retrieve: vi.fn(async () => ({ id: "seti", customer: "cus_1", payment_method: { id: "pm", type: "us_bank_account" } })) },
       customers: { update: vi.fn(), retrieve: vi.fn(async () => ({ id: "cus_1", address: null })) },
-      invoices: { create, finalizeInvoice: vi.fn(), pay: vi.fn(async () => ({ status: "open" })) },
+      invoices: { list: vi.fn(async () => ({ data: [] })), create, finalizeInvoice: vi.fn(), pay: vi.fn(async () => ({ status: "open" })) },
       invoiceItems: { create: vi.fn() },
     };
     await onOnboardingSetupSucceeded({ id: "seti", metadata: { onboardingId: o.id } } as unknown as Stripe.SetupIntent, stripe as unknown as Stripe);

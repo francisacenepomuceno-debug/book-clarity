@@ -9,7 +9,12 @@ export async function PaymentStep({ token }: { token: string }) {
   return (
     <>
       {o.declined && <p className="form-error">Your last payment didn't go through. Please try again, or use a different bank account or card.</p>}
-      {o.feeCents === 0 ? (
+      {o.alreadyPaid ? (
+        <p>
+          Your onboarding fee has <strong>already been paid</strong>, thank you. Add the bank account or card for your monthly payments (autopay).
+          <strong> Nothing is charged today</strong>; your monthly billing of <strong>{formatUsd(o.monthlyCents)}</strong> starts 14 days after you add it.
+        </p>
+      ) : o.feeCents === 0 ? (
         <p>
           Good news: your onboarding fee has been <strong>waived</strong>. Add the bank account or card for your monthly payments (autopay). Your
           first monthly payment of <strong>{formatUsd(o.monthlyCents)}</strong> is charged as soon as it's added, then on the same date each month.
@@ -24,12 +29,12 @@ export async function PaymentStep({ token }: { token: string }) {
         <input type="hidden" name="token" value={token} />
         <button className="paybtn" name="method" value="bank">
           <strong>Bank account (ACH)</strong>
-          <span>{o.feeCents === 0 ? `${formatUsd(o.monthlyCents)} a month · no processing fee` : `${formatUsd(o.feeCents)} · no processing fee`}</span>
+          <span>{o.feeCents === 0 || o.alreadyPaid ? `${formatUsd(o.monthlyCents)} a month · no processing fee` : `${formatUsd(o.feeCents)} · no processing fee`}</span>
         </button>
         <button className="paybtn" name="method" value="card">
           <strong>Card</strong>
           <span>
-            {o.feeCents === 0
+            {o.feeCents === 0 || o.alreadyPaid
               ? o.creditCardMonthlyFeeCents > 0
                 ? `${formatUsd(o.monthlyCents + o.creditCardMonthlyFeeCents)} a month with a credit card (includes a 3% processing fee) · ${formatUsd(o.monthlyCents)} with a debit card`
                 : `${formatUsd(o.monthlyCents)} a month`

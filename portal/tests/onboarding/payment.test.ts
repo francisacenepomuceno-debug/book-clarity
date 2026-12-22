@@ -18,6 +18,7 @@ const stripe = {
   checkout: { sessions: { create: vi.fn(async () => ({ id: "cs_1", url: "https://checkout.stripe.test/cs_1" })) } },
   setupIntents: { retrieve: vi.fn() },
   invoices: {
+    list: vi.fn(async () => ({ data: [] as unknown[] })),
     create: vi.fn(async () => ({ id: `in_${++invoiceCount}` })),
     finalizeInvoice: vi.fn(async () => ({})),
     pay: vi.fn(async () => payResult()),
@@ -52,6 +53,7 @@ const paidInvoice = (paidAt: Date, id = "in_1") =>
 beforeEach(async () => {
   await resetDb();
   vi.clearAllMocks();
+  stripe.invoices.list.mockResolvedValue({ data: [] });
   invoiceCount = 0;
   payResult = async () => ({ status: "paid" });
   ghl.upsert.mockResolvedValue("ct");
@@ -176,6 +178,57 @@ describe("onboarding fee", () => {
     const o = await db.onboarding.findUniqueOrThrow({ where: { id: onbId } });
     expect(nextStep(o, "DIRECT")).toBe("payment");
     expect((await db.notification.findMany({ where: { kind: { not: "onboarding-intake" } } })).map((n) => n.key)).toEqual([`onboarding-fee-failed:in_1`]);
+  });
+});
+
+describe("an onboarding fee already paid outside the portal", () => {
+  const handPaid = (over: Record<string, unknown> = {}) => ({
+    id: "in_hand", status: "paid", metadata: {}, amount_paid: 41200,
+    status_transitions: { paid_at: Math.floor(new Date("2026-11-23T20:28:00Z").getTime() / 1000) },
+    lines: { data: [{ id: "il_1", amount: 40000, description: "Essentials - Onboarding fee", metadata: {} }, { id: "il_2", amount: 1200, description: "3% Credit Card Fee", metadata: {} }] },
+    ...over,
+  });
+
+  it("is not charged again: the fee is recorded as paid, billing starts, and the client carries on", async () => {
+    await setup();
+    await db.client.update({ where: { id: (await db.onboarding.findUniqueOrThrow({ where: { id: onbId } })).clientId }, data: { stripeCustomerId: "cus_new" } });
+    stripe.invoices.list.mockResolvedValue({ data: [handPaid()] });
+    await onOnboardingSetupSucceeded(si({ type: "card", funding: "debit" }), s);
+    expect(stripe.invoices.create).not.toHaveBeenCalled();
+    expect(stripe.invoices.pay).not.toHaveBeenCalled();
+    const o = await db.onboarding.findUniqueOrThrow({ where: { id: onbId }, include: { client: true } });
+    expect(o).toMatchObject({ feeInvoiceId: "in_hand", feeSetupSessionId: "seti_1", feePaymentMethodId: "pm_1" });
+    expect(o.feePaidAt).not.toBeNull();
+    expect(stripe.subscriptions.create).toHaveBeenCalledTimes(1);
+    expect(await db.auditLog.count({ where: { action: "onboarding_fee_already_paid", entityId: onbId } })).toBe(1);
+  });
+
+  it("the payment page says nothing is charged", async () => {
+    await setup();
+    await db.client.update({ where: { id: (await db.onboarding.findUniqueOrThrow({ where: { id: onbId } })).clientId }, data: { stripeCustomerId: "cus_new" } });
+    stripe.invoices.list.mockResolvedValue({ data: [handPaid()] });
+    expect(await onboardingPayOptions(token, s)).toMatchObject({ alreadyPaid: true, feeCents: 50000 });
+    stripe.invoices.list.mockResolvedValue({ data: [] });
+    expect(await onboardingPayOptions(token, s)).toMatchObject({ alreadyPaid: false });
+  });
+
+  it("doesn't count the portal's own onboarding invoices, another company's, or one already counted for another client", async () => {
+    await setup();
+    const clientId = (await db.onboarding.findUniqueOrThrow({ where: { id: onbId } })).clientId;
+    await db.client.update({ where: { id: clientId }, data: { stripeCustomerId: "cus_new" } });
+    stripe.invoices.list.mockResolvedValue({ data: [handPaid({ id: "in_own", metadata: { kind: "ONBOARDING", onboardingId: onbId } }), handPaid({ id: "in_other", metadata: { kind: "ONBOARDING", onboardingId: "someone_else" } })] });
+    expect(await onboardingPayOptions(token, s)).toMatchObject({ alreadyPaid: false });
+    const other = await db.client.create({ data: { name: "Other Co" } });
+    await db.onboarding.create({ data: { clientId: other.id, feeInvoiceId: "in_hand" } });
+    stripe.invoices.list.mockResolvedValue({ data: [handPaid()] });
+    expect(await onboardingPayOptions(token, s)).toMatchObject({ alreadyPaid: false });
+  });
+
+  it("an invoice with no onboarding-fee line (a monthly invoice) doesn't count", async () => {
+    await setup();
+    await db.client.update({ where: { id: (await db.onboarding.findUniqueOrThrow({ where: { id: onbId } })).clientId }, data: { stripeCustomerId: "cus_new" } });
+    stripe.invoices.list.mockResolvedValue({ data: [handPaid({ lines: { data: [{ id: "il_m", amount: 40000, description: "1 × Essential Package", metadata: {} }] } })] });
+    expect(await onboardingPayOptions(token, s)).toMatchObject({ alreadyPaid: false });
   });
 });
 
