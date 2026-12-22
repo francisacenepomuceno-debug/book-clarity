@@ -268,3 +268,36 @@ describe("recording a call as held after the fact", () => {
     expect((await get()).callHeldAt?.getTime()).toBe(earlier.getTime());
   });
 });
+
+describe("no show when the call didn't push through for a client already Done", () => {
+  it("reopens a Done client nobody confirmed, emails the reschedule link, and finishes again once the new call is held", async () => {
+    await db.onboarding.update({ where: { id }, data: { callBookedAt: now, callHeldAt: now, quickbooksDoneAt: now, quickbooksDoneKind: "LEGACY", completedAt: now, callEventId: "ev1", callStartsAt: start, callStatus: "booked" } });
+    const after = new Date(start.getTime() + HOUR);
+    expect(await markCallNoShow(id, after)).toEqual({ ok: true, noticeSent: true });
+    const o = await get();
+    expect(o).toMatchObject({ callBookedAt: null, callHeldAt: null, completedAt: null, noShowCount: 1, noShowEventIds: ["ev1"], quickbooksDoneKind: "LEGACY" });
+    expect(nextStep(o, "DIRECT")).toBe("call");
+    expect(sent.list.find((x) => x.key === `onboarding-noshow:${id}:1`)?.subject).toMatch(/reschedule/i);
+    expect(await db.auditLog.count({ where: { action: "onboarding_call_no_show", entityId: id } })).toBe(1);
+    // The client rebooks; once staff confirm that call took place they are Done again (QuickBooks was already settled).
+    const next = new Date(after.getTime() + 2 * DAY);
+    ghl.events.mockResolvedValue([ev(), ev({ id: "ev2", startTime: next.toISOString() })]);
+    await syncOnboardingCalls({ now: after });
+    expect(nextStep(await get(), "DIRECT")).toBe("held");
+    expect((await confirmCallHeld(id, new Date(next.getTime() + HOUR))).ok).toBe(true);
+    expect((await get()).completedAt).not.toBeNull();
+  });
+
+  it("refuses once someone confirmed the call, or before the client reached the call", async () => {
+    await db.onboarding.update({ where: { id }, data: { callBookedAt: now, callHeldAt: now, callHeldById: "u1", quickbooksDoneAt: now, quickbooksDoneKind: "ACCEPTED", completedAt: now } });
+    expect((await markCallNoShow(id, now)).ok).toBe(false);
+    await db.onboarding.update({ where: { id }, data: { callHeldById: null, callHeldAt: null, completedAt: null, callBookedAt: null, quickbooksDoneAt: null, quickbooksDoneKind: null, intakeAt: null } });
+    expect((await markCallNoShow(id, now)).ok).toBe(false);
+  });
+
+  it("works at the booking step too (a call that never made it into the portal) and still sends the link", async () => {
+    expect(nextStep(await get(), "DIRECT")).toBe("call");
+    expect(await markCallNoShow(id, now)).toEqual({ ok: true, noticeSent: true });
+    expect((await get()).noShowCount).toBe(1);
+  });
+});
