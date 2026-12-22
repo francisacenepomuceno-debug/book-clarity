@@ -62,10 +62,24 @@ export async function OnboardingSection({ clientId, role }: { clientId: string; 
         {o.feePaidAt && <> · Onboarding fee paid {fmtDate(o.feePaidAt)}</>}
         {o.quickbooks && <> · QuickBooks: {o.quickbooks}</>}
       </p>
+      {can(role, "onboarding.confirm") && step === "held" && (
+        <div>
+          <p className="muted">Did the onboarding call take place? If the client didn't show or the call didn't go through, "No show" emails and texts them a link to reschedule right away.</p>
+          <ConfirmButton onboardingId={o.id} kind="held" />
+          <ConfirmButton onboardingId={o.id} kind="noshow" />
+        </div>
+      )}
+      {can(role, "onboarding.confirm") && step === "call" && o.callEventId && !o.callHeldById && (
+        <div>
+          <p className="muted">A call was scheduled but didn't go through? "No show" emails and texts the client a link to reschedule right away.</p>
+          <ConfirmButton onboardingId={o.id} kind="noshow" />
+        </div>
+      )}
       {o.completedAt && !o.callHeldById && can(role, "onboarding.confirm") && (
         <div>
-          <p className="muted">Nobody has confirmed through the portal that this client's onboarding call took place.</p>
+          <p className="muted">Nobody has confirmed through the portal that this client's onboarding call took place. If it did, record it. If it didn't go through, "No show" reopens their onboarding and emails and texts them a link to reschedule right away.</p>
           <ConfirmButton onboardingId={o.id} kind="heldlate" />
+          <ConfirmButton onboardingId={o.id} kind="noshow" />
         </div>
       )}
       {o.quickbooksDoneKind === "LEGACY" && can(role, "onboarding.confirm") && (

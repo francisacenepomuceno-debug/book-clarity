@@ -6,6 +6,8 @@ import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
 import { onboardingLink } from "@/onboarding/start";
 import { completeIfReady } from "@/onboarding/finish";
+import { nextStep } from "@/domain/onboarding";
+import { refreshClientStatus } from "@/stripe/clientStatusSync";
 
 async function confirmer() {
   try {
@@ -39,27 +41,37 @@ export async function confirmCallHeld(onboardingId: string, now: Date = new Date
 }
 
 /**
- * Staff (Admin, Owner, Super Admin): the client didn't show up. The booking is dropped (their GHL appointment is
- * remembered and ignored), so they're back at "Booking the onboarding call", and they're emailed and texted a
- * reschedule link right away.
+ * Staff (Admin, Owner, Super Admin): the client didn't show up, or the call didn't go through. The booking is dropped
+ * (their GHL appointment is remembered and ignored), so they're back at "Booking the onboarding call", and they're
+ * emailed and texted a reschedule link right away.
+ * Works while nobody has confirmed the call took place: at the confirmation step, with no booking recorded yet, or for a
+ * client already marked Done without a confirmation (finished by hand, or onboarded before that step existed), who is
+ * then reopened until the new call is held.
  */
 export async function markCallNoShow(onboardingId: string, now: Date = new Date()): Promise<ActionResult<{ noticeSent: boolean }>> {
   const a = await confirmer();
   if ("error" in a) return { ok: false, error: a.error! };
-  const l = await loadHeldStep(onboardingId, now);
-  if ("error" in l) return { ok: false, error: l.error! };
-  const { o } = l;
+  const o = await db.onboarding.findUnique({ where: { id: onboardingId }, include: { client: true } });
+  if (!o) return { ok: false, error: "Onboarding not found." };
+  if (o.client.endedAt) return { ok: false, error: "This client has ended." };
+  if (o.callHeldById) return { ok: false, error: "Someone already confirmed this call took place." };
+  const step = nextStep(o, o.client.type);
+  const reopening = !!o.completedAt;
+  if (!reopening && step !== "held" && step !== "call") return { ok: false, error: "This onboarding hasn't reached the onboarding call yet." };
+  if (o.callStartsAt && o.callStartsAt.getTime() > now.getTime()) return { ok: false, error: "The onboarding call hasn't happened yet." };
   const count = o.noShowCount + 1;
   const r = await db.onboarding.updateMany({
-    where: { id: o.id, callHeldAt: null, callBookedAt: { not: null } },
+    where: { id: o.id, callHeldById: null, completedAt: o.completedAt },
     data: {
       callBookedAt: null, callStartsAt: null, callStatus: null, callEventId: null,
+      callHeldAt: null, ...(reopening ? { completedAt: null } : {}),
       noShowCount: count, noShowEventIds: o.callEventId ? [...o.noShowEventIds, o.callEventId] : o.noShowEventIds,
       lastProgressAt: now,
     },
   });
   if (r.count !== 1) return { ok: false, error: "This call was already handled." };
-  await writeAudit({ actorId: a.actor.id, action: "onboarding_call_no_show", entity: "Onboarding", entityId: o.id, after: { count, callStartsAt: o.callStartsAt } });
+  await writeAudit({ actorId: a.actor.id, action: "onboarding_call_no_show", entity: "Onboarding", entityId: o.id, after: { count, callStartsAt: o.callStartsAt, reopened: reopening } });
+  if (reopening) await refreshClientStatus(o.clientId, now);
   const t = templates.onboardingNoShow({ name: o.client.name, bookUrl: onboardingLink(o.id) });
   const sent = await sendNotice({ key: `onboarding-noshow:${o.id}:${count}`, kind: "onboarding-noshow", clientId: o.clientId, to: { name: o.client.name, email: o.client.email, phone: o.client.phone, ghlContactId: o.client.ghlContactId }, email: t, sms: t.sms });
   return { ok: true, noticeSent: sent === "SENT" };

@@ -111,6 +111,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
                       <td>
                         {wait && owner && <div><a href={`/contracts/${r.onboardingId}`}>Countersign</a></div>}
                         {confirmer && r.step === "held" && <><ConfirmButton onboardingId={r.onboardingId} kind="held" /><ConfirmButton onboardingId={r.onboardingId} kind="noshow" /></>}
+                        {confirmer && r.callUnconfirmed && <><ConfirmButton onboardingId={r.onboardingId} kind="heldlate" /><ConfirmButton onboardingId={r.onboardingId} kind="noshow" /></>}
                         {confirmer && r.step === "quickbooks" && <><ConfirmButton onboardingId={r.onboardingId} kind="accepted" /><ConfirmButton onboardingId={r.onboardingId} kind="skipped" /></>}
                         {owner && r.step !== "done" && r.step !== "held" && r.step !== "quickbooks" && <MarkStepDoneButton onboardingId={r.onboardingId} stepLabel={stepLabel(r.step, r.feeCents === 0)} />}
                         {manage && r.step !== "done" && <ResendLinkButton onboardingId={r.onboardingId} label={r.step === "intake" ? "Resend intake link" : "Resend link"} />}
