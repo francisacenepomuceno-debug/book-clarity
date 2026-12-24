@@ -3,6 +3,8 @@ import { ghlConfigured } from "@/ghl/client";
 import { noticesOn } from "@/settings/launch";
 import { sendNotice, type SendResult } from "@/notify/send";
 import { updatePaymentLink } from "@/notify/paymentLink";
+import { isSubscriptionId, subscriptionMethodLink } from "@/notify/methodLink";
+import { getStripe } from "@/stripe/client";
 import { baseUrl } from "@/notify/payments";
 
 /**
@@ -78,6 +80,8 @@ export function parseBulkCsv(text: string): { rows: BulkRow[]; errors: string[] 
 export function emailHtml(text: string, button?: { label: string; url: string }): string {
   const blocks = text.replace(/\r\n/g, "\n").split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
   const out = blocks.map((b) => {
+    const bm = /^\[\[button:(.+?)\|(https?:\/\/\S+?)\]\]$/.exec(b);
+    if (bm) return `<p style="margin:18px 0"><a href="${esc(bm[2])}" style="background:#1f2386;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">${esc(bm[1])}</a></p><p style="margin:0 0 14px;font-size:12px;color:#5b6573">Or open this link: ${esc(bm[2])}</p>`;
     const lines = b.split("\n").map((l) => l.trim());
     if (lines.every((l) => l.startsWith("- "))) return `<ul style="margin:0 0 14px;padding-left:20px">${lines.map((l) => `<li>${esc(l.slice(2))}</li>`).join("")}</ul>`;
     return `<p style="margin:0 0 14px">${lines.map(esc).join("<br>")}</p>`;
@@ -86,6 +90,32 @@ export function emailHtml(text: string, button?: { label: string; url: string })
     ? `<p style="margin:18px 0"><a href="${esc(button.url)}" style="background:#1f2386;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">${esc(button.label)}</a></p><p style="margin:0 0 14px;font-size:12px;color:#5b6573">Or open this link: ${esc(button.url)}</p>`
     : "";
   return `<div style="font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#1b1f24;max-width:560px">${out.join("")}${btn}</div>`;
+}
+
+/** Extra buttons inside an email: a line `{{button:Label|sub_xxx}}` becomes a button for that one account (subscription). */
+const BUTTON_TAG = /\{\{button:([^|{}]+)\|([^{}]+)\}\}/g;
+export const buttonTags = (text: string) => [...text.matchAll(BUTTON_TAG)].map((m) => ({ label: m[1].trim(), subscriptionId: m[2].trim() }));
+
+function withButtons(text: string, baseUrl: string): string {
+  return text.replace(BUTTON_TAG, (_m, label: string, id: string) => `[[button:${label.trim()}|${subscriptionMethodLink(id.trim(), baseUrl)}]]`);
+}
+
+/** The client's own "update payment method" link: for their one subscription when known, else the whole Stripe customer. */
+const primaryLink = (c: { id: string; stripeSubscriptionId: string | null }) => (c.stripeSubscriptionId ? subscriptionMethodLink(c.stripeSubscriptionId, baseUrl()) : updatePaymentLink(c.id, baseUrl()));
+
+/** Looks each named account up in Stripe so a mistyped or cancelled subscription is caught before anything is sent. */
+async function checkSubscriptions(ids: string[]): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  for (const id of new Set(ids)) {
+    if (!isSubscriptionId(id)) { out.set(id, `"${id}" is not a subscription id.`); continue; }
+    try {
+      const sub = await getStripe().subscriptions.retrieve(id);
+      out.set(id, ["active", "past_due", "trialing", "unpaid"].includes(sub.status) ? null : `Subscription ${id} is ${sub.status}.`);
+    } catch {
+      out.set(id, `Subscription ${id} was not found in Stripe.`);
+    }
+  }
+  return out;
 }
 
 export type BulkItem = {
@@ -119,9 +149,13 @@ export async function previewBulk(rows: BulkRow[]): Promise<BulkItem[]> {
       note = `${matches.length} client records share this email; using ${client.companyName ?? client.name}.`;
     }
     let problem: string | null = null;
+    const tags = buttonTags(r.emailText);
+    const bad = tags.length ? [...(await checkSubscriptions(tags.map((t) => t.subscriptionId))).values()].find(Boolean) ?? null : null;
     if (!client) problem = "No active client has this email.";
+    else if (bad) problem = bad;
     else if (seen.has(client.id)) problem = "This client appears twice in the file.";
     else if (r.button && !client.stripeCustomerId) problem = "Has no Stripe customer, so no payment link can be made.";
+    if (!problem && tags.length) note = [note, `Buttons for: ${tags.map((t) => `${t.label} (${t.subscriptionId})`).join("; ")}`].filter(Boolean).join(" ");
     if (client) seen.add(client.id);
     items.push({
       ...base,
@@ -157,14 +191,14 @@ export async function sendBulk(batch: string, rows: BulkRow[]): Promise<BulkOutc
     const it = items[i];
     if (it.problem || !it.clientId) { out.push({ line: it.line, email: it.email, clientName: it.clientName, result: "NOT_SENT", detail: it.problem ?? "No client" }); continue; }
     const client = await db.client.findUniqueOrThrow({ where: { id: it.clientId } });
-    const url = it.button ? updatePaymentLink(client.id, baseUrl()) : "";
+    const url = it.button ? primaryLink(client) : "";
     const sms = it.smsText ? it.smsText.replace(/\{\{update_link\}\}/g, url) : undefined;
     const result = await sendNotice({
       key: `bulk:${batch}:${client.id}`,
       kind: "bulk_message",
       clientId: client.id,
       to: { name: client.name, email: client.email, phone: client.phone, ghlContactId: client.ghlContactId },
-      email: { subject: it.subject, html: emailHtml(it.emailText, it.button ? { label: it.button, url } : undefined) },
+      email: { subject: it.subject, html: emailHtml(withButtons(it.emailText, baseUrl()), it.button ? { label: it.button, url } : undefined) },
       sms,
     });
     out.push({ line: it.line, email: it.email, clientName: it.clientName, result, detail: "" });
@@ -179,11 +213,12 @@ export async function sendBulk(batch: string, rows: BulkRow[]): Promise<BulkOutc
 export async function sendBulkTest(rows: BulkRow[], me: { id: string; name: string; email: string }, stamp = Date.now()): Promise<SendResult | "NO_ROW"> {
   const it = (await previewBulk(rows)).find((i) => !i.problem && i.clientId);
   if (!it) return "NO_ROW";
-  const url = it.button ? updatePaymentLink(it.clientId!, baseUrl()) : "";
+  const client = await db.client.findUniqueOrThrow({ where: { id: it.clientId! } });
+  const url = it.button ? primaryLink(client) : "";
   return sendNotice({
     key: `bulktest:${me.id}:${stamp}`,
     kind: "bulk_test",
     to: { name: me.name, email: me.email },
-    email: { subject: `[TEST] ${it.subject}`, html: emailHtml(it.emailText, it.button ? { label: it.button, url } : undefined) },
+    email: { subject: `[TEST] ${it.subject}`, html: emailHtml(withButtons(it.emailText, baseUrl()), it.button ? { label: it.button, url } : undefined) },
   });
 }

@@ -97,6 +97,14 @@ export const templates = {
     };
   },
 
+  paymentMethodUpdated(i: { name: string; company: string; method: string }): Message {
+    const acct = i.company.trim() ? ` for ${esc(i.company.trim())}` : "";
+    return {
+      subject: "Your Book Clarity payment method was updated",
+      html: html([`Hi ${esc(firstName(i.name))},`, `Thank you. We saved ${esc(i.method)} as the payment method${acct}. It will be used for your next payment.`, `If you did not make this change, please reply to this message right away.`]),
+      sms: sms(`Book Clarity: thank you, your payment method${i.company.trim() ? ` for ${i.company.trim()}` : ""} has been updated.`),
+    };
+  },
   paymentMethodReplaced(i: { name: string; amount: string; outcome: "paid" | "processing" | "declined" | "settled"; retryUrl: string }): Message {
     const body =
       i.outcome === "paid"
