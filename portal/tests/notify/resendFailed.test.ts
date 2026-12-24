@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { resendFailedNotice } from "@/notify/resend";
+import { resendFailedNotice, resendNoticesBulk } from "@/notify/resend";
 import { resetDb } from "../helpers/db";
 
 const sessionRef: { current: unknown } = { current: null };
@@ -59,3 +59,30 @@ describe("resendFailedNotice", () => {
     expect(sent.list[0].to.email).toBe("staff@bc.test");
   });
 });
+
+describe("resending messages that were not sent", () => {
+  const skipped = (key: string) => db.notification.create({ data: { key, kind: "payment_receipt", clientId, to: "x@hubner.test", status: "SKIPPED", error: "Notices aren't turned on yet (Super Admin: Launch page)", subject: "Your receipt", bodyHtml: "<p>Thanks</p>" } });
+
+  it("sends a Not sent message with the wording it had", async () => {
+    const n = await skipped("receipt:in_1");
+    expect(await resendFailedNotice(n.id)).toMatchObject({ ok: true });
+    expect(sent.list[0]).toMatchObject({ kind: "payment_receipt", clientId, email: { subject: "Your receipt", html: "<p>Thanks</p>" } });
+  });
+
+  it("resends several at once, skips ones already resent, and counts them", async () => {
+    const a = await skipped("receipt:in_a");
+    const b = await skipped("receipt:in_b");
+    await resendFailedNotice(a.id);
+    const r = await resendNoticesBulk([a.id, b.id]);
+    expect(r).toMatchObject({ ok: true, sent: 1, failed: 0, left: 0 });
+    expect(sent.list).toHaveLength(2);
+  });
+
+  it("is Owner only", async () => {
+    const n = await skipped("receipt:in_c");
+    sessionRef.current = mk("alex", "ADMIN");
+    expect(await resendNoticesBulk([n.id])).toMatchObject({ ok: false, sent: 0 });
+    expect(sent.list).toHaveLength(0);
+  });
+});
+
