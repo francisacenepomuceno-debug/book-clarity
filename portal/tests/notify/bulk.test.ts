@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { emailHtml, parseBulkCsv, parseCsv, previewBulk, sendBulk } from "@/notify/bulk";
-import { previewAction, sendAction } from "@/app/send-message/actions";
+import { emailHtml, parseBulkCsv, parseCsv, previewBulk, sendBulk, sendBulkTest } from "@/notify/bulk";
+import { previewAction, sendAction, testAction } from "@/app/send-message/actions";
 import { verifyLink } from "@/lib/links";
 import { resetDb } from "../helpers/db";
 
@@ -166,5 +166,32 @@ describe("send page actions", () => {
     expect(r.outcomes?.map((o) => o.result)).toEqual(["SENT", "NOT_SENT"]);
     const audit = await db.auditLog.findFirstOrThrow({ where: { action: "bulk_message_sent" } });
     expect(audit.after).toMatchObject({ total: 2, sent: 1, notSent: 1 });
+  });
+});
+
+describe("test send", () => {
+  const fd = (o: Record<string, string>) => { const f = new FormData(); Object.entries(o).forEach(([k, v]) => f.set(k, v)); return f; };
+
+  it("emails only the signed-in Owner, marked [TEST], and never the client", async () => {
+    const r = await testAction({}, fd({ csv: CSV }));
+    expect(r.ok).toMatch(/owner1@bc\.test/);
+    const msgs = ghl.send.mock.calls.map((c) => c[0] as { type: string; subject?: string; emailTo?: string });
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toMatchObject({ type: "Email", subject: "[TEST] Your plan", emailTo: "owner1@bc.test" });
+    expect(ghl.upsert).toHaveBeenCalledWith(expect.objectContaining({ email: "owner1@bc.test" }));
+    expect((await db.client.findUniqueOrThrow({ where: { id: "c_pat" } })).ghlContactId).toBeNull();
+  });
+
+  it("is refused for an Admin and when notices are off", async () => {
+    sessionRef.current = mk("admin1", "ADMIN");
+    expect((await testAction({}, fd({ csv: CSV }))).error).toMatch(/Only Owners/);
+    sessionRef.current = mk("owner1", "OWNER");
+    await db.setting.update({ where: { key: "launch" }, data: { value: { noticesOn: false, checks: {} } } });
+    expect((await testAction({}, fd({ csv: CSV }))).error).toMatch(/notices are off/i);
+    expect(ghl.send).not.toHaveBeenCalled();
+  });
+
+  it("reports when no row is ready", async () => {
+    expect(await sendBulkTest(parseBulkCsv("Email,Subject,Email text\nnobody@x.test,Hi,Body").rows, { id: "owner1", name: "o", email: "o@bc.test" })).toBe("NO_ROW");
   });
 });

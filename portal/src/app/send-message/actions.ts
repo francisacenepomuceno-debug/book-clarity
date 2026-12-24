@@ -2,7 +2,7 @@
 
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
-import { bulkReady, parseBulkCsv, previewBulk, sendBulk, validBatch, type BulkItem, type BulkOutcome } from "@/notify/bulk";
+import { bulkReady, parseBulkCsv, previewBulk, sendBulk, sendBulkTest, validBatch, type BulkItem, type BulkOutcome } from "@/notify/bulk";
 
 export type PreviewState = { error?: string; items?: BulkItem[]; csv?: string; parseErrors?: string[] };
 export type SendState = { error?: string; outcomes?: BulkOutcome[] };
@@ -38,4 +38,21 @@ export async function sendAction(_p: SendState, fd: FormData): Promise<SendState
   const count = (r: string) => outcomes.filter((o) => o.result === r).length;
   await writeAudit({ actorId: actor.id, action: "bulk_message_sent", entity: "Client", entityId: batch, after: { total: outcomes.length, sent: count("SENT"), skipped: count("SKIPPED"), failed: count("FAILED"), duplicate: count("DUPLICATE"), notSent: count("NOT_SENT") } });
   return { outcomes };
+}
+
+export type TestState = { error?: string; ok?: string };
+
+/** Sends the first message to the signed-in Owner's own email so the GHL sender and look can be checked. */
+export async function testAction(_p: TestState, fd: FormData): Promise<TestState> {
+  const actor = await gate();
+  if (!actor) return { error: "Only Owners and the Super Admin can send messages." };
+  const { rows } = parseBulkCsv(String(fd.get("csv") ?? ""));
+  if (rows.length === 0) return { error: "No messages found in the file." };
+  const ready = await bulkReady();
+  if (!ready.ok) return { error: ready.error };
+  const r = await sendBulkTest(rows, { id: actor.id, name: actor.name, email: actor.email });
+  if (r === "NO_ROW") return { error: "No message in the file is ready to send (see the preview)." };
+  if (r !== "SENT") return { error: `The test was not sent (${r}). See the Notifications page.` };
+  await writeAudit({ actorId: actor.id, action: "bulk_message_test", entity: "Client", entityId: actor.id, after: { to: "self" } });
+  return { ok: `Test sent to ${actor.email}. Open it and check the From address and the button.` };
 }

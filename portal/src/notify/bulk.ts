@@ -171,3 +171,19 @@ export async function sendBulk(batch: string, rows: BulkRow[]): Promise<BulkOutc
   }
   return out;
 }
+
+/**
+ * Sends the first ready message to the signed-in Owner's own address (never the client's), subject marked [TEST], so the
+ * sender, look and button can be checked in GHL before a real batch. Uses the first row's client link for the button.
+ */
+export async function sendBulkTest(rows: BulkRow[], me: { id: string; name: string; email: string }, stamp = Date.now()): Promise<SendResult | "NO_ROW"> {
+  const it = (await previewBulk(rows)).find((i) => !i.problem && i.clientId);
+  if (!it) return "NO_ROW";
+  const url = it.button ? updatePaymentLink(it.clientId!, baseUrl()) : "";
+  return sendNotice({
+    key: `bulktest:${me.id}:${stamp}`,
+    kind: "bulk_test",
+    to: { name: me.name, email: me.email },
+    email: { subject: `[TEST] ${it.subject}`, html: emailHtml(it.emailText, it.button ? { label: it.button, url } : undefined) },
+  });
+}
