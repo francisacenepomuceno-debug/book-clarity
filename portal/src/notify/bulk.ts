@@ -184,13 +184,29 @@ export const validBatch = (b: string) => /^[a-z0-9][a-z0-9-]{2,39}$/.test(b);
 
 export type BulkOutcome = { line: number; email: string; clientName: string | null; result: SendResult | "NOT_SENT"; detail: string };
 
-export async function sendBulk(batch: string, rows: BulkRow[]): Promise<BulkOutcome[]> {
+/** Stop starting new messages after this long, so the request never runs into the platform limit mid-message. */
+export const SEND_BUDGET_MS = 240_000;
+/** A claimed-but-unfinished notice older than this was cut off (the request died) and is not safe to repeat blindly. */
+const INTERRUPTED_AFTER_MS = 10 * 60_000;
+
+export async function sendBulk(batch: string, rows: BulkRow[], opts: { budgetMs?: number } = {}): Promise<BulkOutcome[]> {
   const items = await previewBulk(rows);
   const out: BulkOutcome[] = [];
+  const started = Date.now();
+  const budget = opts.budgetMs ?? SEND_BUDGET_MS;
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
+    if (Date.now() - started > budget) {
+      out.push({ line: it.line, email: it.email, clientName: it.clientName, result: "NOT_SENT", detail: "Stopped at the time limit. Press Send again: messages already sent are skipped." });
+      continue;
+    }
     if (it.problem || !it.clientId) { out.push({ line: it.line, email: it.email, clientName: it.clientName, result: "NOT_SENT", detail: it.problem ?? "No client" }); continue; }
     const client = await db.client.findUniqueOrThrow({ where: { id: it.clientId } });
+    const prior = await db.notification.findUnique({ where: { key: `bulk:${batch}:${client.id}` } });
+    if (prior?.status === "PENDING" && Date.now() - prior.createdAt.getTime() > INTERRUPTED_AFTER_MS) {
+      out.push({ line: it.line, email: it.email, clientName: it.clientName, result: "NOT_SENT", detail: "An earlier attempt was cut off. Check the Notifications page to see whether it went out before sending again." });
+      continue;
+    }
     const url = it.button ? primaryLink(client) : "";
     const sms = it.smsText ? it.smsText.replace(/\{\{update_link\}\}/g, url) : undefined;
     const result = await sendNotice({
