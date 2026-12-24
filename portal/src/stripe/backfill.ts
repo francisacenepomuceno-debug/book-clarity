@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { upsertInvoiceFromStripe } from "@/stripe/handlers/invoice";
 import { getPaidMethod } from "@/stripe/deps";
 import { idOf } from "@/stripe/lines";
+import { withProducts } from "@/stripe/expand";
 import { getAceCustomerId } from "@/ace/batches";
 import { matchPackage } from "@/domain/packageMatch";
 
@@ -36,7 +37,7 @@ export async function backfillInvoices(stripe: Stripe, since: Date): Promise<{ s
   async function ensureClient(customer: string): Promise<boolean> {
     if (known.has(customer)) return true;
     if (rejected.has(customer)) return false;
-    const subs = (await stripe.subscriptions.list({ customer, status: "all", limit: 100, expand: ["data.items.data.price.product"] })).data;
+    const subs = await withProducts((await stripe.subscriptions.list({ customer, status: "all", limit: 100 })).data, stripe);
     const allEnded = subs.length > 0 && subs.every((s) => s.status === "canceled" || s.status === "incomplete_expired");
     if (!allEnded) {
       rejected.add(customer); // ACE, one-off invoices, or a live subscription the client sync will pick up

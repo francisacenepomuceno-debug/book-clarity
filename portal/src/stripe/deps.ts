@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { methodLabel } from "@/receipts/lines";
 import { feeMethodType } from "@/domain/cardFee";
 import { issueReceipt } from "@/receipts/issue";
+import { chargeWithFee } from "@/stripe/expand";
 
 function methodFromCharge(ch: Stripe.Charge | null | undefined): PaidMethod | null {
   const d = ch?.payment_method_details;
@@ -26,12 +27,12 @@ export async function getPaidMethod(inv: Stripe.Invoice, stripe: Stripe = getStr
   const payments = await stripe.invoicePayments.list({
     invoice: inv.id!,
     status: "paid",
-    expand: ["data.payment.payment_intent.latest_charge.balance_transaction", "data.payment.charge.balance_transaction"],
+    expand: ["data.payment.payment_intent.latest_charge", "data.payment.charge"],
   });
   for (const p of payments.data) {
     const pi = p.payment.payment_intent;
     const charge = typeof pi === "object" && pi ? (pi.latest_charge as Stripe.Charge | null) : (p.payment.charge as Stripe.Charge | null);
-    const m = methodFromCharge(typeof charge === "object" ? charge : null);
+    const m = methodFromCharge(await chargeWithFee(typeof charge === "object" ? charge : null, stripe));
     if (m) return m;
   }
   return null; // paid out of band, or by credit balance
