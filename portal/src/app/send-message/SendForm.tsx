@@ -1,12 +1,13 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { previewAction, sendAction, type PreviewState, type SendState } from "./actions";
+import { previewAction, sendAction, testAction, type PreviewState, type SendState, type TestState } from "./actions";
 
 export function SendForm() {
   const [csv, setCsv] = useState("");
   const [preview, previewForm, previewing] = useActionState<PreviewState, FormData>(previewAction, {});
   const [sent, sendForm, sending] = useActionState<SendState, FormData>(sendAction, {});
+  const [test, testForm, testing] = useActionState<TestState, FormData>(testAction, {});
   const problems = preview.items?.filter((i) => i.problem).length ?? 0;
   const ready = preview.items?.filter((i) => !i.problem).length ?? 0;
   return (
@@ -40,6 +41,12 @@ export function SendForm() {
               ))}
             </tbody>
           </table>
+          <form action={testForm} className="inline-form">
+            <input type="hidden" name="csv" value={preview.csv ?? ""} />
+            <button className="secondary" disabled={testing}>Send me a test (to my own email only)</button>
+            {test.error && <p className="form-error">{test.error}</p>}
+            {test.ok && <p className="form-ok">{test.ok}</p>}
+          </form>
           <form action={sendForm} className="inline-form">
             <input type="hidden" name="csv" value={preview.csv ?? ""} />
             <label>Batch name<input name="batch" placeholder="jan-2027-prices" required /></label>
