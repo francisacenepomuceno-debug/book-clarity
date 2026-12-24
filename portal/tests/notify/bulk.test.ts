@@ -1,0 +1,170 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { db } from "@/lib/db";
+import { emailHtml, parseBulkCsv, parseCsv, previewBulk, sendBulk } from "@/notify/bulk";
+import { previewAction, sendAction } from "@/app/send-message/actions";
+import { verifyLink } from "@/lib/links";
+import { resetDb } from "../helpers/db";
+
+const ghl = vi.hoisted(() => ({
+  configured: true,
+  upsert: vi.fn(async () => "ct_1"),
+  send: vi.fn(async (_m: unknown) => "msg"),
+  ensure: vi.fn(async (id: string) => id),
+}));
+vi.mock("@/ghl/client", () => ({
+  ghlConfigured: () => ghl.configured,
+  ghlUpsertContact: ghl.upsert,
+  ghlSendMessage: ghl.send,
+  ghlEnsureContactEmail: ghl.ensure,
+  GhlError: class extends Error {},
+}));
+const sessionRef: { current: unknown } = { current: null };
+vi.mock("@/auth/current", () => ({ getCurrentSession: async () => sessionRef.current }));
+vi.mock("next/navigation", () => ({ redirect: (u: string) => { throw new Error(`REDIRECT:${u}`); } }));
+const mk = (id: string, role: string) => ({ user: { id, email: `${id}@bc.test`, name: id, role, totpEnabled: true }, twoFactorVerified: true });
+
+const turnNoticesOn = () => db.setting.upsert({ where: { key: "launch" }, create: { key: "launch", value: { noticesOn: true, checks: {} } }, update: { value: { noticesOn: true, checks: {} } } });
+
+const CSV = [
+  "Email,Company,Subject,Email text,Text message,Button label",
+  'pat@acme.test,Acme Roofing,Your plan,"Hi Pat,\n\nYour price stays the same.\n\n- Plan: Growth\n- Billed: Jan 4",Hi Pat. Update your payment: {{update_link}},Update payment method',
+  "nobody@nowhere.test,,Hello,Body text,,",
+].join("\n");
+
+beforeEach(async () => {
+  await resetDb();
+  ghl.configured = true;
+  ghl.upsert.mockReset().mockResolvedValue("ct_1");
+  ghl.send.mockReset().mockResolvedValue("msg");
+  await db.user.create({ data: { id: "owner1", email: "owner1@bc.test", name: "owner1", role: "OWNER" } });
+  await db.user.create({ data: { id: "admin1", email: "admin1@bc.test", name: "admin1", role: "ADMIN" } });
+  sessionRef.current = mk("owner1", "OWNER");
+  await db.client.create({ data: { id: "c_pat", name: "Pat Roe", companyName: "Acme Roofing", email: "Pat@Acme.test", phone: "+15550001111", status: "CURRENT", stripeCustomerId: "cus_pat" } });
+});
+
+describe("CSV reading", () => {
+  it("keeps commas, quotes and line breaks inside quoted fields", () => {
+    expect(parseCsv('a,b\n"x, ""y""","line1\nline2"\n')).toEqual([["a", "b"], ['x, "y"', "line1\nline2"]]);
+  });
+
+  it("maps columns by name, ignores case and column order, and flags missing required fields", () => {
+    const ok = parseBulkCsv("Subject,EMAIL,Email Text\nHi,A@B.test,Body");
+    expect(ok.errors).toEqual([]);
+    expect(ok.rows[0]).toMatchObject({ email: "a@b.test", subject: "Hi", emailText: "Body" });
+    expect(parseBulkCsv("Email,Subject\nx@y.test,Hi").errors[0]).toMatch(/Missing column/);
+    expect(parseBulkCsv("Email,Subject,Email text\n,Hi,Body").errors[0]).toMatch(/Line 2/);
+  });
+});
+
+describe("email body", () => {
+  it("escapes HTML, makes paragraphs and lists, and adds the button", () => {
+    const html = emailHtml("Hi <b>Pat</b>\n\n- one\n- two", { label: "Update", url: "https://p.test/pay/update/x.y" });
+    expect(html).toContain("Hi &lt;b&gt;Pat&lt;/b&gt;");
+    expect(html).toContain("<li>one</li><li>two</li>");
+    expect(html).toContain('href="https://p.test/pay/update/x.y"');
+  });
+});
+
+describe("preview", () => {
+  it("matches a client by email ignoring case, and flags an unknown address and a duplicate", async () => {
+    const { rows } = parseBulkCsv(CSV + "\npat@acme.test,,Again,Body,,");
+    const items = await previewBulk(rows);
+    expect(items[0]).toMatchObject({ clientId: "c_pat", clientName: "Acme Roofing", willEmail: true, willSms: true, problem: null });
+    expect(items[1].problem).toMatch(/No active client/);
+    expect(items[2].problem).toMatch(/twice/);
+  });
+
+  it("picks the record whose company matches when several clients share an email", async () => {
+    await db.client.create({ data: { id: "c_two", name: "Pat Roe", companyName: "Acme Siding", email: "pat@acme.test", status: "CURRENT" } });
+    const { rows } = parseBulkCsv("Email,Company,Subject,Email text\npat@acme.test,Siding,Hi,Body");
+    const [it] = await previewBulk(rows);
+    expect(it.clientId).toBe("c_two");
+    expect(it.note).toMatch(/2 client records/);
+  });
+
+  it("skips ended clients, and a button needs a Stripe customer", async () => {
+    await db.client.update({ where: { id: "c_pat" }, data: { endedAt: new Date() } });
+    await db.client.create({ data: { id: "c_ns", name: "No Stripe", email: "ns@acme.test", status: "ONBOARDING" } });
+    const { rows } = parseBulkCsv("Email,Subject,Email text,Button label\npat@acme.test,Hi,Body,Go\nns@acme.test,Hi,Body,Go");
+    const items = await previewBulk(rows);
+    expect(items[0].problem).toMatch(/No active client/);
+    expect(items[1].problem).toMatch(/no payment link/i);
+  });
+});
+
+describe("sending", () => {
+  it("sends through GHL with the client's own working payment link in the button and the text", async () => {
+    await turnNoticesOn();
+    const { rows } = parseBulkCsv(CSV);
+    const out = await sendBulk("jan-test", rows);
+    expect(out.map((o) => o.result)).toEqual(["SENT", "NOT_SENT"]);
+    const calls = ghl.send.mock.calls.map((c) => c[0] as { type: string; html?: string; message?: string; emailTo?: string });
+    const email = calls.find((c) => c.type === "Email")!;
+    const sms = calls.find((c) => c.type === "SMS")!;
+    expect(email.emailTo).toBe("Pat@Acme.test");
+    const link = email.html!.match(/href="([^"]*\/pay\/update\/[^"]+)"/)![1];
+    expect(verifyLink("update-payment", link.split("/pay/update/")[1])).toBe("c_pat");
+    expect(sms.message).toContain(link);
+    expect(sms.message).not.toContain("{{update_link}}");
+    const n = await db.notification.findUniqueOrThrow({ where: { key: "bulk:jan-test:c_pat" } });
+    expect(n.status).toBe("SENT");
+    expect(n.kind).toBe("bulk_message");
+  });
+
+  it("never sends the same batch to the same client twice", async () => {
+    await turnNoticesOn();
+    const { rows } = parseBulkCsv(CSV);
+    await sendBulk("jan-test", rows);
+    ghl.send.mockClear();
+    const again = await sendBulk("jan-test", rows);
+    expect(again[0].result).toBe("DUPLICATE");
+    expect(ghl.send).not.toHaveBeenCalled();
+    ghl.send.mockClear();
+    expect((await sendBulk("jan-test-2", rows))[0].result).toBe("SENT");
+  });
+});
+
+describe("send page actions", () => {
+  const fd = (o: Record<string, string>) => { const f = new FormData(); Object.entries(o).forEach(([k, v]) => f.set(k, v)); return f; };
+
+  it("refuses an Admin for both preview and send", async () => {
+    sessionRef.current = mk("admin1", "ADMIN");
+    await turnNoticesOn();
+    expect((await previewAction({}, fd({ csv: CSV }))).error).toMatch(/Only Owners/);
+    expect((await sendAction({}, fd({ csv: CSV, batch: "jan-test", confirm: "yes" }))).error).toMatch(/Only Owners/);
+    expect(ghl.send).not.toHaveBeenCalled();
+  });
+
+  it("previews without sending or recording anything", async () => {
+    await turnNoticesOn();
+    const r = await previewAction({}, fd({ csv: CSV }));
+    expect(r.items).toHaveLength(2);
+    expect(ghl.send).not.toHaveBeenCalled();
+    expect(await db.notification.count()).toBe(0);
+  });
+
+  it("needs the confirm box and a valid batch name", async () => {
+    await turnNoticesOn();
+    expect((await sendAction({}, fd({ csv: CSV, batch: "jan-test" }))).error).toMatch(/Tick the box/);
+    expect((await sendAction({}, fd({ csv: CSV, batch: "x", confirm: "yes" }))).error).toMatch(/short name/);
+    expect(ghl.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses while client notices are off and records nothing, so nothing is lost as skipped", async () => {
+    await db.setting.update({ where: { key: "launch" }, data: { value: { noticesOn: false, checks: {} } } });
+    const r = await sendAction({}, fd({ csv: CSV, batch: "jan-test", confirm: "yes" }));
+    expect(r.error).toMatch(/notices are off/i);
+    expect(await db.notification.count()).toBe(0);
+    ghl.configured = false;
+    await turnNoticesOn();
+    expect((await sendAction({}, fd({ csv: CSV, batch: "jan-test", confirm: "yes" }))).error).toMatch(/GHL is not configured/);
+  });
+
+  it("sends for an Owner and writes one audit entry with the totals", async () => {
+    await turnNoticesOn();
+    const r = await sendAction({}, fd({ csv: CSV, batch: "jan-test", confirm: "yes" }));
+    expect(r.outcomes?.map((o) => o.result)).toEqual(["SENT", "NOT_SENT"]);
+    const audit = await db.auditLog.findFirstOrThrow({ where: { action: "bulk_message_sent" } });
+    expect(audit.after).toMatchObject({ total: 2, sent: 1, notSent: 1 });
+  });
+});
