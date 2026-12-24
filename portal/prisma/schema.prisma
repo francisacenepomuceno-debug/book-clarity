@@ -466,6 +466,27 @@ model AceSlot {
   @@index([batchId, packageId])
 }
 
+/// A bulk message batch waiting for its send time. The 15-minute job sends it once the time has come.
+model ScheduledBulk {
+  id          String    @id @default(cuid())
+  /// The batch name; also part of each message's once-only key.
+  batch       String    @unique
+  sendAt      DateTime
+  /// SCHEDULED, SENDING, DONE or CANCELLED.
+  status      String    @default("SCHEDULED")
+  /// The uploaded messages, exactly as previewed.
+  rows        Json
+  total       Int
+  createdById String
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  /// Counts by result once finished, or why the last attempt could not start.
+  result      Json?
+
+  @@index([status, sendAt])
+}
+
 /// One row per notice key: sends each notice at most once (retrying a failure once).
 model Notification {
   id        String    @id @default(cuid())
