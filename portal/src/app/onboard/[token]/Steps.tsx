@@ -139,7 +139,7 @@ export function CallStep(p: { token: string; calendarUrl: string }) {
       {p.calendarUrl ? (
         <p><a className="paybtn" href={p.calendarUrl} target="_blank" rel="noreferrer"><strong>Book your onboarding call</strong><span>Opens our calendar in a new tab</span></a></p>
       ) : (
-        <p>Our team will reach out to schedule your onboarding call with Alex, Rochelle or Henry.</p>
+        <p>Our team will reach out to schedule your onboarding call with Alex or Rochelle.</p>
       )}
       <button disabled={pending}>{p.calendarUrl ? "I've booked my call" : "Finish"}</button>
       <Err s={s} />

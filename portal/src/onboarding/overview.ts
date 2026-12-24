@@ -39,6 +39,8 @@ export type OnboardingRow = {
   /** Finished (Done) but nobody confirmed through the portal that the call took place. */
   callUnconfirmed: boolean;
   feeCents: number | null;
+  /** The team member looking after this onboarding (User id), if one was chosen. */
+  ownerUserId: string | null;
 };
 
 /** Staff view: every onboarding, newest first, with its current step. Ended clients are left out. */
@@ -81,6 +83,7 @@ export async function listOnboardings(): Promise<OnboardingRow[]> {
     lastNoticeAt: lastNotice.get(o.clientId) ?? null,
     link: onboardingLink(o.id),
     feeCents: o.onboardingFeeCents,
+    ownerUserId: o.ownerUserId,
     callUnconfirmed: !!o.completedAt && !o.callHeldById,
     removable: !o.feePaidAt && !o.stripeSubscriptionId && !o.completedAt,
     feeWaivable: o.client.type === "DIRECT" && !o.feePaidAt && !o.feeSubmittedAt && !o.feeInvoiceId && !o.completedAt && (o.onboardingFeeCents ?? 1) > 0,

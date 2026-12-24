@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import type { OnboardingSettings } from "@/settings/onboarding";
 import { saveOnboardingSettingsAction, type SettingsResult } from "./actions";
 
-export function OnboardingSettingsForm(p: { settings: OnboardingSettings; owners: { id: string; name: string }[] }) {
+export function OnboardingSettingsForm(p: { settings: OnboardingSettings; owners: { id: string; name: string }[]; team: { id: string; name: string }[] }) {
   const [s, action, pending] = useActionState<SettingsResult, FormData>(saveOnboardingSettingsAction, {});
   return (
     <form action={action} className="stack-form" style={{ gap: 14 }}>
@@ -12,6 +12,12 @@ export function OnboardingSettingsForm(p: { settings: OnboardingSettings; owners
         <select name="countersignerUserId" defaultValue={p.settings.countersignerUserId}>
           <option value="">First Owner</option>
           {p.owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+        </select>
+      </label>
+      <label>Default onboarding owner (gets the intake-submitted and stuck-client alerts for any onboarding that has no owner of its own; empty = no alerts for those)
+        <select name="defaultOwnerUserId" defaultValue={p.settings.defaultOwnerUserId}>
+          <option value="">None</option>
+          {p.team.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
       </label>
       <label>Send a copy of every fully signed agreement to (leave empty for none)

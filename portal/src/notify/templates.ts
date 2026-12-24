@@ -5,6 +5,7 @@
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
 import { nextPaymentText } from "@/receipts/lines";
+import { STUCK_DAYS } from "@/domain/pipeline";
 export type Message = { subject: string; html: string; sms: string };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -339,6 +340,26 @@ export const templates = {
       subject: `Intake form completed: ${i.clientName}`,
       html: html([`<strong>${esc(i.clientName)}</strong> has completed their intake form. Their answers are below and are also saved in the portal.`], { label: "Open in the portal", url: i.url }) + rows,
       sms: sms(`Intake form completed: ${i.clientName}.`),
+    };
+  },
+
+  intakeSubmittedOwner(i: { ownerName: string; clientName: string; url: string }): Message {
+    return {
+      subject: `Intake submitted: ${i.clientName}`,
+      html: html([`Hi ${esc(firstName(i.ownerName))},`, `<strong>${esc(i.clientName)}</strong> has submitted their intake form. Their answers are on their client page in the portal (the office inbox also has a copy), ready for you before their onboarding call.`], { label: "Open their client page", url: i.url }),
+      sms: sms(`Intake submitted: ${i.clientName}.`),
+    };
+  },
+
+  stuckClientsOwner(i: { ownerName: string; items: { name: string; step: string; days: number; onUs: boolean }[]; more: number; url: string }): Message {
+    const n = i.items.length + i.more;
+    const rows = i.items
+      .map((x) => `<li style="margin:0 0 6px"><strong>${esc(x.name)}</strong>: ${esc(x.step)}, no progress for ${x.days} day${x.days === 1 ? "" : "s"} (${x.onUs ? "waiting on us" : "waiting on the client"})</li>`)
+      .join("");
+    return {
+      subject: n === 1 ? "1 onboarding client needs a nudge" : `${n} onboarding clients need a nudge`,
+      html: html([`Hi ${esc(firstName(i.ownerName))},`, `These onboarding clients have made no progress for ${STUCK_DAYS} days or more. Each is listed once; you'll hear about one again only if they move and then stall again.`], { label: "Open the stuck clients", url: i.url }) + `<ul style="font:15px/1.5 system-ui,sans-serif;padding-left:20px">${rows}</ul>${i.more > 0 ? `<p style="font:15px/1.5 system-ui,sans-serif">…and ${i.more} more on the Onboarding page.</p>` : ""}`,
+      sms: sms(`${n} onboarding client${n === 1 ? "" : "s"} need${n === 1 ? "s" : ""} a nudge.`),
     };
   },
 

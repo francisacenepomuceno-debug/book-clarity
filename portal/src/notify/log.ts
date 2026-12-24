@@ -8,6 +8,8 @@ export const MESSAGE_KIND_LABEL: Record<string, string> = {
   "onboarding-intake": "Intake form link",
   "onboarding-intake-reminder": "Intake form reminder",
   "intake-submitted-staff": "Intake form completed (office)",
+  "intake-owner-staff": "Intake submitted (onboarding owner)",
+  "stuck-owner-staff": "Stuck onboarding clients (onboarding owner)",
   "onboarding-fee-failed": "Onboarding fee payment failed",
   "countersign-request": "Countersign request (staff)",
   "countersign-reminder": "Countersign reminder (staff)",

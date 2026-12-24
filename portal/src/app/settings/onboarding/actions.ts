@@ -14,6 +14,7 @@ export async function saveOnboardingSettingsAction(_: SettingsResult, f: FormDat
     suspendAfterDays: Number(f.get("suspendAfterDays")),
     contractCopyEmail: String(f.get("contractCopyEmail") ?? ""),
     quickbooksInviteEmail: String(f.get("quickbooksInviteEmail") ?? ""),
+    defaultOwnerUserId: String(f.get("defaultOwnerUserId") ?? ""),
   });
   if (!r.ok) return { error: r.error };
   revalidatePath("/settings/onboarding");

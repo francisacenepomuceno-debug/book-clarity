@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ForbiddenError, requirePermission, requiresTwoFactor } from "@/auth/permissions";
+import { can, ForbiddenError, requirePermission, requiresTwoFactor } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
 import type { ActionResult } from "@/billing/discounts";
 import { DEFAULT_INTAKE_QUESTIONS, isAnswerable, parseIntakeQuestions } from "@/domain/intake";
@@ -20,6 +20,8 @@ export type OnboardingSettings = {
   contractCopyEmail: string;
   /** Book Clarity's main QuickBooks Online login email: clients are asked to invite it as their accountant. Empty = no invite step email. */
   quickbooksInviteEmail: string;
+  /** User id of the team member who owns onboardings that have no owner of their own (gets their intake and stuck alerts). Empty = none. */
+  defaultOwnerUserId: string;
 };
 
 export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
@@ -30,6 +32,7 @@ export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
   suspendAfterDays: 30,
   contractCopyEmail: "info@book-clarity.com",
   quickbooksInviteEmail: "",
+  defaultOwnerUserId: "",
 };
 
 export async function getOnboardingSettings(): Promise<OnboardingSettings> {
@@ -48,7 +51,7 @@ export async function getCountersigner() {
 }
 
 /** Owners: the questionnaire, who countersigns, the onboarding-call booking link, and when unpaid clients are suspended. */
-export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contractCopyEmail" | "ghlCalendarId" | "quickbooksInviteEmail"> & { contractCopyEmail?: string; ghlCalendarId?: string; quickbooksInviteEmail?: string }): Promise<ActionResult> {
+export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contractCopyEmail" | "ghlCalendarId" | "quickbooksInviteEmail" | "defaultOwnerUserId"> & { contractCopyEmail?: string; ghlCalendarId?: string; quickbooksInviteEmail?: string; defaultOwnerUserId?: string }): Promise<ActionResult> {
   let actor;
   try {
     actor = await requirePermission("ace.manage");
@@ -73,7 +76,12 @@ export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contra
   if (copy && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(copy)) return { ok: false, error: "Enter a valid email for signed-agreement copies, or leave it empty." };
   const qbEmail = (i.quickbooksInviteEmail ?? (await getOnboardingSettings()).quickbooksInviteEmail).trim().toLowerCase();
   if (qbEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(qbEmail)) return { ok: false, error: "Enter a valid email for the QuickBooks invite, or leave it empty." };
-  const value = { contractCopyEmail: copy, quickbooksInviteEmail: qbEmail, intakeQuestions: i.intakeQuestions.replace(/\r\n/g, "\n").trim(), countersignerUserId: i.countersignerUserId, calendarUrl, ghlCalendarId, suspendAfterDays: i.suspendAfterDays };
+  const defaultOwnerUserId = (i.defaultOwnerUserId ?? (await getOnboardingSettings()).defaultOwnerUserId).trim();
+  if (defaultOwnerUserId) {
+    const u = await db.user.findUnique({ where: { id: defaultOwnerUserId } });
+    if (!u || !can(u.role, "onboarding.manage")) return { ok: false, error: "The default onboarding owner must be a team member who can manage onboarding (Admin, Owner or Super Admin)." };
+  }
+  const value = { defaultOwnerUserId, contractCopyEmail: copy, quickbooksInviteEmail: qbEmail, intakeQuestions: i.intakeQuestions.replace(/\r\n/g, "\n").trim(), countersignerUserId: i.countersignerUserId, calendarUrl, ghlCalendarId, suspendAfterDays: i.suspendAfterDays };
   const before = await getOnboardingSettings();
   await db.setting.upsert({ where: { key: "onboarding" }, create: { key: "onboarding", value }, update: { value } });
   await writeAudit({ actorId: actor.id, action: "onboarding_settings_saved", entity: "Setting", entityId: "onboarding", before, after: value });

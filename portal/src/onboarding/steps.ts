@@ -7,6 +7,7 @@ import { aceTemplate, renderContract, sha256, waivedFeeTemplate } from "@/domain
 import { contractFor } from "@/packages/contracts";
 import { onboardingIdFromToken } from "@/onboarding/start";
 import { sendIntakeEmailIfNext } from "@/onboarding/intakeEmail";
+import { notifyOwnerIntakeSubmitted } from "@/onboarding/owner";
 import { checkIntake, getCountersigner, getOnboardingSettings, parseIntakeQuestions } from "@/settings/onboarding";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
@@ -192,6 +193,7 @@ export async function saveIntake(token: string, answers: Record<string, string>,
   const ok = await advance(l.onboarding.id, { intakeAt: null }, { intake: checked.answers, intakeAt: now }, now);
   if (!ok) return { ok: false, error: "This step isn't available right now. Please reload the page." };
   await emailIntakeToOffice(l.onboarding.id, checked.answers);
+  await notifyOwnerIntakeSubmitted(l.onboarding.id);
   return { ok: true };
 }
 
