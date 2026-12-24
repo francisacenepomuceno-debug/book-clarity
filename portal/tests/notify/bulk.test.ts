@@ -88,7 +88,7 @@ describe("preview", () => {
 
   it("skips ended clients, and a button needs a Stripe customer", async () => {
     await db.client.update({ where: { id: "c_pat" }, data: { endedAt: new Date() } });
-    await db.client.create({ data: { id: "c_ns", name: "No Stripe", email: "ns@acme.test", status: "ONBOARDING" } });
+    await db.client.create({ data: { id: "c_ns", name: "No Stripe", email: "ns@acme.test", status: "CURRENT" } });
     const { rows } = parseBulkCsv("Email,Subject,Email text,Button label\npat@acme.test,Hi,Body,Go\nns@acme.test,Hi,Body,Go");
     const items = await previewBulk(rows);
     expect(items[0].problem).toMatch(/No active client/);
@@ -170,6 +170,26 @@ describe("send page actions", () => {
     expect(r.outcomes?.map((o) => o.result)).toEqual(["SENT", "NOT_SENT"]);
     const audit = await db.auditLog.findFirstOrThrow({ where: { action: "bulk_message_sent" } });
     expect(audit.after).toMatchObject({ total: 2, sent: 1, notSent: 1 });
+  });
+});
+
+describe("held clients", () => {
+  it("never sends to a client who is onboarding, whose onboarding is unfinished, or who is an ACE client", async () => {
+    await turnNoticesOn();
+    await db.client.update({ where: { id: "c_pat" }, data: { status: "ONBOARDING" } });
+    const rows = parseBulkCsv("Email,Subject,Email text\npat@acme.test,Hi,Body").rows;
+    let items = await previewBulk(rows);
+    expect(items[0].problem).toMatch(/still onboarding/);
+    await db.client.update({ where: { id: "c_pat" }, data: { status: "PREPAID_ACE" } });
+    items = await previewBulk(rows);
+    expect(items[0].problem).toMatch(/ACE client/);
+    await db.client.update({ where: { id: "c_pat" }, data: { status: "CURRENT" } });
+    await db.onboarding.create({ data: { clientId: "c_pat" } });
+    items = await previewBulk(rows);
+    expect(items[0].problem).toMatch(/onboarding is not finished/);
+    const out = await sendBulk("held", rows);
+    expect(out[0].result).toBe("NOT_SENT");
+    expect(ghl.send).not.toHaveBeenCalled();
   });
 });
 

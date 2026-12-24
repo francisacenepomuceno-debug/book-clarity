@@ -134,6 +134,16 @@ export type BulkItem = {
 };
 
 /** Matches each message to a client record by email (and company when several share one address). Changes nothing. */
+/** Clients who must never get a bulk price or payment message: still onboarding, or prepaid by ACE. */
+const HELD_STATUSES = new Set(["ONBOARDING", "PREPAID_ACE", "ACE_AWAITING_DECISION"]);
+export async function heldReason(client: { id: string; status: string }): Promise<string | null> {
+  if (client.status === "ONBOARDING") return "Held: this client is still onboarding, so no price or payment message goes out.";
+  if (HELD_STATUSES.has(client.status)) return "Held: this is an ACE client (prepaid by ACE), so no price or payment message goes out.";
+  const ob = await db.onboarding.findUnique({ where: { clientId: client.id }, select: { completedAt: true } });
+  if (ob && !ob.completedAt) return "Held: this client's onboarding is not finished, so no price or payment message goes out.";
+  return null;
+}
+
 export async function previewBulk(rows: BulkRow[]): Promise<BulkItem[]> {
   const items: BulkItem[] = [];
   const seen = new Set<string>();
@@ -151,7 +161,9 @@ export async function previewBulk(rows: BulkRow[]): Promise<BulkItem[]> {
     let problem: string | null = null;
     const tags = buttonTags(r.emailText);
     const bad = tags.length ? [...(await checkSubscriptions(tags.map((t) => t.subscriptionId))).values()].find(Boolean) ?? null : null;
+    const held = client ? await heldReason(client) : null;
     if (!client) problem = "No active client has this email.";
+    else if (held) problem = held;
     else if (bad) problem = bad;
     else if (seen.has(client.id)) problem = "This client appears twice in the file.";
     else if (r.button && !client.stripeCustomerId) problem = "Has no Stripe customer, so no payment link can be made.";
