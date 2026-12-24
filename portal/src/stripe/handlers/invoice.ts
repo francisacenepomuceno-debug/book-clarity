@@ -2,7 +2,7 @@ import type Stripe from "stripe";
 import type { Invoice, InvoiceKind } from "@prisma/client";
 import { db } from "@/lib/db";
 import { clientForStripe } from "@/clients/subscriptions";
-import { idOf, isCardFeeLine, isOnboardingLine, subscriptionIdOf, netLineAmount } from "@/stripe/lines";
+import { idOf, isCardFeeLine, isOnboardingLine, servicePeriodOf, subscriptionIdOf, netLineAmount } from "@/stripe/lines";
 
 const fromTs = (t: number | null | undefined) => (t ? new Date(t * 1000) : null);
 
@@ -62,6 +62,8 @@ export async function upsertInvoiceFromStripe(
     paidAt: fromTs(inv.status_transitions?.paid_at),
     periodStart: fromTs(inv.period_start) ?? new Date(),
     periodEnd: fromTs(inv.period_end) ?? new Date(),
+    servicePeriodStart: servicePeriodOf(inv)?.start ?? null,
+    servicePeriodEnd: servicePeriodOf(inv)?.end ?? null,
     billedAt: billedAtOf(inv),
     dueAt: fromTs(inv.due_date),
     kind: kindOf(inv),

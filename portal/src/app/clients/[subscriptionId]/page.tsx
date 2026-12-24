@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getLiveSnapshot } from "@/stripe/liveSnapshot";
 import { getStripe } from "@/stripe/client";
+import { servicePeriodOf } from "@/stripe/lines";
 import { can, requirePermission } from "@/auth/permissions";
 import { scopeRow, withPricing } from "@/clients/queries";
 import { STATUS_LABEL } from "@/domain/clientStatus";
@@ -184,7 +185,7 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
                   {invoices.map((inv) => (
                     <tr key={inv.id}>
                       <td>{inv.hosted_invoice_url ? <a href={inv.hosted_invoice_url} target="_blank" rel="noreferrer">{inv.number ?? inv.id}</a> : inv.number ?? inv.id}</td>
-                      <td>{fmtDate(new Date(inv.period_start * 1000))} – {fmtDate(new Date(inv.period_end * 1000))}</td>
+                      <td>{(() => { const p = servicePeriodOf(inv); return p ? `${fmtDate(p.start)} – ${fmtDate(p.end)}` : "—"; })()}</td>
                       <td>{inv.status}</td>
                       <td className="num">{formatUsd(inv.total)}</td>
                       <td className="num">{formatUsd(inv.amount_paid)}</td>

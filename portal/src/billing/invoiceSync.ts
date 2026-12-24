@@ -5,7 +5,7 @@ import { upsertInvoiceFromStripe } from "@/stripe/handlers/invoice";
 import { recordPaymentCommission } from "@/commissions/engine";
 import { refreshClientStatus } from "@/stripe/clientStatusSync";
 import { getPaidMethod } from "@/stripe/deps";
-import { subscriptionIdOf } from "@/stripe/lines";
+import { servicePeriodOf, subscriptionIdOf } from "@/stripe/lines";
 
 const CATCH_UP_DAYS = 60;
 
@@ -36,6 +36,8 @@ export async function syncOpenInvoices(stripe?: Stripe): Promise<{ checked: numb
       if (live.status === "open") {
         // Still open at Stripe: note whether a bank payment is under way (the processing webhook may have been missed),
         // and drop a stale hold once it no longer is.
+        const sp = servicePeriodOf(live);
+        await db.invoice.update({ where: { id: row.id }, data: { servicePeriodStart: sp?.start ?? null, servicePeriodEnd: sp?.end ?? null } });
         const processing = await isProcessingAtStripe(api, row.stripeInvoiceId);
         if (processing) pending++;
         if (processing && !row.processingSince) await db.invoice.update({ where: { id: row.id }, data: { processingSince: new Date() } });

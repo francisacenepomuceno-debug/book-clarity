@@ -69,7 +69,7 @@ async function sendFailed(invoiceRowId: string, day: 0 | 3 | 7 | 14, now: Date):
     day,
     // Pays this invoice with a new method and makes that method their autopay.
     updateUrl: retryPaymentLink(inv.id, baseUrl()),
-    period: `${fmtDate(inv.periodStart)} – ${fmtDate(inv.periodEnd)}`,
+    period: inv.servicePeriodStart && inv.servicePeriodEnd ? `${fmtDate(inv.servicePeriodStart)} – ${fmtDate(inv.servicePeriodEnd)}` : undefined,
   });
   await sendNotice({ key: `failed:${inv.id}:${day}`, kind: `payment_failed_${day}`, clientId: client.id, to: recipient(client), email: { subject: t.subject, html: t.html }, sms: t.sms });
 }
@@ -143,7 +143,7 @@ export async function resendPaymentReminder(clientId: string, now: Date = new Da
     day = days >= 14 ? 14 : 3;
     amount = formatUsd(inv.totalCents - inv.amountPaidCents);
     updateUrl = retryPaymentLink(inv.id, baseUrl());
-    period = `${fmtDate(inv.periodStart)} – ${fmtDate(inv.periodEnd)}`;
+    period = inv.servicePeriodStart && inv.servicePeriodEnd ? `${fmtDate(inv.servicePeriodStart)} – ${fmtDate(inv.servicePeriodEnd)}` : undefined;
     invoiceRef = inv.id;
   } else {
     // Not in the portal's own records (e.g. an emailed invoice it hasn't synced): read it from Stripe and send Stripe's page for it.
