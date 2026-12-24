@@ -315,3 +315,28 @@ export async function recalculateOpenCommission(clientId: string): Promise<numbe
   if (remove.length) await db.commissionEntry.deleteMany({ where: { id: { in: remove } } });
   return recomputeClient(clientId);
 }
+
+/**
+ * Safety net run daily: a recent paid monthly bill that earned no commission (the portal saw the payment before the
+ * commission owner was set, or posting failed once) is posted now. Idempotent, and only looks at the last `days` days
+ * so older payments that were set aside on purpose stay as they are. Bills copied in as history are never touched.
+ */
+export async function postMissedCommissions(now: Date = new Date(), days = 45): Promise<{ checked: number; posted: number }> {
+  const since = new Date(now.getTime() - days * 86400_000);
+  const recent = await db.invoice.findMany({
+    where: { kind: "SUBSCRIPTION", status: "paid", backfilled: false, clientId: { not: null }, paidAt: { gte: since } },
+    orderBy: [{ paidAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  const earned = new Set((await db.commissionEntry.findMany({ where: { kind: "EARNED", invoiceId: { in: recent.map((i) => i.id) } }, select: { invoiceId: true } })).map((e) => e.invoiceId));
+  const missed = recent.filter((i) => !earned.has(i.id));
+  let posted = 0;
+  for (const inv of missed) {
+    try {
+      posted += await recordPaymentCommission(inv.id);
+    } catch (e) {
+      console.error(`[commission-retry] ${inv.id}:`, (e as Error).message);
+    }
+  }
+  return { checked: missed.length, posted };
+}
