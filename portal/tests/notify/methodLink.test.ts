@@ -13,13 +13,13 @@ const SUB = "sub_AAAAAAAA0001";
 const OTHER = "sub_BBBBBBBB0002";
 const as = (f: unknown) => f as unknown as Stripe;
 
-function fake(over: { status?: string; customer?: string; siCustomer?: string; kept?: boolean; current?: string | null; retrieveFails?: boolean } = {}) {
+function fake(over: { collection?: string; fixedFee?: boolean; status?: string; customer?: string; siCustomer?: string; kept?: boolean; current?: string | null; retrieveFails?: boolean } = {}) {
   const state = { dpm: over.current ?? "pm_old" };
   return {
     subscriptions: {
       retrieve: vi.fn(async (id: string) => {
         if (over.retrieveFails) throw new Error("No such subscription");
-        return { id, status: over.status ?? "active", customer: over.customer ?? "cus_1", default_payment_method: state.dpm };
+        return { id, status: over.status ?? "active", customer: over.customer ?? "cus_1", collection_method: over.collection ?? "charge_automatically", default_payment_method: state.dpm, items: { data: over.fixedFee ? [{ price: { nickname: null, product: { name: "3% Credit Card Fee" } } }] : [{ price: { nickname: null, product: { name: "Growth" } } }] } };
       }),
       update: vi.fn(async (_id: string, p: { default_payment_method: string }) => { if (over.kept !== false) state.dpm = p.default_payment_method; return {}; }),
     },
@@ -55,6 +55,29 @@ describe("per-account payment link", () => {
   it("is no longer active for a cancelled or missing subscription", async () => {
     expect(await startSubscriptionMethodUpdate(token(), "https://p.test", as(fake({ status: "canceled" })))).toHaveProperty("error");
     expect(await startSubscriptionMethodUpdate(token(), "https://p.test", as(fake({ retrieveFails: true })))).toHaveProperty("error");
+  });
+});
+
+describe("saving the new method: process safeguards", () => {
+  const html = () => (ghl.send.mock.calls.map((c) => c[0] as { type: string; html?: string }).find((m) => m.type === "Email")!.html ?? "");
+
+  it("tells an emailed-invoice account that nothing becomes automatic", async () => {
+    await onSubscriptionMethodSaved(si(), as(fake({ collection: "send_invoice" })));
+    expect(html()).toContain("still be emailed");
+    expect(html()).not.toContain("next payment");
+  });
+
+  it("an autopay account is told the method is used for its next payment", async () => {
+    await onSubscriptionMethodSaved(si(), as(fake()));
+    expect(html()).toContain("next payment");
+  });
+
+  it("flags a fixed card-fee line for review when a bank account replaces a card, and not otherwise", async () => {
+    await onSubscriptionMethodSaved(si(), as(fake({ fixedFee: true })));
+    expect(await db.auditLog.count({ where: { action: "subscription_fixed_fee_review" } })).toBe(1);
+    await db.auditLog.deleteMany({});
+    await onSubscriptionMethodSaved(si(), as(fake()));
+    expect(await db.auditLog.count({ where: { action: "subscription_fixed_fee_review" } })).toBe(0);
   });
 });
 
