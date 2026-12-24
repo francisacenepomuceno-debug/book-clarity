@@ -248,6 +248,9 @@ model Invoice {
   firstFailedAt        DateTime?
   periodStart          DateTime
   periodEnd            DateTime
+  /// The month of service this bill pays for (from its package lines); null for onboarding fees and one-off invoices. Stripe's period_start/period_end above lag a cycle on renewals.
+  servicePeriodStart   DateTime?
+  servicePeriodEnd     DateTime?
   /**
    * When the bill was issued for its service period (Stripe's period_start looks back a cycle).
    */

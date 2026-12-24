@@ -20,7 +20,7 @@ export async function RetryChargeSection({ clientId, role }: { clientId: string;
       </p>
       {open.map((i) => (
         <div key={i.id} className="exec-row">
-          <span>{fmtDate(i.periodStart)} – {fmtDate(i.periodEnd)}{i.firstFailedAt ? <span className="muted"> · failed {fmtDate(i.firstFailedAt)}</span> : null}</span>
+          <span>{i.servicePeriodStart && i.servicePeriodEnd ? `${fmtDate(i.servicePeriodStart)} – ${fmtDate(i.servicePeriodEnd)}` : "Unpaid invoice"}{i.firstFailedAt ? <span className="muted"> · failed {fmtDate(i.firstFailedAt)}</span> : null}</span>
           <RetryChargeForm invoiceId={i.id} amount={formatUsd(i.totalCents - i.amountPaidCents)} />
         </div>
       ))}

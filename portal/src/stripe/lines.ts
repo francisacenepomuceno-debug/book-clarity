@@ -32,3 +32,18 @@ export const idOf = (x: string | { id: string } | null | undefined): string | nu
 export function netLineAmount(line: Pick<Stripe.InvoiceLineItem, "amount"> & { discount_amounts?: { amount: number }[] | null }): number {
   return line.amount - (line.discount_amounts ?? []).reduce((n, d) => n + d.amount, 0);
 }
+
+/**
+ * The period of service an invoice pays for, from its package lines (card-fee lines share it). Stripe's own invoice-level
+ * period looks back one cycle on a monthly renewal (and is zero-length on a first bill), so it must not be shown.
+ * Null for anything that isn't a subscription bill, and for onboarding-fee lines, which have no service period.
+ */
+export function servicePeriodOf(inv: Stripe.Invoice): { start: Date; end: Date } | null {
+  if (!subscriptionIdOf(inv)) return null;
+  const spans = (inv.lines?.data ?? [])
+    .filter((l) => !isOnboardingLine(l))
+    .map((l) => (l as { period?: { start?: number; end?: number } }).period)
+    .filter((p): p is { start: number; end: number } => !!p?.start && !!p?.end && p.end > p.start);
+  if (!spans.length) return null;
+  return { start: new Date(Math.min(...spans.map((p) => p.start)) * 1000), end: new Date(Math.max(...spans.map((p) => p.end)) * 1000) };
+}
