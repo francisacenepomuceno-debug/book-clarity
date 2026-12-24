@@ -18,6 +18,10 @@ vi.mock("@/ghl/client", () => ({
   ghlEnsureContactEmail: ghl.ensure,
   GhlError: class extends Error {},
 }));
+const stripeSubs = vi.hoisted(() => ({ status: "active", missing: false }));
+vi.mock("@/stripe/client", () => ({
+  getStripe: () => ({ subscriptions: { retrieve: async (id: string) => { if (stripeSubs.missing) throw new Error("none"); return { id, status: stripeSubs.status }; } } }),
+}));
 const sessionRef: { current: unknown } = { current: null };
 vi.mock("@/auth/current", () => ({ getCurrentSession: async () => sessionRef.current }));
 vi.mock("next/navigation", () => ({ redirect: (u: string) => { throw new Error(`REDIRECT:${u}`); } }));
@@ -166,6 +170,44 @@ describe("send page actions", () => {
     expect(r.outcomes?.map((o) => o.result)).toEqual(["SENT", "NOT_SENT"]);
     const audit = await db.auditLog.findFirstOrThrow({ where: { action: "bulk_message_sent" } });
     expect(audit.after).toMatchObject({ total: 2, sent: 1, notSent: 1 });
+  });
+});
+
+describe("per-account buttons", () => {
+  it("a client's own button saves the method on their subscription when they have one", async () => {
+    await turnNoticesOn();
+    await db.client.update({ where: { id: "c_pat" }, data: { stripeSubscriptionId: "sub_PATPAT000001" } });
+    await sendBulk("acct", parseBulkCsv(CSV).rows);
+    const email = ghl.send.mock.calls.map((c) => c[0] as { type: string; html?: string }).find((c) => c.type === "Email")!;
+    const link = email.html!.match(/href="([^"]*\/pay\/[^"]+)"/)![1];
+    expect(link).toContain("/pay/method/");
+    expect(verifyLink("sub-payment", link.split("/pay/method/")[1])).toBe("sub_PATPAT000001");
+  });
+
+  it("extra named buttons become one button per account, each for its own subscription", async () => {
+    await turnNoticesOn();
+    const text = "Hi Pat,\n\nAcme Roofing:\n\n{{button:Update Acme Roofing|sub_ACMEACME0001}}\n\nAcme Siding:\n\n{{button:Update Acme Siding|sub_SIDESIDE0002}}\n\nThanks";
+    const rows = parseBulkCsv(`Email,Subject,Email text\npat@acme.test,Hi,"${text}"`).rows;
+    const [item] = await previewBulk(rows);
+    expect(item.problem).toBeNull();
+    expect(item.note).toMatch(/sub_ACMEACME0001/);
+    await sendBulk("multi", rows);
+    const html = (ghl.send.mock.calls[0][0] as { html: string }).html;
+    const links = [...html.matchAll(/href="([^"]*\/pay\/method\/[^"]+)"/g)].map((m) => verifyLink("sub-payment", m[1].split("/pay/method/")[1]));
+    expect(links).toEqual(["sub_ACMEACME0001", "sub_SIDESIDE0002"]);
+    expect(html).toContain("Update Acme Siding");
+    expect(html).not.toContain("{{button");
+  });
+
+  it("flags a mistyped, missing or cancelled subscription in the preview, and sends nothing for it", async () => {
+    const mk = (id: string) => parseBulkCsv(`Email,Subject,Email text\npat@acme.test,Hi,"Hi {{button:Go|${id}}}"`).rows;
+    expect((await previewBulk(mk("nope")))[0].problem).toMatch(/not a subscription id/);
+    stripeSubs.missing = true;
+    expect((await previewBulk(mk("sub_MISSING00001")))[0].problem).toMatch(/not found/);
+    stripeSubs.missing = false;
+    stripeSubs.status = "canceled";
+    expect((await previewBulk(mk("sub_CANCELED0001")))[0].problem).toMatch(/canceled/);
+    stripeSubs.status = "active";
   });
 });
 

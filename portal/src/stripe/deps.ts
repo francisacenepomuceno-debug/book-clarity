@@ -96,6 +96,10 @@ export function defaultWebhookDeps(over: Partial<WebhookDeps> = {}): WebhookDeps
       const { onRetrySetupSucceeded } = await import("@/notify/retryPayment");
       await onRetrySetupSucceeded(si);
     },
+    onSubscriptionMethodSaved: async (si) => {
+      const { onSubscriptionMethodSaved } = await import("@/notify/methodLink");
+      await onSubscriptionMethodSaved(si);
+    },
     onOnboardingFeePaid: async (inv) => {
       const { onOnboardingFeePaid } = await import("@/onboarding/payment");
       await onOnboardingFeePaid(inv);

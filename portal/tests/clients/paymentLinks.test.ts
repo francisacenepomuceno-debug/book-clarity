@@ -35,7 +35,7 @@ describe("payment update links", () => {
   it("writes a CSV that defuses spreadsheet formulas", async () => {
     const csv = paymentLinksCsv(await paymentLinkRows("https://portal.test"));
     const lines = csv.trim().split("\r\n");
-    expect(lines[0]).toBe('"Company","Contact name","Email","Status","Package","Payment update link"');
+    expect(lines[0]).toBe('"Company","Contact name","Email","Status","Package","Payment update link","This account only link"');
     expect(lines).toHaveLength(3);
     expect(lines[1]).toContain("'=Sam Lee");
     expect(lines[2]).toContain("Acme Roofing LLC");

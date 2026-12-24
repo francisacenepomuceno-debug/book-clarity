@@ -40,7 +40,7 @@ export default async function PaymentLinksPage() {
                     <td>{r.contact}</td>
                     <td>{r.email || "-"}</td>
                     <td>{r.packageName || "-"}</td>
-                    <td style={{ wordBreak: "break-all" }}><a href={r.link}>{r.link}</a></td>
+                    <td style={{ wordBreak: "break-all" }}><a href={r.accountLink || r.link}>{r.accountLink || r.link}</a>{r.accountLink ? <div className="muted">This account only</div> : <div className="muted">Whole customer (no subscription on file)</div>}</td>
                   </tr>
                 ))}
               </tbody>
