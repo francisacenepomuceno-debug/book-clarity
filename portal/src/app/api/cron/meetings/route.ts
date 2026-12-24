@@ -2,6 +2,7 @@ import { hasBearer } from "@/lib/secrets";
 import { syncMeetingSeries } from "@/meetings/series";
 import { syncOnboardingCalls } from "@/onboarding/callSync";
 import { runCallReminders } from "@/onboarding/callReminders";
+import { runDueBulk } from "@/notify/scheduled";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -19,6 +20,9 @@ export async function GET(req: Request): Promise<Response> {
     const onboarding = await syncOnboardingCalls().catch((e) => { console.warn("[meetings-cron] onboarding calls:", (e as Error).message); return null; });
     const callReminders = await runCallReminders().catch((e) => { console.warn("[meetings-cron] call reminders:", (e as Error).message); return 0; });
     if (callReminders || onboarding?.recorded) console.log(`[meetings-cron] onboarding calls ${JSON.stringify({ recorded: onboarding?.recorded, reminders: callReminders })}`);
+    // Scheduled "Send a message to clients" batches whose time has come. A failure here never stops the meeting job.
+    const bulk = await runDueBulk({ budgetMs: 80_000 }).catch((e) => { console.warn("[meetings-cron] scheduled messages:", (e as Error).message); return 0; });
+    if (bulk) console.log(`[meetings-cron] scheduled message batches finished: ${bulk}`);
     // Quiet when there is nothing to do; otherwise say what happened, and why when the run was skipped.
     if (r.skipped) console.warn(`[meetings-cron] skipped: ${r.skipped}`);
     else if (r.newSeries || r.booked || r.missed || r.failed) console.log(`[meetings-cron] ${JSON.stringify(r)}`);

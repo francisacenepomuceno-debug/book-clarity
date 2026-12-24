@@ -1,12 +1,13 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { previewAction, sendAction, testAction, type PreviewState, type SendState, type TestState } from "./actions";
+import { previewAction, scheduleAction, sendAction, testAction, type PreviewState, type ScheduleState, type SendState, type TestState } from "./actions";
 
 export function SendForm() {
   const [csv, setCsv] = useState("");
   const [preview, previewForm, previewing] = useActionState<PreviewState, FormData>(previewAction, {});
   const [sent, sendForm, sending] = useActionState<SendState, FormData>(sendAction, {});
+  const [scheduled, scheduleForm, scheduling] = useActionState<ScheduleState, FormData>(scheduleAction, {});
   const [test, testForm, testing] = useActionState<TestState, FormData>(testAction, {});
   const problems = preview.items?.filter((i) => i.problem).length ?? 0;
   const ready = preview.items?.filter((i) => !i.problem).length ?? 0;
@@ -53,6 +54,17 @@ export function SendForm() {
             <label><input type="checkbox" name="confirm" value="yes" /> I checked every message above</label>
             <button disabled={sending || ready === 0}>Send {ready} message{ready === 1 ? "" : "s"} through GHL</button>
             {sent.error && <p className="form-error">{sent.error}</p>}
+          </form>
+          <form action={scheduleForm} className="inline-form">
+            <input type="hidden" name="csv" value={preview.csv ?? ""} />
+            <h4>Or schedule it</h4>
+            <label>Batch name<input name="batch" placeholder="jan-2027-prices" required /></label>
+            <label>Date<input type="date" name="date" required /></label>
+            <label>Time (Eastern)<input type="time" name="time" defaultValue="09:00" required /></label>
+            <label><input type="checkbox" name="confirm" value="yes" /> I checked every message above</label>
+            <button disabled={scheduling || ready === 0}>Schedule {ready} message{ready === 1 ? "" : "s"}</button>
+            {scheduled.error && <p className="form-error">{scheduled.error}</p>}
+            {scheduled.ok && <p className="form-ok">{scheduled.ok}</p>}
           </form>
           <p className="muted">Each client can only be sent a batch once. Re-sending the same batch name skips anyone already sent.</p>
         </section>

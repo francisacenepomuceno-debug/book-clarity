@@ -1,3 +1,4 @@
+import { runDueBulk } from "@/notify/scheduled";
 import { syncOnboardingCalls } from "@/onboarding/callSync";
 import { db } from "@/lib/db";
 import { runPaymentReminders } from "@/notify/payments";
@@ -28,6 +29,8 @@ export async function runDaily(now: Date = new Date()) {
   const invoiceSubscriptions = await safely("invoiceSubscriptions", () => fillInvoiceSubscriptions());
   // Bills Stripe already shows as paid (e.g. paid outside the portal) are closed here, before any reminder goes out.
   const invoiceSync = await safely("invoiceSync", () => syncOpenInvoices());
+  // Backup for the 15-minute job: scheduled "Send a message to clients" batches that are due.
+  const scheduledMessages = await safely("scheduledMessages", () => runDueBulk({ budgetMs: 200_000 }));
   const stripeFees = await safely("stripeFees", () => fillStripeFees());
   // Receipts that missed Google Drive (it was down, or not set up yet) are filed here.
   const receipts = await safely("receipts", () => fileWaitingReceipts(60));
@@ -47,5 +50,5 @@ export async function runDaily(now: Date = new Date()) {
   // because the message may have gone out — surfaced here instead.
   const stuckNotices = await db.notification.count({ where: { status: "PENDING", createdAt: { lt: new Date(now.getTime() - 3600_000) } } });
   if (stuckNotices > 0) console.warn(`[daily] ${stuckNotices} notice(s) stuck mid-send; check the Notification log`);
-  return { invoiceSubscriptions, invoiceSync, stripeFees, receipts, leadsWeekly, onboardingCalls, payments, ace, aceBatches, onboarding, priceChanges, outsidePayments, suspensions, stuckNotices };
+  return { invoiceSubscriptions, invoiceSync, stripeFees, receipts, leadsWeekly, onboardingCalls, payments, ace, aceBatches, onboarding, priceChanges, outsidePayments, suspensions, stuckNotices, scheduledMessages };
 }
