@@ -8,7 +8,11 @@ export const dynamic = "force-dynamic";
 
 export default async function OnboardingSettingsPage() {
   const viewer = await requirePermission("ace.manage");
-  const [s, owners] = await Promise.all([getOnboardingSettings(), db.user.findMany({ where: { role: { in: ["OWNER", "SUPER_ADMIN"] } }, orderBy: { createdAt: "asc" } })]);
+  const [s, owners, team] = await Promise.all([
+    getOnboardingSettings(),
+    db.user.findMany({ where: { role: { in: ["OWNER", "SUPER_ADMIN"] } }, orderBy: { createdAt: "asc" } }),
+    db.user.findMany({ where: { role: { in: ["ADMIN", "OWNER", "SUPER_ADMIN"] } }, orderBy: { name: "asc" } }),
+  ]);
   return (
     <>
       <PortalHeader role={viewer.role} viewerName={viewer.name} />
@@ -16,7 +20,7 @@ export default async function OnboardingSettingsPage() {
         <p><a href="/onboarding">← Onboarding</a></p>
         <h2>Onboarding settings</h2>
         <section className="panel pad">
-          <OnboardingSettingsForm settings={s} owners={owners.map((o) => ({ id: o.id, name: o.name }))} />
+          <OnboardingSettingsForm settings={s} owners={owners.map((o) => ({ id: o.id, name: o.name }))} team={team.map((o) => ({ id: o.id, name: o.name }))} />
         </section>
       </main>
     </>

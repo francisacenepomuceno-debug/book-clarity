@@ -6,7 +6,9 @@ import { stepLabel } from "@/domain/onboarding";
 import { PIPELINE_STAGES, STUCK_DAYS, byLongestWait, daysSince, filterRows, isStuck, progressSegments, stageNote, summarize, waitingForUs } from "@/domain/pipeline";
 import { fmtDate, fmtDateTime, todayInTz } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
-import { AddFromStripeForm, ConfirmButton, MarkStepDoneButton, NewClientForm, RemoveOnboardingButton, ResendLinkButton, WaiveFeeButton } from "./Forms";
+import { AddFromStripeForm, ConfirmButton, MarkStepDoneButton, NewClientForm, OwnerSelect, RemoveOnboardingButton, ResendLinkButton, WaiveFeeButton } from "./Forms";
+import { db } from "@/lib/db";
+import { getOnboardingSettings } from "@/settings/onboarding";
 import { formatUsd } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +28,10 @@ function href(sp: SP, change: Partial<SP>): string {
 export default async function OnboardingPage({ searchParams }: { searchParams: Promise<SP> }) {
   const viewer = await requirePermission("onboarding.view");
   const sp = await searchParams;
-  const [rows, packages] = await Promise.all([listOnboardings(), listPackages()]);
+  const [rows, packages, users, settings] = await Promise.all([listOnboardings(), listPackages(), db.user.findMany({ orderBy: { name: "asc" } }), getOnboardingSettings()]);
+  const team = users.filter((u) => can(u.role, "onboarding.manage")).map((u) => ({ id: u.id, name: u.name }));
+  const nameOf = new Map(users.map((u) => [u.id, u.name]));
+  const defaultOwnerName = settings.defaultOwnerUserId ? nameOf.get(settings.defaultOwnerUserId) ?? null : null;
   // Owners and the Super Admin place a new ACE client in a slot while adding them; batches with no open slot are left out.
   const aceBatches = can(viewer.role, "ace.manage")
     ? (await listBatches())
@@ -85,7 +90,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
           {shown.length === 0 ? <p className="muted">No clients match.</p> : (
             <table className="pipeline-table">
               <thead>
-                <tr><th>Client</th><th>Type</th><th>Package</th><th>Progress</th><th>Stage</th><th>In this stage</th><th>Call</th>{owner && <th>Onboarding fee</th>}<th>Action</th></tr>
+                <tr><th>Client</th><th>Type</th><th>Package</th><th>Progress</th><th>Stage</th><th>In this stage</th><th>Call</th><th>Owner</th>{owner && <th>Onboarding fee</th>}<th>Action</th></tr>
               </thead>
               <tbody>
                 {shown.map((r) => {
@@ -102,6 +107,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
                       <td>{r.notStarted ? "Not started" : stepLabel(r.step, r.feeCents === 0)}{r.step === "quickbooks" && <div className="muted">{r.quickbooksInviteSentAt ? "client says the invite is sent: accept it in QuickBooks" : r.quickbooksInviteEmailedAt ? "waiting for the client to send the invite" : "invite email not sent yet"}</div>}{r.noShowCount > 0 && r.step === "call" && <div className="muted">missed {r.noShowCount === 1 ? "once" : `${r.noShowCount} times`} · asked to reschedule</div>}{wait && <div className="muted">signed · awaiting countersign</div>}</td>
                       <td>{r.step === "done" ? <span className="muted">Done</span> : <><span className={`days${stuck ? " bad" : days >= 2 ? " warn" : ""}`}>{days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"}`}</span>{note && <div className="muted">{note}</div>}</>}</td>
                       <td>{r.callStatus === "booked" && r.callStartsAt ? fmtDateTime(r.callStartsAt) : r.callStatus === "cancelled" ? <span className="badge AT_RISK">Cancelled</span> : r.callBookedAt ? `Booked (${fmtDate(r.callBookedAt)})` : "—"}</td>
+                      <td>{manage && r.step !== "done" ? <OwnerSelect onboardingId={r.onboardingId} current={r.ownerUserId} team={team} defaultName={defaultOwnerName} /> : (r.ownerUserId ? nameOf.get(r.ownerUserId) ?? "—" : defaultOwnerName ?? "—")}</td>
                       {owner && (
                         <td>
                           {r.feeCents === 0 ? "Waived" : r.feeCents != null ? formatUsd(r.feeCents) : "—"}{" "}

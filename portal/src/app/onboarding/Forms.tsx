@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { startOnboardingAction, removeOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction, addFromStripeAction, callHeldAction, callHeldLateAction, callNoShowAction, quickbooksAcceptedAction, quickbooksSkippedAction } from "./actions";
+import { startOnboardingAction, removeOnboardingAction, waiveFeeAction, type StartFormResult, resendLinkAction, addToPipelineAction, markStepDoneAction, addFromStripeAction, callHeldAction, callHeldLateAction, callNoShowAction, quickbooksAcceptedAction, quickbooksSkippedAction, assignOwnerAction } from "./actions";
 
 export type AceBatchOption = { id: string; label: string; packages: { id: string; name: string; open: number }[] };
 
@@ -146,6 +146,21 @@ export function RemoveOnboardingButton({ onboardingId }: { onboardingId: string 
     <form action={action} style={{ display: "block", marginTop: 4 }} onSubmit={(e) => { if (!confirm("Remove this client from the pipeline? This deletes the record and can't be undone. Only possible while they have not paid or been billed.")) e.preventDefault(); }}>
       <input type="hidden" name="onboardingId" value={onboardingId} />
       <button className="secondary" disabled={pending} style={{ padding: "2px 8px" }}>{pending ? "Removing…" : "Remove"}</button>
+      {s.error && <span className="form-error"> {s.error}</span>}
+    </form>
+  );
+}
+
+/** Who looks after this onboarding (gets its intake and stuck alerts). "Default" falls back to the owner chosen in Settings. */
+export function OwnerSelect({ onboardingId, current, team, defaultName }: { onboardingId: string; current: string | null; team: { id: string; name: string }[]; defaultName: string | null }) {
+  const [s, action, pending] = useActionState<StartFormResult, FormData>(assignOwnerAction, {});
+  return (
+    <form action={action} style={{ display: "block" }}>
+      <input type="hidden" name="onboardingId" value={onboardingId} />
+      <select name="userId" defaultValue={current ?? ""} disabled={pending} onChange={(e) => e.currentTarget.form?.requestSubmit()} style={{ maxWidth: 130 }}>
+        <option value="">{defaultName ? `Default (${defaultName})` : "No one"}</option>
+        {team.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+      </select>
       {s.error && <span className="form-error"> {s.error}</span>}
     </form>
   );

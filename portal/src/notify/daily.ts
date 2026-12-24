@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { runPaymentReminders } from "@/notify/payments";
 import { runAceBatchReminders, runAceNotices } from "@/notify/ace";
 import { runOnboardingReminders } from "@/onboarding/reminders";
+import { runOwnerStuckAlerts } from "@/onboarding/owner";
 import { runSuspensions } from "@/billing/suspension";
 import { runPriceChanges } from "@/billing/priceChanges";
 import { fillInvoiceSubscriptions } from "@/clients/invoiceSubscriptions";
@@ -42,6 +43,8 @@ export async function runDaily(now: Date = new Date()) {
   // Before the onboarding reminders, so a client whose call is on the GHL calendar isn't reminded to book it.
   const onboardingCalls = await safely("onboardingCalls", () => syncOnboardingCalls({ now }));
   const onboarding = await safely("onboarding", () => runOnboardingReminders(now));
+  // One email per onboarding owner listing their clients who have gone quiet.
+  const ownerStuckAlerts = await safely("ownerStuckAlerts", () => runOwnerStuckAlerts(now));
   const priceChanges = await safely("priceChanges", () => runPriceChanges(now));
   const outsidePayments = await safely("outsidePayments", () => runOutsidePaymentReminders(now));
   // After the reminders, so a client gets the day-14 notice etc. before being suspended.
@@ -50,5 +53,5 @@ export async function runDaily(now: Date = new Date()) {
   // because the message may have gone out — surfaced here instead.
   const stuckNotices = await db.notification.count({ where: { status: "PENDING", createdAt: { lt: new Date(now.getTime() - 3600_000) } } });
   if (stuckNotices > 0) console.warn(`[daily] ${stuckNotices} notice(s) stuck mid-send; check the Notification log`);
-  return { invoiceSubscriptions, invoiceSync, stripeFees, receipts, leadsWeekly, onboardingCalls, payments, ace, aceBatches, onboarding, priceChanges, outsidePayments, suspensions, stuckNotices, scheduledMessages };
+  return { invoiceSubscriptions, invoiceSync, stripeFees, receipts, leadsWeekly, onboardingCalls, payments, ace, aceBatches, onboarding, priceChanges, outsidePayments, suspensions, stuckNotices, scheduledMessages, ownerStuckAlerts };
 }
