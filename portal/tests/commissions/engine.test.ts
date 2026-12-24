@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { recordPaymentCommission, recordRefundClawback, recomputeClient } from "@/commissions/engine";
+import { postMissedCommissions, recordPaymentCommission, recordRefundClawback, recomputeClient } from "@/commissions/engine";
 import { resetDb } from "../helpers/db";
 
 let clientId: string;
@@ -197,5 +197,31 @@ describe("months before the portal on an earlier subscription of the main packag
     expect((await group()).monthsBefore).toBe(1);
     await db.clientSubscription.update({ where: { id: old.id }, data: { commissionMonthsBeforePortal: 0 } });
     expect(await group()).toMatchObject({ windowMonths: 6, monthsBefore: 0 });
+  });
+});
+
+describe("postMissedCommissions (daily safety net)", () => {
+  const NOW = new Date("2026-12-25T13:00:00Z");
+
+  it("posts a recent paid bill that earned nothing, once", async () => {
+    const inv = await paidInvoice("2026-12-16T21:40:00Z");
+    expect(await postMissedCommissions(NOW)).toEqual({ checked: 1, posted: 1 });
+    expect((await entries()).map((e) => e.invoiceId)).toEqual([inv.id]);
+    expect(await postMissedCommissions(NOW)).toEqual({ checked: 0, posted: 0 });
+    expect(await entries()).toHaveLength(1);
+  });
+
+  it("leaves history bills and old payments alone", async () => {
+    const hist = await paidInvoice("2026-12-10T15:00:00Z");
+    await db.invoice.update({ where: { id: hist.id }, data: { backfilled: true } });
+    await paidInvoice("2026-09-01T15:00:00Z");
+    expect(await postMissedCommissions(NOW)).toEqual({ checked: 0, posted: 0 });
+    expect(await entries()).toHaveLength(0);
+  });
+
+  it("posts nothing when the commission owner starts after the payment", async () => {
+    await db.commissionShare.updateMany({ where: { clientId }, data: { effectiveFrom: new Date("2026-12-24") } });
+    await paidInvoice("2026-12-16T21:40:00Z");
+    expect(await postMissedCommissions(NOW)).toEqual({ checked: 1, posted: 0 });
   });
 });

@@ -10,6 +10,7 @@ import { runPriceChanges } from "@/billing/priceChanges";
 import { fillInvoiceSubscriptions } from "@/clients/invoiceSubscriptions";
 import { runOutsidePaymentReminders } from "@/billing/outsidePayments";
 import { syncOpenInvoices } from "@/billing/invoiceSync";
+import { postMissedCommissions } from "@/commissions/engine";
 import { fillStripeFees } from "@/stripe/fees";
 import { fileWaitingReceipts } from "@/receipts/drive";
 import { runWeeklyLeadsEmail } from "@/leads/weekly";
@@ -30,6 +31,8 @@ export async function runDaily(now: Date = new Date()) {
   const invoiceSubscriptions = await safely("invoiceSubscriptions", () => fillInvoiceSubscriptions());
   // Bills Stripe already shows as paid (e.g. paid outside the portal) are closed here, before any reminder goes out.
   const invoiceSync = await safely("invoiceSync", () => syncOpenInvoices());
+  // A paid bill that earned no commission yet (e.g. the owner was set after the payment) is posted here.
+  const missedCommissions = await safely("missedCommissions", () => postMissedCommissions(now));
   // Backup for the 15-minute job: scheduled "Send a message to clients" batches that are due.
   const scheduledMessages = await safely("scheduledMessages", () => runDueBulk({ budgetMs: 200_000 }));
   const stripeFees = await safely("stripeFees", () => fillStripeFees());
@@ -53,5 +56,5 @@ export async function runDaily(now: Date = new Date()) {
   // because the message may have gone out — surfaced here instead.
   const stuckNotices = await db.notification.count({ where: { status: "PENDING", createdAt: { lt: new Date(now.getTime() - 3600_000) } } });
   if (stuckNotices > 0) console.warn(`[daily] ${stuckNotices} notice(s) stuck mid-send; check the Notification log`);
-  return { invoiceSubscriptions, invoiceSync, stripeFees, receipts, leadsWeekly, onboardingCalls, payments, ace, aceBatches, onboarding, priceChanges, outsidePayments, suspensions, stuckNotices, scheduledMessages, ownerStuckAlerts };
+  return { invoiceSubscriptions, invoiceSync, stripeFees, receipts, leadsWeekly, onboardingCalls, payments, ace, aceBatches, onboarding, priceChanges, outsidePayments, suspensions, stuckNotices, scheduledMessages, ownerStuckAlerts, missedCommissions };
 }
