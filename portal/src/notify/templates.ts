@@ -97,11 +97,11 @@ export const templates = {
     };
   },
 
-  paymentMethodUpdated(i: { name: string; company: string; method: string }): Message {
+  paymentMethodUpdated(i: { name: string; company: string; method: string; emailed?: boolean }): Message {
     const acct = i.company.trim() ? ` for ${esc(i.company.trim())}` : "";
     return {
       subject: "Your Book Clarity payment method was updated",
-      html: html([`Hi ${esc(firstName(i.name))},`, `Thank you. We saved ${esc(i.method)} as the payment method${acct}. It will be used for your next payment.`, `If you did not make this change, please reply to this message right away.`]),
+      html: html([`Hi ${esc(firstName(i.name))},`, `Thank you. We saved ${esc(i.method)} as the payment method${acct}. ${i.emailed ? "Your monthly invoice will still be emailed to you. If you would like to switch to automatic payments, just reply to this message." : "It will be used for your next payment."}`, `If you did not make this change, please reply to this message right away.`]),
       sms: sms(`Book Clarity: thank you, your payment method${i.company.trim() ? ` for ${i.company.trim()}` : ""} has been updated.`),
     };
   },

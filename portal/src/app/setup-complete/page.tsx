@@ -23,7 +23,7 @@ export default async function SetupComplete({ searchParams }: { searchParams: Pr
       <main className="auth">
         <div className="card">
           <h1>{cancelled ? "Nothing was changed" : "Thank you"}</h1>
-          <p>{cancelled ? "No payment method was saved and nothing was charged. Use the button in your email whenever you're ready." : "Your new payment method has been saved for this account and will be used for your next payment. You'll receive a confirmation email shortly."}</p>
+          <p>{cancelled ? "No payment method was saved and nothing was charged. Use the button in your email whenever you're ready." : "Your new payment method has been saved for this account. You'll receive an email shortly confirming how it will be used."}</p>
         </div>
       </main>
     );

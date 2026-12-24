@@ -47,6 +47,13 @@ export async function startSubscriptionMethodUpdate(token: string, baseUrl: stri
   return { url: session.url! };
 }
 
+const FEE_NAME = /credit card (processing )?fee|processing fee \(3%\)|card fee/i;
+function hasFixedFee(item: Stripe.SubscriptionItem): boolean {
+  const price = item.price;
+  const product = typeof price.product === "string" ? null : (price.product as Stripe.Product | Stripe.DeletedProduct);
+  return FEE_NAME.test(`${price.nickname ?? ""} ${product && "name" in product ? product.name : ""}`);
+}
+
 const describe = (pm: Stripe.PaymentMethod) =>
   pm.type === "us_bank_account" ? `a bank account ending ${pm.us_bank_account?.last4 ?? ""}`.trim() : pm.type === "card" ? `a ${pm.card?.brand ?? "card"} ending ${pm.card?.last4 ?? ""}`.trim() : "your new payment method";
 
@@ -60,7 +67,7 @@ export async function onSubscriptionMethodSaved(si: Stripe.SetupIntent, stripe: 
   const full = await stripe.setupIntents.retrieve(si.id, { expand: ["payment_method"] });
   const pm = full.payment_method as Stripe.PaymentMethod | null;
   if (!pm || typeof pm === "string") return;
-  const sub = await stripe.subscriptions.retrieve(subId);
+  const sub = await stripe.subscriptions.retrieve(subId, { expand: ["items.data.price.product"] });
   const client = await db.client.findUnique({ where: { stripeSubscriptionId: subId } });
   const audit = (action: string, after: Record<string, unknown>) => writeAudit({ actorId: null, action, entity: client ? "Client" : "Subscription", entityId: client?.id ?? subId, after: { subscriptionId: subId, ...after } });
 
@@ -74,9 +81,13 @@ export async function onSubscriptionMethodSaved(si: Stripe.SetupIntent, stripe: 
   const now = typeof check.default_payment_method === "string" ? check.default_payment_method : check.default_payment_method?.id;
   if (now !== pm.id) return void (await audit("subscription_method_update_needs_review", { method: pm.type, reason: "Stripe did not keep the new method on the subscription (a schedule may control it)" }));
   await audit("subscription_method_updated", { method: pm.type, previous: current ?? null });
+  // A fixed "3% Credit Card Fee" line on the subscription is not removed by the portal. A bank account normally pays no fee.
+  if (pm.type === "us_bank_account" && sub.items.data.some(hasFixedFee)) {
+    await audit("subscription_fixed_fee_review", { reason: "now pays by bank account but the subscription still carries a fixed card-fee line" });
+  }
 
   if (!client) return;
-  const t = templates.paymentMethodUpdated({ name: client.name, company: client.companyName ?? "", method: describe(pm) });
+  const t = templates.paymentMethodUpdated({ name: client.name, company: client.companyName ?? "", method: describe(pm), emailed: check.collection_method === "send_invoice" });
   await sendNotice({
     key: `sub-method-saved:${si.id}`,
     kind: "payment_method_updated",
