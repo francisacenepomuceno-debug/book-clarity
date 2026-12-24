@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
+import { withProducts } from "@/stripe/expand";
 import { matchPackage, type PriceItem } from "@/domain/packageMatch";
 
 export type PackageProposal = {
@@ -32,7 +33,7 @@ export async function proposePackages(stripe: Stripe): Promise<PackageProposal[]
   for (const c of clients) {
     const base = { clientId: c.id, name: c.companyName || c.name, email: c.email, ended: !!c.endedAt, products: [] as string[], packageId: null as string | null, packageName: null as string | null };
     try {
-      const subs = (await stripe.subscriptions.list({ customer: c.stripeCustomerId!, status: "all", limit: 100, expand: ["data.items.data.price.product"] })).data;
+      const subs = await withProducts((await stripe.subscriptions.list({ customer: c.stripeCustomerId!, status: "all", limit: 100 })).data, stripe);
       const own = new Set([c.stripeSubscriptionId, ...c.subscriptions.map((s) => s.stripeSubscriptionId)].filter(Boolean) as string[]);
       let mine = subs.filter((s) => own.has(s.id));
       if (mine.length === 0 && !shared.has(c.stripeCustomerId)) mine = subs;
