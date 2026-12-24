@@ -173,6 +173,29 @@ describe("send page actions", () => {
   });
 });
 
+describe("long batches", () => {
+  it("stops starting new messages at the time limit and says so, then a second run sends the rest", async () => {
+    await turnNoticesOn();
+    await db.client.create({ data: { id: "c_two", name: "Sam Lee", email: "sam@acme.test", status: "CURRENT", stripeCustomerId: "cus_two" } });
+    const rows = parseBulkCsv("Email,Subject,Email text\npat@acme.test,Hi,Body\nsam@acme.test,Hi,Body").rows;
+    const cut = await sendBulk("long", rows, { budgetMs: -1 });
+    expect(cut.map((o) => o.result)).toEqual(["NOT_SENT", "NOT_SENT"]);
+    expect(cut[0].detail).toMatch(/time limit/);
+    expect(ghl.send).not.toHaveBeenCalled();
+    const full = await sendBulk("long", rows);
+    expect(full.map((o) => o.result)).toEqual(["SENT", "SENT"]);
+  });
+
+  it("does not repeat a message whose earlier attempt was cut off mid-send, and says to check", async () => {
+    await turnNoticesOn();
+    await db.notification.create({ data: { key: "bulk:cut:c_pat", kind: "bulk_message", clientId: "c_pat", status: "PENDING", createdAt: new Date(Date.now() - 30 * 60_000) } });
+    const out = await sendBulk("cut", parseBulkCsv("Email,Subject,Email text\npat@acme.test,Hi,Body").rows);
+    expect(out[0].result).toBe("NOT_SENT");
+    expect(out[0].detail).toMatch(/cut off/);
+    expect(ghl.send).not.toHaveBeenCalled();
+  });
+});
+
 describe("per-account buttons", () => {
   it("a client's own button saves the method on their subscription when they have one", async () => {
     await turnNoticesOn();

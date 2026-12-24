@@ -5,6 +5,8 @@ import { PortalHeader } from "@/app/PortalHeader";
 import { SendForm } from "./SendForm";
 
 export const dynamic = "force-dynamic";
+/** A batch is sent one message after another through GHL; give the send action the same room as the other long jobs. */
+export const maxDuration = 300;
 
 export default async function SendMessagePage() {
   const viewer = await requirePermission("reports.view");
