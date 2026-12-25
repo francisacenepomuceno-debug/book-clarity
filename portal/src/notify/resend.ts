@@ -7,7 +7,7 @@ import { sendNotice } from "@/notify/send";
 export type ResendResult = { ok: true; sentTo: string } | { ok: false; error: string };
 
 /**
- * Owners / Super Admin: send a notice that FAILED again, with the exact subject, email and text it had. Goes to the
+ * Owners / Super Admin: send a notice that FAILED, or was NOT SENT (Client notices were off, no contact details), again, with the exact subject, email and text it had. Goes to the
  * client's contact details as they are now (so fix a wrong email or switch DND off in GHL first). Each press is its own
  * notice (a notice key sends once), but a notice that has already been resent successfully can't be resent twice.
  * The old wording and dates are kept as they were, so check an old notice still makes sense before resending it.
@@ -22,7 +22,7 @@ export async function resendFailedNotice(notificationId: string): Promise<Resend
   }
   const n = await db.notification.findUnique({ where: { id: notificationId } });
   if (!n) return { ok: false, error: "Message not found." };
-  if (n.status !== "FAILED") return { ok: false, error: "Only messages that failed can be resent." };
+  if (n.status !== "FAILED" && n.status !== "SKIPPED") return { ok: false, error: "Only messages that failed or were not sent can be resent." };
   if (!n.subject && !n.smsText) return { ok: false, error: "The text of this message wasn't saved, so it can't be resent." };
   const already = await db.notification.findFirst({ where: { key: { startsWith: `resend:${n.id}:` }, status: "SENT" }, select: { id: true } });
   if (already) return { ok: false, error: "This message was already resent." };
@@ -54,4 +54,23 @@ export async function resendFailedNotice(notificationId: string): Promise<Resend
     return { ok: false, error: r === "SKIPPED" ? `Not sent${row?.error ? `: ${row.error}` : "."}` : `Sending failed${row?.error ? `: ${row.error}` : "."}` };
   }
   return { ok: true, sentTo: row?.to ?? "" };
+}
+
+/** Owners / Super Admin: resend several not-sent or failed messages at once (the ones on screen). Stops at 60 per press. */
+export async function resendNoticesBulk(ids: string[]): Promise<{ ok: boolean; error?: string; sent: number; failed: number; left: number }> {
+  const todo = [...new Set(ids)].slice(0, 60);
+  let sent = 0;
+  let failed = 0;
+  let firstError: string | undefined;
+  for (const id of todo) {
+    const r = await resendFailedNotice(id);
+    if (r.ok) sent++;
+    else if (!/already resent/.test(r.error)) {
+      failed++;
+      firstError ??= r.error;
+      // Notices still off, or the portal isn't allowed to resend: stop instead of failing every row the same way.
+      if (/aren't turned on|Only Owners/.test(r.error)) break;
+    }
+  }
+  return { ok: failed === 0, error: firstError, sent, failed, left: Math.max(0, new Set(ids).size - todo.length) };
 }
