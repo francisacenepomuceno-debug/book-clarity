@@ -30,4 +30,20 @@ describe("service period of an invoice", () => {
     const p = servicePeriodOf(inv([line("Onboarding fee", "2026-05-07T16:00Z", "2026-05-07T16:00Z"), line("1 × Monthly Essentials", "2026-05-07T16:00Z", "2026-06-07T16:00Z")]))!;
     expect(p.end.toISOString()).toBe("2026-06-07T16:00:00.000Z");
   });
+
+  it("ignores the free-trial line and reads a hand-billed-ahead package's dates from its text", () => {
+    const p = servicePeriodOf(inv([
+      line("Credit card / Link processing fee (3%)", "2026-12-23T01:45Z", "2026-12-23T01:45Z"),
+      line("Essential Package: January 6 to February 6, 2027", "2026-12-23T01:45Z", "2026-12-23T01:45Z"),
+      line("Trial period for Essential Package", "2026-12-23T01:45Z", "2027-02-06T19:52Z"),
+    ]))!;
+    expect(p.start.toISOString()).toBe("2027-01-06T12:00:00.000Z");
+    expect(p.end.toISOString()).toBe("2027-02-06T12:00:00.000Z");
+  });
+
+  it("a trial line alone gives no period, and a December-to-January text rolls the start year back", () => {
+    expect(servicePeriodOf(inv([line("Trial period for Essential Package", "2026-12-23T01:45Z", "2027-02-06T19:52Z")]))).toBeNull();
+    const p = servicePeriodOf(inv([line("Essential Package: December 6 to January 6, 2027", "2026-12-01T00:00Z", "2026-12-01T00:00Z")]))!;
+    expect(p.start.toISOString()).toBe("2026-12-06T12:00:00.000Z");
+  });
 });

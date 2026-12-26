@@ -40,10 +40,34 @@ export function netLineAmount(line: Pick<Stripe.InvoiceLineItem, "amount"> & { d
  */
 export function servicePeriodOf(inv: Stripe.Invoice): { start: Date; end: Date } | null {
   if (!subscriptionIdOf(inv)) return null;
-  const spans = (inv.lines?.data ?? [])
-    .filter((l) => !isOnboardingLine(l))
+  // Not the onboarding fee, and not a $0 "Trial period for …" line: that one spans the whole free trial, not what the bill pays for.
+  const lines = (inv.lines?.data ?? []).filter((l) => !isOnboardingLine(l) && !TRIAL_LINE.test(l.description ?? ""));
+  const spans = lines
     .map((l) => (l as { period?: { start?: number; end?: number } }).period)
     .filter((p): p is { start: number; end: number } => !!p?.start && !!p?.end && p.end > p.start);
-  if (!spans.length) return null;
-  return { start: new Date(Math.min(...spans.map((p) => p.start)) * 1000), end: new Date(Math.max(...spans.map((p) => p.end)) * 1000) };
+  if (spans.length) return { start: new Date(Math.min(...spans.map((p) => p.start)) * 1000), end: new Date(Math.max(...spans.map((p) => p.end)) * 1000) };
+  // A package billed ahead by hand ("Essential Package: January 6 to February 6, 2027") carries its dates in the line's text.
+  for (const l of lines) {
+    const p = periodFromText(l.description ?? "");
+    if (p) return p;
+  }
+  return null;
+}
+
+const TRIAL_LINE = /^trial period\b/i;
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/** "January 6 to February 6, 2027" → those two dates (noon UTC, so the day doesn't shift with the time zone). */
+export function periodFromText(text: string): { start: Date; end: Date } | null {
+  const m = text.match(/\b([A-Za-z]{3,9})\.? (\d{1,2})(?:, (\d{4}))? (?:to|-|–) ([A-Za-z]{3,9})\.? (\d{1,2}), (\d{4})\b/);
+  if (!m) return null;
+  const mon = (n: string) => MONTHS.findIndex((x) => x === n.toLowerCase() || x.slice(0, 3) === n.toLowerCase());
+  const sm = mon(m[1]);
+  const em = mon(m[4]);
+  if (sm < 0 || em < 0) return null;
+  const endYear = Number(m[6]);
+  const startYear = m[3] ? Number(m[3]) : sm > em ? endYear - 1 : endYear;
+  const start = new Date(Date.UTC(startYear, sm, Number(m[2]), 12));
+  const end = new Date(Date.UTC(endYear, em, Number(m[5]), 12));
+  return end > start ? { start, end } : null;
 }
