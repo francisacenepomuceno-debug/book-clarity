@@ -48,7 +48,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             <AddLeadForm partners={partners.map((p) => ({ id: p.id, name: p.name }))} clients={clientOpts} />
             <details style={{ marginTop: 12 }}>
               <summary>Import many leads from a spreadsheet</summary>
-              <p className="muted">Save the sheet as a CSV with the columns Name, Company, Email, Phone, Notes (first row). All of them are credited to the person you choose; the Notes become each lead&apos;s first note. People who are already a lead or a client are skipped, and so is anyone with no email or phone.</p>
+              <p className="muted">Save the sheet as a CSV with the columns Name, Company, Email, Phone, Notes (first row). Choose a sender (such as Albert) to credit every row to them, or leave it on &quot;Use each row&apos;s Referred by&quot; and add a Referred by column: a referral partner or someone already in commissions is credited at 10%, and anyone new becomes an affiliate at 10% (you then ask them for a W-9). The Notes become each lead&apos;s first note. People who are already a lead or a client are skipped, and so is anyone with no email or phone.</p>
               <ImportLeadsForm partners={partners.map((p) => ({ id: p.id, name: p.name }))} />
             </details>
           </section>

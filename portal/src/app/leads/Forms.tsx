@@ -267,8 +267,8 @@ export function ImportLeadsForm({ partners }: { partners: Opt[] }) {
   return (
     <form action={action} className="inline-form">
       <label>From
-        <select name="partnerId" required defaultValue="">
-          <option value="" disabled>Choose who sent them</option>
+        <select name="partnerId" defaultValue="">
+          <option value="">Use each row&apos;s &quot;Referred by&quot; (referrers become affiliates)</option>
           {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>

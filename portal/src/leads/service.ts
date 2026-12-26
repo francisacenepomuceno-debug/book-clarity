@@ -4,6 +4,7 @@ import { ForbiddenError, requirePermission, type SessionUser } from "@/auth/perm
 import { writeAudit } from "@/audit/log";
 import { startOnboarding } from "@/onboarding/start";
 import { affiliateRateProblem, setClientCommission } from "@/commissions/splits";
+import { AFFILIATE_RATE_BP } from "@/domain/affiliate";
 import type { ActionResult } from "@/billing/discounts";
 import { cleanEmail, cleanWebsite, defaultShares, parseBotCommission, isNotNow, normalizeState, phoneKey, validShares, STAGE_LABEL, type ShareInput } from "@/leads/domain";
 import { enrollInNurture, removeFromNurture } from "@/leads/nurture";
@@ -138,7 +139,7 @@ export type NewLead = {
   /** Someone else who sent us this lead, typed in by name (not a client or partner in the portal). */
   referredByName?: string | null;
   /** The referrer (client or typed name) also earns commission on this lead, on top of the usual 10%. Staff-added leads only. */
-  referrerCommission?: { ratePercent: number; payeeName?: string | null } | null;
+  referrerCommission?: { ratePercent: number; payeeName?: string | null; /** A payee who isn't in commissions yet is added as an affiliate (exactly 10%), not as an executive. */ affiliate?: boolean } | null;
   stage?: LeadStage;
   note?: string | null;
 };
@@ -183,7 +184,8 @@ export async function createLeadRecord(i: NewLead, author?: { id: string; name: 
     if (bad) return { ok: false, error: bad };
     const affiliateBad = await affiliateRateProblem(pending);
     if (affiliateBad) return { ok: false, error: affiliateBad };
-    const payee = exec ?? (await db.executive.create({ data: { name: payeeName } }));
+    if (!exec && i.referrerCommission.affiliate && Math.round(rate * 100) !== AFFILIATE_RATE_BP) return { ok: false, error: `${payeeName} would be a new affiliate: the rate must be exactly 10%.` };
+    const payee = exec ?? (await db.executive.create({ data: { name: payeeName, ...(i.referrerCommission.affiliate ? { kind: "AFFILIATE" as const } : {}) } }));
     if (!exec) await writeAudit({ actorId: author?.id ?? null, action: "executive_added", entity: "Executive", entityId: payee.id, after: { name: payeeName, from: "lead referral" } });
     const existing = shares.find((s) => s.executiveId === payee.id);
     if (existing) existing.ratePercent += rate;
