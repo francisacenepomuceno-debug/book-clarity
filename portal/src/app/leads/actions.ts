@@ -132,10 +132,10 @@ export async function importLeadsAction(_: LeadFormResult, f: FormData): Promise
   const file = f.get("file");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose the CSV file." };
   if (file.size > 1_000_000) return { error: "That file is too big for a lead list." };
-  const r = await importLeads(await file.text(), str(f.get("partnerId")));
+  const r = await importLeads(await file.text(), str(f.get("partnerId")) || null);
   if (!r.ok) return { error: r.error };
   revalidatePath("/leads");
-  const { added, skipped, total } = r.result;
+  const { added, skipped, total, affiliatesAdded } = r.result;
   const why = skipped.slice(0, 30).map((x) => `Row ${x.row} ${x.who}: ${x.why}`).join("\n");
-  return { ok: true, message: `Added ${added} of ${total}.${skipped.length ? ` Skipped ${skipped.length}:\n${why}${skipped.length > 30 ? `\n…and ${skipped.length - 30} more` : ""}` : ""}` };
+  return { ok: true, message: `Added ${added} of ${total}.${affiliatesAdded.length ? ` New affiliates added to commissions (ask them for a W-9): ${affiliatesAdded.join(", ")}.` : ""}${skipped.length ? ` Skipped ${skipped.length}:\n${why}${skipped.length > 30 ? `\n…and ${skipped.length - 30} more` : ""}` : ""}` };
 }

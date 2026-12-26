@@ -23,7 +23,7 @@ describe("CSV reading", () => {
     expect(parseCsv('\uFEFFName,Notes\r\n"Doe, Jo","said ""hi""\nthen left"\r\nAl,x\r\n')).toEqual([["Name", "Notes"], ["Doe, Jo", 'said "hi"\nthen left'], ["Al", "x"]]);
   });
   it("matches the column names loosely and needs a Name column", () => {
-    expect(leadsFromCsv("Name,Company,Phone ,Email,Notes\nA,B,555,a@b.test,n").rows[0]).toEqual({ name: "A", company: "B", phone: "555", email: "a@b.test", note: "n" });
+    expect(leadsFromCsv("Name,Company,Phone ,Email,Notes\nA,B,555,a@b.test,n").rows[0]).toEqual({ name: "A", company: "B", phone: "555", email: "a@b.test", note: "n", referrer: "" });
     expect(leadsFromCsv("Company,Email\nB,a@b.test").error).toMatch(/Name column/);
     expect(leadsFromCsv("Name\n").error).toMatch(/no rows/);
   });
@@ -64,3 +64,47 @@ describe("importLeads", () => {
     expect(await db.lead.count()).toBe(0);
   });
 });
+
+describe("importLeads with a Referred by column", () => {
+  const csv = [
+    "Name,Company,Email,Phone,Notes,Referred by",
+    "Pat One,One Co,pat@one.example,,n1,Newbie Referrer",
+    "Pat Two,Two Co,pat@two.example,,n2,newbie referrer",
+    "Pat Three,Three Co,pat@three.example,,n3,Partner A",
+    "Pat Four,Four Co,pat@four.example,,n4,",
+    "Pat Five,Five Co,pat@five.example,,n5,Ed Existing",
+    "Pat Six,Six Co,pat@six.example,,n6,Ed Existingson",
+  ].join("\n");
+
+  it("credits partners, adds new referrers as affiliates at 10%, matches existing people, and won't add a near-duplicate name", async () => {
+    await db.executive.create({ data: { name: "Ed Existing" } });
+    const r = await importLeads(csv, null);
+    expect(r).toMatchObject({ ok: true, result: { added: 5, affiliatesAdded: ["Newbie Referrer"] } });
+    if (r.ok) expect(r.result.skipped.map((x) => x.who)).toEqual(["Pat Six"]);
+    const aff = await db.executive.findFirstOrThrow({ where: { name: "Newbie Referrer" } });
+    expect(aff.kind).toBe("AFFILIATE");
+    expect(await db.executive.count({ where: { name: { contains: "newbie", mode: "insensitive" } } })).toBe(1);
+    const one = await db.lead.findFirstOrThrow({ where: { contactName: "Pat One" } });
+    expect(one).toMatchObject({ source: "MANUAL", partnerId: null, sourceTag: "Referred by: Newbie Referrer" });
+    expect(JSON.stringify(one.commissionShares)).toContain(`"ratePercent":10`);
+    expect(JSON.stringify(one.commissionShares)).toContain(aff.id);
+    expect((await db.lead.findFirstOrThrow({ where: { contactName: "Pat Three" } })).partnerId).toBe(partnerId);
+    expect((await db.lead.findFirstOrThrow({ where: { contactName: "Pat Four" } })).sourceTag).toBeNull();
+    expect(JSON.stringify((await db.lead.findFirstOrThrow({ where: { contactName: "Pat Five" } })).commissionShares)).toContain((await db.executive.findFirstOrThrow({ where: { name: "Ed Existing" } })).id);
+  });
+
+  it("skips a name that only matches someone's first name, with a message, and creates no one", async () => {
+    await db.executive.create({ data: { name: "Jose" } });
+    const r = await importLeads("Name,Email,Referred by\nPat,pat@x.example,Jose Cortes", null);
+    expect(r).toMatchObject({ ok: true, result: { added: 0 } });
+    if (r.ok) expect(r.result.skipped[0].why).toContain("Jose");
+    expect(await db.executive.count({ where: { name: "Jose Cortes" } })).toBe(0);
+  });
+
+  it("a chosen partner overrides the column", async () => {
+    const r = await importLeads("Name,Email,Referred by\nPat,pat@x.example,Someone Else", partnerId);
+    expect(r).toMatchObject({ ok: true, result: { added: 1, affiliatesAdded: [] } });
+    expect(await db.executive.count({ where: { name: "Someone Else" } })).toBe(0);
+  });
+});
+
