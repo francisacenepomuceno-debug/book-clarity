@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { cancelPriceIncrease, schedulePriceIncrease } from "@/billing/priceChanges";
-import { setExistingClientsOn } from "@/settings/priceChange";
 
 export type PriceChangeFormState = { ok?: boolean; error?: string };
 
@@ -20,13 +19,6 @@ export async function schedulePriceIncreaseAction(_: PriceChangeFormState, f: Fo
 
 export async function cancelPriceIncreaseAction(_: PriceChangeFormState, f: FormData): Promise<PriceChangeFormState> {
   const r = await cancelPriceIncrease(String(f.get("priceChangeId") ?? ""));
-  if (!r.ok) return { error: r.error };
-  revalidatePath("/settings/packages");
-  return { ok: true };
-}
-
-export async function setExistingClientsAction(_: PriceChangeFormState, f: FormData): Promise<PriceChangeFormState> {
-  const r = await setExistingClientsOn(f.get("on") === "1");
   if (!r.ok) return { error: r.error };
   revalidatePath("/settings/packages");
   return { ok: true };

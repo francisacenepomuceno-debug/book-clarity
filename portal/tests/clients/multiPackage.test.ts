@@ -7,7 +7,6 @@ import { onSubscriptionChanged } from "@/stripe/handlers/subscription";
 import { syncClientsFromSnapshot, withPricing } from "@/clients/queries";
 import { linkClientPackage, revertToListPrice, setMainSubscription } from "@/billing/pricing";
 import { runPriceChanges, schedulePriceIncrease } from "@/billing/priceChanges";
-import { existingClientsOn } from "@/settings/priceChange";
 import type { LiveClientRow } from "@/stripe/mapSubscription";
 import { fillInvoiceSubscriptions } from "@/clients/invoiceSubscriptions";
 import { setPackageMonthsBeforePortal } from "@/commissions/splits";
@@ -137,15 +136,13 @@ describe("a client with two packages billed on different days", () => {
     // Revert on the main (discounted to $500) subscription changes only that one.
     expect(await revertToListPrice(clientId, GROWTH_SUB)).toMatchObject({ ok: true });
     expect(calls.map((c) => c.id)).toEqual([GROWTH_SUB]);
-    // An extra subscription on the package is moved by a price increase too.
+    // Extra subscriptions on the package are not moved by a price increase either.
     await db.clientSubscription.update({ where: { stripeSubscriptionId: ARAP_SUB }, data: { packageId: growth } });
     calls.length = 0;
     await schedulePriceIncrease({ packageId: growth, newMonthlyCents: 70000, startsOn: "2027-01-01" }, new Date("2026-11-22T15:00:00Z"));
-    // Current clients are held by default; this test is about moving them, so switch that on.
-    await db.setting.upsert({ where: { key: "priceChangeExistingClients" }, create: { key: "priceChangeExistingClients", value: { on: true } }, update: { value: { on: true } } });
-    expect(await existingClientsOn()).toBe(true);
+    // A price increase only changes the package for new clients: no subscription is moved, whatever its package.
     await runPriceChanges(new Date("2026-12-21T15:00:00Z"));
-    expect(calls.map((c) => c.id)).toEqual([ARAP_SUB]); // the main one is at $500 (custom), so it's left alone
+    expect(calls).toEqual([]);
   });
 
   it("an Owner can make another subscription the main package; Admins can't", async () => {

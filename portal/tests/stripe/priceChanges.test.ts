@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { cancelPriceIncrease, runPriceChanges, schedulePriceIncrease } from "@/billing/priceChanges";
 import { addMonth, firstBillOnOrAfter } from "@/domain/priceChange";
-import { setExistingClientsOn } from "@/settings/priceChange";
 import { resetDb } from "../helpers/db";
 
 const sessionRef: { current: unknown } = { current: null };
@@ -50,7 +49,6 @@ beforeEach(async () => {
   await db.user.create({ data: { id: "u1", email: "jose@bc.test", name: "Jose", role: "OWNER" } });
   pkg = (await db.package.create({ data: { name: "Growth", monthlyPriceCents: 65000, onboardingFeeCents: 50000, stripePriceId: "price_growth_650" } })).id;
   as("OWNER");
-  await setExistingClientsOn(true); // these tests cover current clients; the held default has its own tests below
   ghl.upsert.mockReset().mockResolvedValue("ct");
   ghl.send.mockReset().mockResolvedValue("m");
   stripeRef.current = fakeStripe([]);
@@ -111,48 +109,15 @@ describe("the daily run", () => {
     await schedulePriceIncrease({ packageId: pkg, newMonthlyCents: 70000, startsOn: "2027-01-01" }, scheduledOn);
   });
 
-  it("notices 30 days before the first new-price bill, moves the client after their last old-price bill, and leaves discounted and custom clients alone", async () => {
-    // Nov 25: Jan 20 is more than 30 days away.
-    await runPriceChanges(new Date("2026-11-25T15:00:00Z"));
+  it("never emails or moves current clients, however close their next bill is", async () => {
+    // Dec 21 is 30 days before a Jan 20 bill (the old notice-and-move rule); Jan 2 is after the start date.
+    for (const sub of ["sub_full", "sub_disc", "sub_cust"]) s().subs.get(sub)!.periodEnd = "2027-01-20T15:00:00Z";
+    for (const day of ["2026-11-25", "2026-12-21", "2027-01-02", "2027-01-10"]) await runPriceChanges(new Date(`${day}T15:00:00Z`));
     expect(await db.notification.count()).toBe(0);
-
-    // Dec 21: the Dec 20 bill was the last at the old price; the period now ends Jan 20. Notice is due (Dec 21), then the move.
-    s().subs.get("sub_full")!.periodEnd = "2027-01-20T15:00:00Z";
-    s().subs.get("sub_disc")!.periodEnd = "2027-01-20T15:00:00Z";
-    s().subs.get("sub_cust")!.periodEnd = "2027-01-20T15:00:00Z";
-    const r = await runPriceChanges(new Date("2026-12-21T15:00:00Z"));
-    expect(r).toMatchObject({ noticed: 1, moved: 1, switched: 0 });
-    const notes = await db.notification.findMany();
-    expect(notes.map((n) => [n.key, n.clientId])).toEqual([[expect.stringMatching(/^price-increase:/), full]]);
-    const mail = (ghl.send.mock.calls.find((c) => (c[0] as { html?: string }).html)![0] as { html: string }).html;
-    expect(mail).toContain("$650.00");
-    expect(mail).toContain("$700.00");
-    expect(mail).toContain("January 20, 2027");
-    expect(s().subscriptions.update).toHaveBeenCalledTimes(1);
-    expect(s().subscriptions.update).toHaveBeenCalledWith(
-      "sub_full",
-      { items: [{ id: "si_sub_full", price: "price_new_70000", quantity: 1 }], proration_behavior: "none" },
-      { idempotencyKey: expect.stringContaining("bc-price-change-move-") },
-    );
-    const move = await db.priceChangeMove.findFirstOrThrow();
-    expect(move).toMatchObject({ clientId: full, fromCents: 65000 });
-    expect(move.startsOn.toISOString()).toBe("2027-01-20T15:00:00.000Z");
-    expect(await db.priceChangeMove.count({ where: { clientId: { in: [discounted, custom] } } })).toBe(0);
-
-    // Running again changes nothing for the moved client.
-    await runPriceChanges(new Date("2026-12-22T15:00:00Z"));
-    expect(s().subscriptions.update).toHaveBeenCalledTimes(1);
-    expect(await db.notification.count()).toBe(1);
-  });
-
-  it("a client billed on the 5th gets notice early December and moves after the Dec 5 bill", async () => {
-    s().subs.get("sub_full")!.periodEnd = "2026-12-05T15:00:00Z";
-    // Dec 4: the next bill (Dec 5) is still old price, and Jan 5 is more than 30 days away.
-    await runPriceChanges(new Date("2026-12-04T15:00:00Z"));
-    expect(await db.notification.count()).toBe(0);
-    // Dec 6 (Jan 5 − 30 days): after the Dec 5 bill the period ends Jan 5, so the notice goes and the client moves.
-    s().subs.get("sub_full")!.periodEnd = "2027-01-05T15:00:00Z";
-    expect(await runPriceChanges(new Date("2026-12-06T15:00:00Z"))).toMatchObject({ noticed: 1, moved: 1 });
+    expect(ghl.send).not.toHaveBeenCalled();
+    expect(s().subscriptions.update).not.toHaveBeenCalled();
+    expect(s().subscriptions.retrieve).not.toHaveBeenCalled();
+    expect(await db.priceChangeMove.count()).toBe(0);
   });
 
   it("switches the package on the start date, so new clients get the new price", async () => {
@@ -163,19 +128,9 @@ describe("the daily run", () => {
     expect(await runPriceChanges(new Date("2027-01-02T06:00:00Z"))).toMatchObject({ switched: 0 });
   });
 
-  it("while client notices are off before launch, the notice is held (recorded) and the move still happens", async () => {
-    await db.setting.upsert({ where: { key: "launch" }, create: { key: "launch", value: { noticesOn: false, checks: {} } }, update: { value: { noticesOn: false, checks: {} } } });
-    s().subs.get("sub_full")!.periodEnd = "2027-01-20T15:00:00Z";
-    const r = await runPriceChanges(new Date("2026-12-21T15:00:00Z"));
-    expect(r.moved).toBe(1);
-    expect((await db.notification.findFirstOrThrow()).status).toBe("SKIPPED");
-    expect(ghl.send).not.toHaveBeenCalled();
-  });
-
-  it("can be cancelled until anyone has moved; not after", async () => {
+  it("can be cancelled until the package has switched; not after", async () => {
     const c = await db.priceChange.findFirstOrThrow();
-    s().subs.get("sub_full")!.periodEnd = "2027-01-20T15:00:00Z";
-    await runPriceChanges(new Date("2026-12-21T15:00:00Z"));
+    await runPriceChanges(new Date("2027-01-02T15:00:00Z"));
     expect(await cancelPriceIncrease(c.id)).toMatchObject({ ok: false, error: expect.stringMatching(/already started/) });
   });
 
@@ -183,33 +138,23 @@ describe("the daily run", () => {
     const c = await db.priceChange.findFirstOrThrow();
     expect(await cancelPriceIncrease(c.id)).toEqual({ ok: true });
     s().subs.get("sub_full")!.periodEnd = "2027-01-20T15:00:00Z";
-    expect(await runPriceChanges(new Date("2027-01-02T15:00:00Z"))).toMatchObject({ switched: 0, noticed: 0, moved: 0 });
+    expect(await runPriceChanges(new Date("2027-01-02T15:00:00Z"))).toMatchObject({ switched: 0 });
     expect((await db.package.findUniqueOrThrow({ where: { id: pkg } })).monthlyPriceCents).toBe(65000);
   });
 });
 
-describe("current clients held (the default)", () => {
-  it("the package still switches for new clients, but no current client is emailed or moved, until an Owner turns it on", async () => {
-    await db.setting.deleteMany({ where: { key: "priceChangeExistingClients" } });
-    const full = await client("Full Price", "sub_hold");
+describe("current clients are never touched", () => {
+  it("the package switches for new clients; even a leftover 'email and move' setting does nothing", async () => {
+    await db.setting.upsert({ where: { key: "priceChangeExistingClients" }, create: { key: "priceChangeExistingClients", value: { on: true } }, update: { value: { on: true } } });
+    await client("Full Price", "sub_hold");
     stripeRef.current = fakeStripe([{ id: "sub_hold", amount: 65000, periodEnd: "2027-01-20T15:00:00Z" }]);
     await schedulePriceIncrease({ packageId: pkg, newMonthlyCents: 70000, startsOn: "2027-01-01" }, new Date("2026-11-20T15:00:00Z"));
 
-    const r = await runPriceChanges(new Date("2027-01-02T15:00:00Z"));
-    expect(r).toMatchObject({ switched: 1, noticed: 0, moved: 0 });
+    expect(await runPriceChanges(new Date("2027-01-02T15:00:00Z"))).toEqual({ switched: 1 });
     expect((await db.package.findUniqueOrThrow({ where: { id: pkg } })).monthlyPriceCents).toBe(70000);
+    expect(await runPriceChanges(new Date("2027-01-21T15:00:00Z"))).toEqual({ switched: 0 });
     expect(await db.notification.count()).toBe(0);
     expect(s().subscriptions.update).not.toHaveBeenCalled();
     expect(ghl.send).not.toHaveBeenCalled();
-
-    await setExistingClientsOn(true);
-    const r2 = await runPriceChanges(new Date("2027-01-02T15:00:00Z"));
-    expect(r2).toMatchObject({ noticed: 1 });
-    expect(await db.notification.count({ where: { clientId: full } })).toBe(1);
-  });
-
-  it("only Owners and the Super Admin can change it", async () => {
-    as("ADMIN");
-    expect(await setExistingClientsOn(true)).toMatchObject({ ok: false });
   });
 });
