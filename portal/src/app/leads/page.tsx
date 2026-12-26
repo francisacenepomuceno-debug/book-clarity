@@ -7,7 +7,7 @@ import { canWorkPipeline, countLeadsNeedingCommission, getLeadSettings } from "@
 import { STAGES, STAGE_LABEL, TARGET_STATES, daysBetween, leadTag } from "@/leads/domain";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
-import { AddLeadForm, BackfillCommissionForm, BulkEmailForm, SettingsForm } from "./Forms";
+import { AddLeadForm, BackfillCommissionForm, BulkEmailForm, ImportLeadsForm, SettingsForm } from "./Forms";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +46,11 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             <h3>Add a lead</h3>
             <p className="muted">An email or a phone number is needed. Leads from the lead finder must have both, and a website is welcome but optional.</p>
             <AddLeadForm partners={partners.map((p) => ({ id: p.id, name: p.name }))} clients={clientOpts} />
+            <details style={{ marginTop: 12 }}>
+              <summary>Import many leads from a spreadsheet</summary>
+              <p className="muted">Save the sheet as a CSV with the columns Name, Company, Email, Phone, Notes (first row). All of them are credited to the person you choose; the Notes become each lead&apos;s first note. People who are already a lead or a client are skipped, and so is anyone with no email or phone.</p>
+              <ImportLeadsForm partners={partners.map((p) => ({ id: p.id, name: p.name }))} />
+            </details>
           </section>
         )}
         <section className="panel pad">

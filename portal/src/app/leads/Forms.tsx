@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { addLeadAction, addNoteAction, addRejectedNoteAction, deleteRejectedAction, emailWeeklyAction, addPartnerAction, backfillCommissionAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, togglePartnerNotifyAction, updateLeadAction, type LeadFormResult } from "./actions";
+import { importLeadsAction, addLeadAction, addNoteAction, addRejectedNoteAction, deleteRejectedAction, emailWeeklyAction, addPartnerAction, backfillCommissionAction, bulkEmailAction, convertLeadAction, leadSettingsAction, moveStageAction, togglePartnerAction, togglePartnerNotifyAction, updateLeadAction, type LeadFormResult } from "./actions";
 import { STAGES } from "@/leads/domain";
 
 type Opt = { id: string; name: string };
@@ -258,6 +258,24 @@ export function PartnerNotifyToggle({ partnerId, notify }: { partnerId: string; 
       <input type="hidden" name="notify" value={notify ? "0" : "1"} />
       {notify ? "Emails the owner" : "No email to the owner"} <button disabled={pending} className="linklike">{notify ? "Turn off" : "Turn on"}</button>
       {s.error && <span className="form-error"> {s.error}</span>}
+    </form>
+  );
+}
+
+export function ImportLeadsForm({ partners }: { partners: Opt[] }) {
+  const [s, action, pending] = useForm(importLeadsAction);
+  return (
+    <form action={action} className="inline-form">
+      <label>From
+        <select name="partnerId" required defaultValue="">
+          <option value="" disabled>Choose who sent them</option>
+          {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      <label>CSV file<input name="file" type="file" accept=".csv,text/csv" required /></label>
+      <button disabled={pending}>{pending ? "Importing…" : "Import leads"}</button>
+      {s.error && <p className="form-error">{s.error}</p>}
+      {s.ok && s.message && <p className="form-ok" style={{ whiteSpace: "pre-wrap" }}>{s.message}</p>}
     </form>
   );
 }

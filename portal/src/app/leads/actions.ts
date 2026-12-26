@@ -6,6 +6,7 @@ import type { LeadStage } from "@prisma/client";
 import { addLead, addLeadNote, backfillLeadCommission, convertLead, moveLeadStage, setLeadSettings, updateLead } from "@/leads/service";
 import { addPartner, setPartnerActive, setPartnerNotifyOwner } from "@/leads/partners";
 import { emailLeads } from "@/leads/bulk";
+import { importLeads } from "@/leads/import";
 import { emailWeeklyUpdate } from "@/leads/weekly";
 import { addRejectedNote, deleteRejectedLead } from "@/leads/rejected";
 import { STAGES } from "@/leads/domain";
@@ -125,4 +126,16 @@ export async function emailWeeklyAction(): Promise<LeadFormResult> {
   if (!r.ok) return { error: r.error };
   if (r.sent === 0) return { error: "Nothing went out. Client notices may be off (Launch page) or GHL isn't set up." };
   return { ok: true, message: `Emailed to ${r.sent} of ${r.total} Owners.` };
+}
+
+export async function importLeadsAction(_: LeadFormResult, f: FormData): Promise<LeadFormResult> {
+  const file = f.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Choose the CSV file." };
+  if (file.size > 1_000_000) return { error: "That file is too big for a lead list." };
+  const r = await importLeads(await file.text(), str(f.get("partnerId")));
+  if (!r.ok) return { error: r.error };
+  revalidatePath("/leads");
+  const { added, skipped, total } = r.result;
+  const why = skipped.slice(0, 30).map((x) => `Row ${x.row} ${x.who}: ${x.why}`).join("\n");
+  return { ok: true, message: `Added ${added} of ${total}.${skipped.length ? ` Skipped ${skipped.length}:\n${why}${skipped.length > 30 ? `\n…and ${skipped.length - 30} more` : ""}` : ""}` };
 }

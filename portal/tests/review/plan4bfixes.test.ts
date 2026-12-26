@@ -59,7 +59,8 @@ describe("#2 an Owner's manual Resume sticks", () => {
     as("OWNER");
     expect((await resumeClient(c.id, stripe)).ok).toBe(true);
     expect(await runSuspensions(new Date(now.getTime() + DAY), stripe)).toBe(0);
-    const later = new Date(now.getTime() + 40 * DAY);
+    // Relative to the real clock: the Owner's resume stamps the real time, so a later failure must come after it.
+    const later = new Date(Date.now() + 40 * DAY);
     await db.invoice.create({ data: { stripeInvoiceId: "in_y", clientId: c.id, status: "open", kind: "SUBSCRIPTION", subtotalCents: 1, totalCents: 1, firstFailedAt: new Date(later.getTime() - 5 * DAY), periodStart: later, periodEnd: later } });
     expect(await runSuspensions(new Date(later.getTime() + 30 * DAY), stripe)).toBe(1);
   });
