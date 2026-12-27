@@ -122,6 +122,21 @@ export const templates = {
     };
   },
 
+  webhookAlert(i: { problems: string[]; url: string }): Message {
+    return {
+      subject: "Action needed: Stripe payments may not be reaching the portal",
+      html: html(
+        [
+          `The portal checks several times a day that Stripe's payment notifications are arriving. Just now it found:`,
+          `<ul style="margin:0 0 4px;padding-left:20px">${i.problems.map((p) => `<li style="margin:0 0 6px">${esc(p)}</li>`).join("")}</ul>`,
+          `Until this is fixed, new payments may not show up in the portal, receipts may not go out, and commission can run late. Open the webhook page in Stripe to see the errors and resend the failed events.`,
+        ],
+        { label: "Open Stripe webhooks", url: i.url },
+      ),
+      sms: sms(`Book Clarity portal alert: Stripe payment notifications are not reaching the portal. ${i.problems.length} problem(s). Check Stripe > Developers > Webhooks.`),
+    };
+  },
+
   ownerAtRisk(i: { clientName: string; amount: string; since: string; clientUrl: string }): Message {
     return {
       subject: `At risk: ${i.clientName} has been past due for 21 days`,

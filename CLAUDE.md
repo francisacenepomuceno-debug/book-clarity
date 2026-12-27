@@ -25,4 +25,5 @@ book-clarity-portal.vercel.app, deployed from branch `claude/wizardly-euler-r5nz
 - **Reports** count money on the cleared (paid) date.
 - **Commission:** `monthsBeforePortal` of 12 means the commission window is full. Paused clients are excluded from expected commission.
 - **Pause** uses Stripe `pause_collection` (void) plus `bc_paused` metadata; only Super Admin and Owners can pause or resume.
+- **Webhook health alert** (`src/stripe/webhookHealth.ts`): the 01/09/17 UTC cron first checks that Stripe's payment news is reaching the portal (endpoint exists, enabled, subscribed to every type in `HANDLED_EVENT_TYPES`; no event undelivered 6+ hours; no received event stuck unprocessed) and emails Owners and the Super Admin once a day per set of problems. It uses `staff: true` on the notice, so it sends even when "Client notices" is off. Adding a handled event type means subscribing the Stripe endpoint to it, or the alert fires.
 - Cron jobs (`vercel.json`): daily 13:00 UTC, webhook retry and Stripe sync 01/09/17 UTC, meeting series every 15 minutes (fewer runs let the Neon database sleep and cost less).

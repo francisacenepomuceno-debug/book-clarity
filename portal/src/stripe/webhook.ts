@@ -47,7 +47,8 @@ export const STALE_CLAIM_MS = 5 * 60_000;
 
 export type HandleResult = "processed" | "duplicate" | "ignored";
 
-const HANDLED = new Set([
+/** The Stripe event types the portal acts on. The webhook endpoint in Stripe must be subscribed to all of them. */
+export const HANDLED_EVENT_TYPES = [
   "invoice.created",
   "invoice.finalized",
   "invoice.updated",
@@ -64,7 +65,8 @@ const HANDLED = new Set([
   "invoice.upcoming",
   "payment_intent.processing",
   "setup_intent.succeeded",
-]);
+] as const;
+const HANDLED = new Set<string>(HANDLED_EVENT_TYPES);
 
 /** Verified events only. Idempotent by event.id; a failed handler un-records the event so Stripe's retry runs. */
 export async function handleStripeEvent(event: Stripe.Event, deps: WebhookDeps): Promise<HandleResult> {

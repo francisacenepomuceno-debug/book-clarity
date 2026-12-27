@@ -19,6 +19,7 @@ export const MESSAGE_KIND_LABEL: Record<string, string> = {
   payment_reminder_manual: "Payment reminder (resent by staff)",
   upcoming_charge: "Upcoming charge",
   price_increase: "Price increase notice",
+  webhook_health: "Stripe webhook alert (staff)",
   suspended: "Service suspended",
   suspended_staff: "Client suspended (staff)",
   owner_at_risk: "Client at risk (owners)",

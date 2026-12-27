@@ -15,6 +15,11 @@ export type Notice = {
   to: { name: string; email?: string | null; phone?: string | null; ghlContactId?: string | null };
   email?: { subject: string; html: string };
   sms?: string;
+  /**
+   * A staff-only operational alert (for example "Stripe payments are not reaching the portal"). It goes out whether or
+   * not "Client notices" is on, like staff sign-in codes. Never set this on a message to a client.
+   */
+  staff?: boolean;
 };
 
 export type SendResult = "SENT" | "SKIPPED" | "FAILED" | "DUPLICATE";
@@ -60,7 +65,7 @@ async function sendNoticeInner(n: Notice): Promise<SendResult> {
       },
     });
 
-  if (!(await noticesOn())) {
+  if (!n.staff && !(await noticesOn())) {
     await finish("SKIPPED", { error: "Notices aren't turned on yet (Super Admin: Launch page)" });
     return "SKIPPED";
   }
