@@ -24,6 +24,8 @@ export type OnboardingSettings = {
   defaultOwnerUserId: string;
   /** Book Clarity's street address, printed at the bottom of every bulk lead email (US law requires one). Bulk email is off until it is set. */
   mailingAddress: string;
+  /** Where the Stripe webhook health alert goes (a company inbox). Empty = every Owner and the Super Admin. */
+  alertEmail: string;
 };
 
 export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
@@ -36,6 +38,7 @@ export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
   quickbooksInviteEmail: "",
   defaultOwnerUserId: "",
   mailingAddress: "",
+  alertEmail: "info@book-clarity.com",
 };
 
 export async function getOnboardingSettings(): Promise<OnboardingSettings> {
@@ -54,7 +57,7 @@ export async function getCountersigner() {
 }
 
 /** Owners: the questionnaire, who countersigns, the onboarding-call booking link, and when unpaid clients are suspended. */
-export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contractCopyEmail" | "ghlCalendarId" | "quickbooksInviteEmail" | "defaultOwnerUserId" | "mailingAddress"> & { contractCopyEmail?: string; ghlCalendarId?: string; quickbooksInviteEmail?: string; defaultOwnerUserId?: string; mailingAddress?: string }): Promise<ActionResult> {
+export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contractCopyEmail" | "ghlCalendarId" | "quickbooksInviteEmail" | "defaultOwnerUserId" | "mailingAddress" | "alertEmail"> & { contractCopyEmail?: string; ghlCalendarId?: string; quickbooksInviteEmail?: string; defaultOwnerUserId?: string; mailingAddress?: string; alertEmail?: string }): Promise<ActionResult> {
   let actor;
   try {
     actor = await requirePermission("ace.manage");
@@ -86,7 +89,9 @@ export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contra
   }
   const mailingAddress = (i.mailingAddress ?? (await getOnboardingSettings()).mailingAddress).replace(/\s*\n\s*/g, ", ").trim();
   if (mailingAddress.length > 200) return { ok: false, error: "The mailing address is too long." };
-  const value = { mailingAddress, defaultOwnerUserId, contractCopyEmail: copy, quickbooksInviteEmail: qbEmail, intakeQuestions: i.intakeQuestions.replace(/\r\n/g, "\n").trim(), countersignerUserId: i.countersignerUserId, calendarUrl, ghlCalendarId, suspendAfterDays: i.suspendAfterDays };
+  const alertEmail = (i.alertEmail ?? (await getOnboardingSettings()).alertEmail).trim().toLowerCase();
+  if (alertEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(alertEmail)) return { ok: false, error: "Enter a valid email for Stripe webhook alerts, or leave it empty to alert the Owners." };
+  const value = { alertEmail, mailingAddress, defaultOwnerUserId, contractCopyEmail: copy, quickbooksInviteEmail: qbEmail, intakeQuestions: i.intakeQuestions.replace(/\r\n/g, "\n").trim(), countersignerUserId: i.countersignerUserId, calendarUrl, ghlCalendarId, suspendAfterDays: i.suspendAfterDays };
   const before = await getOnboardingSettings();
   await db.setting.upsert({ where: { key: "onboarding" }, create: { key: "onboarding", value }, update: { value } });
   await writeAudit({ actorId: actor.id, action: "onboarding_settings_saved", entity: "Setting", entityId: "onboarding", before, after: value });

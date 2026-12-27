@@ -71,7 +71,8 @@ describe("checkWebhookHealth", () => {
 });
 
 describe("alertWebhookHealth", () => {
-  it("emails each Owner and the Super Admin (not Admins), whether or not client notices are on, once a day per set of problems", async () => {
+  it("with the alert email cleared, emails each Owner and the Super Admin (not Admins), whether or not client notices are on, once a day per set of problems", async () => {
+    await db.setting.upsert({ where: { key: "onboarding" }, create: { key: "onboarding", value: { alertEmail: "" } }, update: { value: { alertEmail: "" } } });
     await db.setting.update({ where: { key: "launch" }, data: { value: { noticesOn: false, checks: {} } } });
     const bad = await checkWebhookHealth({ stripe: fake([ev("a", 30)]).api, now: NOW });
     expect(await alertWebhookHealth(bad, NOW)).toEqual({ alerted: 2 });
@@ -88,6 +89,14 @@ describe("alertWebhookHealth", () => {
     // A different kind of problem the same day goes out at once.
     const other = await checkWebhookHealth({ stripe: fake([ev("a", 30)], [endpoint({ status: "disabled" })]).api, now: NOW });
     expect(await alertWebhookHealth(other, NOW)).toEqual({ alerted: 2 });
+  });
+
+  it("by default goes only to the company inbox, not to the Owners or the Super Admin, once a day", async () => {
+    const bad = await checkWebhookHealth({ stripe: fake([ev("a", 30)]).api, now: NOW });
+    expect(await alertWebhookHealth(bad, NOW)).toEqual({ alerted: 1 });
+    expect(ghl.send.mock.calls.map((c) => (c[0] as { emailTo?: string }).emailTo)).toEqual(["info@book-clarity.com"]);
+    expect(await alertWebhookHealth(bad, new Date(NOW.getTime() + 4 * 3600_000))).toEqual({ alerted: 0 });
+    expect(await alertWebhookHealth(bad, new Date(NOW.getTime() + 24 * 3600_000))).toEqual({ alerted: 1 });
   });
 
   it("sends nothing when healthy", async () => {

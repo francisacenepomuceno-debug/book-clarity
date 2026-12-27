@@ -4,6 +4,7 @@ import { getStripe } from "@/stripe/client";
 import { HANDLED_EVENT_TYPES } from "@/stripe/webhook";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
+import { getOnboardingSettings } from "@/settings/onboarding";
 
 /** An event Stripe still can't deliver after this long has failed more than once: it is not a hiccup. */
 export const STALE_HOURS = 6;
@@ -89,7 +90,11 @@ export async function checkWebhookHealth(opts: { stripe?: Stripe; now?: Date } =
 export async function alertWebhookHealth(health: WebhookHealth, now: Date = new Date()): Promise<{ alerted: number }> {
   if (health.ok) return { alerted: 0 };
   console.error(`[webhook-health] ${health.problems.map((p) => p.text).join(" | ")}`);
-  const people = await db.user.findMany({ where: { role: { in: ["OWNER", "SUPER_ADMIN"] } }, select: { id: true, name: true, email: true } });
+  // One company inbox (Settings → Onboarding); if it is cleared, every Owner and the Super Admin.
+  const { alertEmail } = await getOnboardingSettings();
+  const people = alertEmail
+    ? [{ id: alertEmail, name: "Book Clarity", email: alertEmail }]
+    : await db.user.findMany({ where: { role: { in: ["OWNER", "SUPER_ADMIN"] } }, select: { id: true, name: true, email: true } });
   const t = templates.webhookAlert({ problems: health.problems.map((p) => p.text), url: STRIPE_WEBHOOKS_URL });
   const signature = health.problems.map((p) => p.code).sort().join("+");
   let alerted = 0;
