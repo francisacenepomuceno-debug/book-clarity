@@ -15,6 +15,7 @@ export async function saveOnboardingSettingsAction(_: SettingsResult, f: FormDat
     contractCopyEmail: String(f.get("contractCopyEmail") ?? ""),
     quickbooksInviteEmail: String(f.get("quickbooksInviteEmail") ?? ""),
     defaultOwnerUserId: String(f.get("defaultOwnerUserId") ?? ""),
+    mailingAddress: String(f.get("mailingAddress") ?? ""),
   });
   if (!r.ok) return { error: r.error };
   revalidatePath("/settings/onboarding");

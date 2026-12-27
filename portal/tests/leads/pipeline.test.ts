@@ -5,6 +5,8 @@ import { addPartner, partnerForToken, referralUrl, setPartnerNotifyOwner, submit
 import { ingestBotLeads } from "@/leads/intake";
 import { addRejectedNote, deleteRejectedLead, listRejectedLeads } from "@/leads/rejected";
 import { emailLeads } from "@/leads/bulk";
+import { leadForUnsubscribeToken, unsubscribeLead, unsubscribeUrl } from "@/leads/unsubscribe";
+import { saveOnboardingSettings, getOnboardingSettings } from "@/settings/onboarding";
 import { buildWeekly } from "@/leads/weekly";
 import { resetDb } from "../helpers/db";
 
@@ -413,7 +415,11 @@ describe("referral partners and their links", () => {
 });
 
 describe("bulk email and the weekly update", () => {
+  const ADDRESS = "100 Example Way, Miami, FL 33101";
+  const tokenOf = (html: string) => /\/unsubscribe\/([^"]+)"/.exec(html)![1];
+
   it("emails every lead in the filter that has an email, once, and notes it on the lead", async () => {
+    await saveOnboardingSettings({ ...(await getOnboardingSettings()), mailingAddress: ADDRESS });
     await createLeadRecord({ contactName: "Maria Valle", email: "m@x.com", source: "MANUAL" });
     await createLeadRecord({ contactName: "Phone Only", phone: "305-555-0188", source: "MANUAL" });
     await createLeadRecord({ contactName: "Pedro Ruiz", email: "p@x.com", source: "MANUAL", stage: "DISCOVERY" });
@@ -423,8 +429,55 @@ describe("bulk email and the weekly update", () => {
     expect(r).toEqual({ ok: true, sent: 1, skipped: 0, total: 1 });
     expect(sent.list.map((n) => n.to.email)).toEqual(["m@x.com"]);
     expect(sent.list[0].email!.html).toContain("Hi Maria,");
+    expect(sent.list[0].email!.html).toContain(ADDRESS);
+    expect(sent.list[0].email!.html).toMatch(/<a href="[^"]+\/unsubscribe\/[^"]+">Unsubscribe<\/a>/);
     sessionRef.current = ALBERT;
     expect((await emailLeads({}, { subject: "x", message: "y" })).ok).toBe(false);
+  });
+
+  it("won't send bulk email until the company mailing address is set", async () => {
+    await createLeadRecord({ contactName: "Maria Valle", email: "m@x.com", source: "MANUAL" });
+    sent.list = [];
+    expect(await emailLeads({}, { subject: "Hi", message: "Hello" })).toEqual({ ok: false, error: expect.stringMatching(/mailing address/i) });
+    expect(sent.list).toHaveLength(0);
+  });
+
+  it("the unsubscribe link stops further bulk email to that lead, once, and leaves a note", async () => {
+    await saveOnboardingSettings({ ...(await getOnboardingSettings()), mailingAddress: ADDRESS });
+    const a = await createLeadRecord({ contactName: "Maria Valle", email: "m@x.com", source: "MANUAL" });
+    await createLeadRecord({ contactName: "Pedro Ruiz", email: "p@x.com", source: "MANUAL" });
+    if (!a.ok) throw new Error("x");
+    sent.list = [];
+    expect(await emailLeads({}, { subject: "Hi", message: "Hello" })).toMatchObject({ ok: true, sent: 2 });
+    const token = tokenOf(sent.list.find((n) => n.to.email === "m@x.com")!.email!.html);
+    expect(token).toBe(unsubscribeUrl(a.lead.id).split("/unsubscribe/")[1]);
+    expect((await leadForUnsubscribeToken(token))?.email).toBe("m@x.com");
+
+    expect(await unsubscribeLead(token)).toBe("done");
+    expect(await unsubscribeLead(token)).toBe("already");
+    expect((await db.lead.findUniqueOrThrow({ where: { id: a.lead.id } })).unsubscribedAt).not.toBeNull();
+    expect(await db.leadEvent.count({ where: { leadId: a.lead.id, text: { contains: "Unsubscribed" } } })).toBe(1);
+
+    sent.list = [];
+    expect(await emailLeads({}, { subject: "Again", message: "Hello" })).toEqual({ ok: true, sent: 1, skipped: 1, total: 2 });
+    expect(sent.list.map((n) => n.to.email)).toEqual(["p@x.com"]);
+  });
+
+  it("refuses a made-up or altered unsubscribe link", async () => {
+    const a = await createLeadRecord({ contactName: "Maria Valle", email: "m@x.com", source: "MANUAL" });
+    if (!a.ok) throw new Error("x");
+    expect(await unsubscribeLead("nonsense")).toBe("invalid");
+    expect(await unsubscribeLead(`${a.lead.id}.AAAA`)).toBe("invalid");
+    expect(await leadForUnsubscribeToken(`${a.lead.id}.AAAA`)).toBeNull();
+    expect((await db.lead.findUniqueOrThrow({ where: { id: a.lead.id } })).unsubscribedAt).toBeNull();
+  });
+
+  it("says so when every lead on the list has unsubscribed", async () => {
+    await saveOnboardingSettings({ ...(await getOnboardingSettings()), mailingAddress: ADDRESS });
+    const a = await createLeadRecord({ contactName: "Maria Valle", email: "m@x.com", source: "MANUAL" });
+    if (!a.ok) throw new Error("x");
+    await db.lead.update({ where: { id: a.lead.id }, data: { unsubscribedAt: new Date() } });
+    expect(await emailLeads({}, { subject: "Hi", message: "Hello" })).toEqual({ ok: false, error: expect.stringMatching(/unsubscribed/i) });
   });
 
   it("builds the recap from the pipeline", async () => {

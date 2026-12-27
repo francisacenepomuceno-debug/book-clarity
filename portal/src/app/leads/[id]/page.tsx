@@ -27,7 +27,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       <PortalHeader role={viewer.role} viewerName={viewer.name} />
       <main>
         <p><a href="/leads">← All leads</a></p>
-        <h2>{lead.companyName || lead.contactName} <span className="badge">{STAGE_LABEL[lead.stage]}</span></h2>
+        <h2>{lead.companyName || lead.contactName} <span className="badge">{STAGE_LABEL[lead.stage]}</span>{lead.unsubscribedAt && <> <span className="badge" title={`Unsubscribed ${fmtDate(lead.unsubscribedAt)}: no bulk email goes to this lead`}>Unsubscribed</span></>}</h2>
         <p className="muted">
           {lead.companyName ? `${lead.contactName} · ` : ""}{lead.email ?? "no email"} · {lead.phone ?? "no phone"} · {lead.website ? <a href={lead.website} target="_blank" rel="noreferrer">{lead.website.replace(/^https?:\/\//, "")}</a> : "no website"}
           {(lead.trade || lead.state || lead.estimatedRevenueCents) && <><br />{[lead.trade, lead.state, lead.estimatedRevenueCents ? `about ${formatUsd(lead.estimatedRevenueCents)} a year` : "revenue unknown"].filter(Boolean).join(" · ")}</>}

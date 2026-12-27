@@ -22,6 +22,8 @@ export type OnboardingSettings = {
   quickbooksInviteEmail: string;
   /** User id of the team member who owns onboardings that have no owner of their own (gets their intake and stuck alerts). Empty = none. */
   defaultOwnerUserId: string;
+  /** Book Clarity's street address, printed at the bottom of every bulk lead email (US law requires one). Bulk email is off until it is set. */
+  mailingAddress: string;
 };
 
 export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
@@ -33,6 +35,7 @@ export const DEFAULT_ONBOARDING_SETTINGS: OnboardingSettings = {
   contractCopyEmail: "info@book-clarity.com",
   quickbooksInviteEmail: "",
   defaultOwnerUserId: "",
+  mailingAddress: "",
 };
 
 export async function getOnboardingSettings(): Promise<OnboardingSettings> {
@@ -51,7 +54,7 @@ export async function getCountersigner() {
 }
 
 /** Owners: the questionnaire, who countersigns, the onboarding-call booking link, and when unpaid clients are suspended. */
-export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contractCopyEmail" | "ghlCalendarId" | "quickbooksInviteEmail" | "defaultOwnerUserId"> & { contractCopyEmail?: string; ghlCalendarId?: string; quickbooksInviteEmail?: string; defaultOwnerUserId?: string }): Promise<ActionResult> {
+export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contractCopyEmail" | "ghlCalendarId" | "quickbooksInviteEmail" | "defaultOwnerUserId" | "mailingAddress"> & { contractCopyEmail?: string; ghlCalendarId?: string; quickbooksInviteEmail?: string; defaultOwnerUserId?: string; mailingAddress?: string }): Promise<ActionResult> {
   let actor;
   try {
     actor = await requirePermission("ace.manage");
@@ -81,7 +84,9 @@ export async function saveOnboardingSettings(i: Omit<OnboardingSettings, "contra
     const u = await db.user.findUnique({ where: { id: defaultOwnerUserId } });
     if (!u || !can(u.role, "onboarding.manage")) return { ok: false, error: "The default onboarding owner must be a team member who can manage onboarding (Admin, Owner or Super Admin)." };
   }
-  const value = { defaultOwnerUserId, contractCopyEmail: copy, quickbooksInviteEmail: qbEmail, intakeQuestions: i.intakeQuestions.replace(/\r\n/g, "\n").trim(), countersignerUserId: i.countersignerUserId, calendarUrl, ghlCalendarId, suspendAfterDays: i.suspendAfterDays };
+  const mailingAddress = (i.mailingAddress ?? (await getOnboardingSettings()).mailingAddress).replace(/\s*\n\s*/g, ", ").trim();
+  if (mailingAddress.length > 200) return { ok: false, error: "The mailing address is too long." };
+  const value = { mailingAddress, defaultOwnerUserId, contractCopyEmail: copy, quickbooksInviteEmail: qbEmail, intakeQuestions: i.intakeQuestions.replace(/\r\n/g, "\n").trim(), countersignerUserId: i.countersignerUserId, calendarUrl, ghlCalendarId, suspendAfterDays: i.suspendAfterDays };
   const before = await getOnboardingSettings();
   await db.setting.upsert({ where: { key: "onboarding" }, create: { key: "onboarding", value }, update: { value } });
   await writeAudit({ actorId: actor.id, action: "onboarding_settings_saved", entity: "Setting", entityId: "onboarding", before, after: value });
