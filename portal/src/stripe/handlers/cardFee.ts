@@ -27,10 +27,18 @@ async function defaultPaymentMethod(inv: Stripe.Invoice, stripe: Stripe): Promis
 export async function applyCardFeeToDraft(
   payload: Stripe.Invoice,
   stripe: Stripe,
-): Promise<"added" | "skipped_not_draft" | "skipped_exists" | "skipped_rule"> {
+): Promise<"added" | "skipped_not_draft" | "skipped_exists" | "skipped_rule" | "skipped_gone"> {
   if (payload.status !== "draft") return "skipped_not_draft";
   // The event payload is a snapshot; decide from the invoice as it is now (retries, late deliveries).
-  const inv = await stripe.invoices.retrieve(payload.id!);
+  let inv: Stripe.Invoice;
+  try {
+    inv = await stripe.invoices.retrieve(payload.id!);
+  } catch (e) {
+    // A draft that was deleted after the event was sent (a manual draft someone threw away) has nothing to add a fee to.
+    // Treat it as done: throwing would make the webhook fail and Stripe retry the event for days.
+    if ((e as { code?: string }).code === "resource_missing") return skip(payload.id!, "skipped_gone", "invoice no longer exists");
+    throw e;
+  }
   if (inv.status !== "draft") return skip(inv.id!, "skipped_not_draft", `invoice is ${inv.status}`);
   const lines = inv.lines?.has_more
     ? await stripe.invoices.listLineItems(inv.id!, { limit: 100 }).autoPagingToArray({ limit: 1000 })

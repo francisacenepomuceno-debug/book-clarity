@@ -234,6 +234,22 @@ describe("applyCardFeeToDraft: stale or retried events (review C1/I2)", () => {
     expect(s.invoiceItems.create).not.toHaveBeenCalled();
   });
 
+  it("a draft deleted after the event was sent is skipped, not thrown (the webhook must answer OK so Stripe stops retrying)", async () => {
+    const s = fakeStripe({ type: "card", card: { funding: "credit" } });
+    const gone = draft();
+    (s.invoices.retrieve as ReturnType<typeof vi.fn>).mockRejectedValueOnce(Object.assign(new Error("No such invoice: 'in_1'"), { type: "StripeInvalidRequestError", code: "resource_missing" }));
+    expect(await applyCardFeeToDraft(gone, s)).toBe("skipped_gone");
+    expect(s.invoiceItems.create).not.toHaveBeenCalled();
+    expect(await db.auditLog.count({ where: { action: "card_fee_skipped" } })).toBe(1);
+  });
+
+  it("any other failure reading the invoice still throws, so Stripe retries", async () => {
+    const s = fakeStripe({ type: "card", card: { funding: "credit" } });
+    const inv = draft();
+    (s.invoices.retrieve as ReturnType<typeof vi.fn>).mockRejectedValueOnce(Object.assign(new Error("Stripe is down"), { type: "StripeAPIError" }));
+    await expect(applyCardFeeToDraft(inv, s)).rejects.toThrow("Stripe is down");
+  });
+
   it("Stripe refusing the item (invoice finalised meanwhile) is a logged skip, not an exception", async () => {
     const s = fakeStripe({ type: "card", card: { funding: "credit" } });
     s.invoiceItems.create.mockRejectedValueOnce(Object.assign(new Error("Invoice is not editable"), { type: "StripeInvalidRequestError" }));
