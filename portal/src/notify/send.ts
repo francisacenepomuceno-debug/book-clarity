@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { ghlConfigured, ghlEnsureContactEmail, ghlSendMessage, ghlUpsertContact } from "@/ghl/client";
 import { looksLikeName } from "@/notify/templates";
 import { noticesOn } from "@/settings/launch";
+import { previewBlocksMessages } from "@/lib/deployEnv";
 import { withLogo } from "./brand";
 
 export const MAX_ATTEMPTS = 2;
@@ -52,6 +53,9 @@ export async function sendNotice(n: Notice): Promise<SendResult> {
 }
 
 async function sendNoticeInner(n: Notice): Promise<SendResult> {
+  // A preview deployment never sends, and leaves no log row: it may share the live database, and a row here would use
+  // up the notice's key so the live site never sent it.
+  if (previewBlocksMessages()) return "SKIPPED";
   if (!(await claim(n))) return "DUPLICATE";
   const finish = (status: "SENT" | "SKIPPED" | "FAILED", extra: { error?: string; channels?: string } = {}) =>
     db.notification.update({
