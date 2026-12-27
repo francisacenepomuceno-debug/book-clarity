@@ -6,6 +6,7 @@ import { onSubscriptionChanged } from "@/stripe/handlers/subscription";
 import { onCustomerUpdated } from "@/stripe/handlers/customer";
 import { refreshClientStatus } from "@/stripe/clientStatusSync";
 import { onChargeRefunded, type RefundInfo } from "@/stripe/handlers/refund";
+import { onDispute } from "@/stripe/handlers/dispute";
 
 export type WebhookDeps = {
   /** How a paid invoice was paid: method type, card funding, and the charge (for fee refunds). */
@@ -17,7 +18,9 @@ export type WebhookDeps = {
   onInvoicePaid: (inv: Stripe.Invoice, paid: PaidMethod | null) => Promise<void>;
   /** Which Stripe invoice a refunded charge paid (null if none). */
   getInvoiceIdForCharge?: (charge: Stripe.Charge) => Promise<string | null>;
-  /** Called once per newly seen refund; the commission engine claws back from it. */
+  /** Which Stripe invoice a disputed payment was for (null if none). */
+  getInvoiceIdForDispute?: (dispute: Stripe.Dispute) => Promise<string | null>;
+  /** Called once per newly seen refund (or lost chargeback); the commission engine claws back from it. */
   onRefund?: (invoiceRowId: string, refund: RefundInfo) => Promise<void>;
   /** ACE paid a batch invoice (metadata.kind = ACE_BATCH). */
   onAceBatchPaid?: (inv: Stripe.Invoice) => Promise<void>;
@@ -61,6 +64,8 @@ export const HANDLED_EVENT_TYPES = [
   "customer.subscription.deleted",
   "customer.updated",
   "charge.refunded",
+  "charge.dispute.created",
+  "charge.dispute.closed",
   "checkout.session.completed",
   "invoice.upcoming",
   "payment_intent.processing",
@@ -163,6 +168,9 @@ async function dispatch(event: Stripe.Event, deps: WebhookDeps): Promise<void> {
     }
     case "charge.refunded":
       return onChargeRefunded(obj as Stripe.Charge, deps);
+    case "charge.dispute.created":
+    case "charge.dispute.closed":
+      return onDispute(event.type === "charge.dispute.created" ? "created" : "closed", obj as Stripe.Dispute, deps);
     case "customer.updated":
       return onCustomerUpdated(obj as Stripe.Customer, deps.getPaymentMethodFunding);
   }

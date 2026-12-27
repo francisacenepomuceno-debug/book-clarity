@@ -5,6 +5,13 @@ import type { WebhookDeps } from "@/stripe/webhook";
 
 export type RefundInfo = { refundKey: string; refundCents: number; packageCents: number };
 
+/** The part of `cents` handed back (a refund or a lost chargeback) that came out of the package amount, never more than was paid for it. */
+export function packageShareOf(inv: Parameters<typeof packagePaidCents>[0], cents: number): number {
+  const pkg = packagePaidCents({ ...inv, refundedPackageCents: 0 });
+  const share = inv.amountPaidCents > 0 ? Math.floor((cents * pkg * 2 + inv.amountPaidCents) / (2 * inv.amountPaidCents)) : 0;
+  return Math.min(share, pkg);
+}
+
 /**
  * charge.refunded: keep the invoice's refunded total current and report each refund once.
  * Package share = the retro-discount amount from our own refund metadata, otherwise proportional to what was paid.

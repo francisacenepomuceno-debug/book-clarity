@@ -235,6 +235,8 @@ model Invoice {
   onboardingCents      Int         @default(0)
   refundedCents        Int         @default(0)
   refundedPackageCents Int         @default(0)
+  /// Money lost to a chargeback that Stripe ruled against us (reports count it like a refund).
+  disputeLostCents     Int         @default(0)
   processingSince      DateTime?
   taxCents             Int         @default(0)
   seenRefundIds        String[]    @default([])
@@ -830,4 +832,32 @@ model LeadEvent {
   createdAt  DateTime  @default(now())
 
   @@index([leadId, createdAt])
+}
+
+/// A card or bank payment a client disputed with their bank (Stripe charge.dispute.*). Kept so staff can see what is
+/// open and when to respond; a lost one also claws commission back (see handlers/dispute.ts).
+model Dispute {
+  id              String    @id @default(cuid())
+  stripeDisputeId String    @unique
+  stripeChargeId  String?
+  stripeInvoiceId String?
+  /// The portal invoice the payment was for, when there is one (an ACE batch or a one-off charge has none).
+  invoiceId       String?
+  clientId        String?
+  amountCents     Int
+  /// Stripe's reason code, e.g. "fraudulent" or "product_not_received".
+  reason          String
+  /// Stripe's status: needs_response, under_review, won, lost, warning_*, charge_refunded.
+  status          String
+  /// The last day to send evidence to the bank.
+  dueBy           DateTime?
+  openedAt        DateTime
+  closedAt        DateTime?
+  /// Set once, when a lost dispute was counted (commission clawed back, invoice totals updated).
+  lostAppliedAt   DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([clientId])
+  @@index([status])
 }

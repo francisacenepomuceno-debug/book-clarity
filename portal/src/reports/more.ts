@@ -163,7 +163,7 @@ export async function ledger(p: Period): Promise<LedgerLine[]> {
     paidAt: i.paidAt!, client: i.client ? i.client.companyName || i.client.name : "Unknown client",
     what: i.kind === "SUBSCRIPTION" ? "Monthly package" : i.kind === "ONBOARDING" ? "Onboarding fee" : "Other invoice",
     method: methodLabel(i), billedCents: i.subtotalCents, discountCents: i.discountCents, cardFeeCents: i.cardFeeCents, taxCents: i.taxCents,
-    refundedCents: i.refundedCents, receivedCents: i.amountPaidCents - i.refundedCents,
+    refundedCents: i.refundedCents + i.disputeLostCents, receivedCents: i.amountPaidCents - i.refundedCents - i.disputeLostCents,
     stripeFeeCents: i.paidOutsideAt || i.paymentMethodType === "outside" ? 0 : i.stripeFeeCents,
   }));
   for (const b of batches) out.push({
@@ -238,11 +238,11 @@ const MONTH_MS = 30.44 * DAY;
 export async function lifetime(now: Date) {
   const [starts, invoices, clients] = await Promise.all([
     clientStarts(),
-    db.invoice.findMany({ where: { status: "paid", kind: { not: "ACE_BATCH" }, clientId: { not: null } }, select: { clientId: true, amountPaidCents: true, refundedCents: true, taxCents: true } }),
+    db.invoice.findMany({ where: { status: "paid", kind: { not: "ACE_BATCH" }, clientId: { not: null } }, select: { clientId: true, amountPaidCents: true, refundedCents: true, disputeLostCents: true, taxCents: true } }),
     db.client.findMany({ select: { id: true, companyName: true, name: true } }),
   ]);
   const paid = new Map<string, number>();
-  for (const i of invoices) add(paid, i.clientId!, i.amountPaidCents - i.refundedCents - i.taxCents);
+  for (const i of invoices) add(paid, i.clientId!, i.amountPaidCents - i.refundedCents - i.disputeLostCents - i.taxCents);
   const nameOf = new Map(clients.map((c) => [c.id, c.companyName || c.name]));
   const rows = starts.map((c) => {
     const end = c.endedAt ?? now;

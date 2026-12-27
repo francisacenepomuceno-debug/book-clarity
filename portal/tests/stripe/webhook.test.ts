@@ -27,7 +27,7 @@ describe("handleStripeEvent", () => {
   });
 
   it("stores and ignores unknown event types", async () => {
-    expect(await handleStripeEvent(event("charge.dispute.created", {}, "evt_unk"), deps())).toBe("ignored");
+    expect(await handleStripeEvent(event("customer.created", {}, "evt_unk"), deps())).toBe("ignored");
     expect(await db.stripeEvent.findUnique({ where: { id: "evt_unk" } })).not.toBeNull();
   });
 

@@ -43,13 +43,27 @@ export async function getPaymentMethodFunding(pmId: string, stripe: Stripe = get
   return pm.type === "card" ? pm.card?.funding ?? "unknown" : pm.type;
 }
 
-/** The invoice a charge paid, via the invoice payment that references its payment intent. */
-export async function getInvoiceIdForCharge(charge: Stripe.Charge, stripe: Stripe = getStripe()): Promise<string | null> {
-  const pi = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
-  if (!pi) return null;
+/** The Stripe invoice a payment intent paid, via the invoice payment that references it (null if none). */
+async function invoiceIdForPaymentIntent(pi: string, stripe: Stripe): Promise<string | null> {
   const res = await stripe.invoicePayments.list({ payment: { type: "payment_intent", payment_intent: pi }, limit: 1 });
   const inv = res.data[0]?.invoice;
   return typeof inv === "string" ? inv : inv?.id ?? null;
+}
+
+/** The invoice a charge paid, via the invoice payment that references its payment intent. */
+export async function getInvoiceIdForCharge(charge: Stripe.Charge, stripe: Stripe = getStripe()): Promise<string | null> {
+  const pi = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
+  return pi ? invoiceIdForPaymentIntent(pi, stripe) : null;
+}
+
+/** The invoice a disputed payment was for. A dispute names its payment intent; if not, its charge is looked up. */
+export async function getInvoiceIdForDispute(dispute: Stripe.Dispute, stripe: Stripe = getStripe()): Promise<string | null> {
+  let pi = typeof dispute.payment_intent === "string" ? dispute.payment_intent : dispute.payment_intent?.id;
+  if (!pi && dispute.charge) {
+    const charge = typeof dispute.charge === "string" ? await stripe.charges.retrieve(dispute.charge) : dispute.charge;
+    pi = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
+  }
+  return pi ? invoiceIdForPaymentIntent(pi, stripe) : null;
 }
 
 export function defaultWebhookDeps(over: Partial<WebhookDeps> = {}): WebhookDeps {
@@ -68,6 +82,7 @@ export function defaultWebhookDeps(over: Partial<WebhookDeps> = {}): WebhookDeps
       if (row) await issueReceipt(row.id, { stripeInvoice: inv, paid, feeRefunded: fee === "refunded", sendEmail: true });
     },
     getInvoiceIdForCharge: (charge) => getInvoiceIdForCharge(charge),
+    getInvoiceIdForDispute: (dispute) => getInvoiceIdForDispute(dispute),
     getInvoiceIdForPaymentIntent: async (pi) => {
       const res = await getStripe().invoicePayments.list({ payment: { type: "payment_intent", payment_intent: pi }, limit: 1 });
       const inv = res.data[0]?.invoice;
