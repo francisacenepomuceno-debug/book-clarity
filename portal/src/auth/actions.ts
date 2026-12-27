@@ -48,7 +48,7 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
     return { error: "Email or password is incorrect.", email };
   }
   await clearFailures(pairKey);
-  await setSessionCookie({ userId: user.id, twoFactorVerified: false });
+  await setSessionCookie({ userId: user.id, twoFactorVerified: false, sessionVersion: user.sessionVersion });
   await writeAudit({ actorId: user.id, action: "login_password_ok", entity: "User", entityId: user.id });
   redirect(requiresTwoFactor(user.role) ? "/login/2fa" : "/");
 }
@@ -78,7 +78,7 @@ export async function verifyTotpAction(_: FormState, form: FormData): Promise<Fo
     await writeAudit({ actorId: user.id, action: "login_2fa_failed", entity: "User", entityId: user.id });
     return { error: "That code didn't match. Try the newest code from your app, text or email." };
   }
-  await setSessionCookie({ userId: user.id, twoFactorVerified: true });
+  await setSessionCookie({ userId: user.id, twoFactorVerified: true, sessionVersion: user.sessionVersion });
   redirect("/");
 }
 

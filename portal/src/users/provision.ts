@@ -29,7 +29,8 @@ export async function provisionUser(u: NewUser, opts: { reset?: boolean; actorId
   const password = randomBytes(12).toString("base64url");
   const totp = !requiresTwoFactor(u.role) ? null : generateTotpSecret(email);
   const data = { name, role: u.role, ...(u.phone !== undefined ? { phone } : {}), passwordHash: await hashPassword(password), totpSecret: totp?.secret ?? null, totpEnabled: false, totpLastStep: null };
-  const user = await db.user.upsert({ where: { email }, update: data, create: { email, ...data } });
+  // A reset (new password, new key) also signs the person out everywhere, so a session someone already holds stops working.
+  const user = await db.user.upsert({ where: { email }, update: { ...data, sessionVersion: { increment: 1 } }, create: { email, ...data } });
   await writeAudit({ actorId: opts.actorId ?? null, action: opts.reset ? "user_reset" : "user_created", entity: "User", entityId: user.id, after: { email, role: u.role } });
   return { email, name, role: u.role, password, totpSecret: totp?.secret ?? null, otpauthUrl: totp?.otpauthUrl ?? null };
 }

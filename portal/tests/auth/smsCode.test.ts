@@ -44,7 +44,7 @@ describe("text-message sign-in code", () => {
     expect((await sendSmsCode(uid, fakeSend)).ok).toBe(true);
     expect(sent[0]).toContain("Book Clarity portal sign-in code");
     await expect(verifyTotpAction({}, form(lastCode()))).rejects.toThrow("REDIRECT:/");
-    expect(setCookie).toHaveBeenCalledWith({ userId: uid, twoFactorVerified: true });
+    expect(setCookie).toHaveBeenCalledWith({ userId: uid, twoFactorVerified: true, sessionVersion: 0 });
     expect((await db.user.findUniqueOrThrow({ where: { id: uid } })).totpEnabled).toBe(false); // the app is still not set up
     expect(await checkSmsCode(uid, lastCode())).toBe(false); // single use
   });

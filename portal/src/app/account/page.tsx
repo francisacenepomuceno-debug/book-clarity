@@ -3,6 +3,7 @@ import { ROLE_LABEL } from "@/users/roles";
 import { requiresTwoFactor } from "@/auth/permissions";
 import { requireSignedIn } from "@/users/account";
 import { PortalHeader } from "@/app/PortalHeader";
+import { signOutEverywhereAction } from "@/users/actions";
 import { DetailsForm, PasswordForm } from "./AccountForms";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,11 @@ export default async function AccountPage() {
         <section className="panel pad">
           <h3>Password</h3>
           <PasswordForm />
+        </section>
+        <section className="panel pad">
+          <h3>Sign out everywhere</h3>
+          <p className="muted">Ends every sign-in on every phone and computer, including this one. Use it if a device was lost or shared. Changing your password also signs out your other devices.</p>
+          <form action={signOutEverywhereAction}><button className="secondary">Sign out everywhere</button></form>
         </section>
         <section className="panel pad">
           <h3>Authenticator app</h3>

@@ -2,7 +2,7 @@ import type { Prisma, Role } from "@prisma/client";
 import { db } from "@/lib/db";
 import { generateTotpSecret } from "@/auth/totp";
 import { ROLES, ROLE_LABEL } from "@/users/roles";
-import { getCurrentSession } from "@/auth/current";
+import { clearSessionCookie, getCurrentSession, setSessionCookie } from "@/auth/current";
 import { hashPassword, verifyPassword } from "@/auth/password";
 import { ForbiddenError, requirePermission, requiresTwoFactor, type SessionUser } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
@@ -66,8 +66,41 @@ export async function changeOwnPassword(i: { currentPassword: string; newPasswor
   if (i.newPassword !== i.confirm) return { ok: false, error: "The two new passwords don't match." };
   const bad = await confirmPassword(me.id, i.currentPassword);
   if (bad) return { ok: false, error: bad };
-  await db.user.update({ where: { id: me.id }, data: { passwordHash: await hashPassword(i.newPassword) } });
+  // A new password signs out every other device. This one stays signed in: it is handed a fresh token.
+  const updated = await db.user.update({ where: { id: me.id }, data: { passwordHash: await hashPassword(i.newPassword), sessionVersion: { increment: 1 } }, select: { sessionVersion: true } });
+  const s = await getCurrentSession();
+  await setSessionCookie({ userId: me.id, twoFactorVerified: s?.twoFactorVerified ?? false, sessionVersion: updated.sessionVersion });
   await writeAudit({ actorId: me.id, action: "account_password_changed", entity: "User", entityId: me.id });
+  return { ok: true };
+}
+
+/** Signs you out on every device, this one included. Use it if a phone or computer was lost or shared. */
+export async function signOutEverywhere(): Promise<Result> {
+  const me = await requireSignedIn();
+  await db.user.update({ where: { id: me.id }, data: { sessionVersion: { increment: 1 } } });
+  await writeAudit({ actorId: me.id, action: "sessions_revoked_self", entity: "User", entityId: me.id });
+  await clearSessionCookie();
+  return { ok: true };
+}
+
+/**
+ * Super Admin: signs another person out on every device, without changing their password. For a lost phone or a
+ * session that may be in the wrong hands. (To lock out someone who has left, press "New password": that also signs
+ * them out, and they are never told the new one.) Not for your own account: use "Sign out everywhere" on My account.
+ */
+export async function signOutUser(userId: string): Promise<Result> {
+  let actor;
+  try {
+    actor = await requirePermission("users.manage");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false, error: "You don't have permission to do that." };
+    throw e;
+  }
+  if (userId === actor.id) return { ok: false, error: "To sign yourself out everywhere, use My account." };
+  const u = await db.user.findUnique({ where: { id: userId } });
+  if (!u) return { ok: false, error: "User not found." };
+  await db.user.update({ where: { id: u.id }, data: { sessionVersion: { increment: 1 } } });
+  await writeAudit({ actorId: actor.id, action: "sessions_revoked", entity: "User", entityId: u.id });
   return { ok: true };
 }
 
