@@ -300,6 +300,15 @@ model StripeEvent {
   processedAt DateTime?
 }
 
+/// One failed sign-in, for rate limiting. Several rows share a time but differ by key (email+place, place, email). Old rows are pruned.
+model LoginAttempt {
+  id  String   @id @default(cuid())
+  key String
+  at  DateTime @default(now())
+
+  @@index([key, at])
+}
+
 model AuditLog {
   id       String   @id @default(cuid())
   actorId  String?

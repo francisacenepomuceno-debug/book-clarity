@@ -8,6 +8,7 @@ import { checkSmsCode, sendLoginCode } from "@/auth/smsCode";
 import { clearSessionCookie, getCurrentSession, setSessionCookie } from "@/auth/current";
 import { requiresTwoFactor } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
+import { clearFailures, clientIp, isLimited, recordFailure } from "@/auth/rateLimit";
 
 export type FormState = { error?: string; email?: string };
 
@@ -23,17 +24,30 @@ async function recentFailures(action: string, entityId: string): Promise<number>
   });
 }
 
+// Password sign-in limits, per 15 minutes. The per-person-and-place limit is the tight one, so a stranger typing wrong
+// passwords for someone's email from their own connection locks out only themselves, not that person. The wider
+// limits stop one connection trying many emails, and many connections hammering one email.
+const IP_MAX_FAILURES = 20;
+const EMAIL_MAX_FAILURES = 30;
+
 export async function loginAction(_: FormState, form: FormData): Promise<FormState> {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const password = String(form.get("password") ?? "");
-  if ((await recentFailures("login_password_failed", email)) >= MAX_FAILURES) return { error: LOCKED, email };
+  const ip = await clientIp();
+  const who = email.slice(0, 254);
+  const pairKey = `login:${who}|${ip ?? "unknown"}`;
+  const limits = [{ key: pairKey, max: MAX_FAILURES }, { key: `login-email:${who}`, max: EMAIL_MAX_FAILURES }, ...(ip ? [{ key: `login-ip:${ip}`, max: IP_MAX_FAILURES }] : [])];
+  // A blocked attempt is refused before anything is written, so hammering the page cannot fill the audit log.
+  if (await isLimited(limits)) return { error: LOCKED, email };
 
   const user = await db.user.findUnique({ where: { email } });
   const ok = await verifyPassword(password, user?.passwordHash ?? (await DUMMY_HASH));
   if (!user?.passwordHash || !ok) {
+    await recordFailure(limits.map((l) => l.key));
     await writeAudit({ actorId: user?.id ?? null, action: "login_password_failed", entity: "Login", entityId: email });
     return { error: "Email or password is incorrect.", email };
   }
+  await clearFailures(pairKey);
   await setSessionCookie({ userId: user.id, twoFactorVerified: false });
   await writeAudit({ actorId: user.id, action: "login_password_ok", entity: "User", entityId: user.id });
   redirect(requiresTwoFactor(user.role) ? "/login/2fa" : "/");
