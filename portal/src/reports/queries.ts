@@ -39,7 +39,7 @@ export async function revenue(p: Period): Promise<Revenue> {
     t.cardFeesCents += i.cardFeeCents;
     t.onboardingCents += i.onboardingCents;
     t.taxCents += i.taxCents;
-    t.refundsCents -= i.refundedCents;
+    t.refundsCents -= i.refundedCents + i.disputeLostCents;
     if (i.kind === "SUBSCRIPTION") {
       t.packagesCents += rest;
       add(pkgs, (i.stripeSubscriptionId ? subPackage.get(i.stripeSubscriptionId) : null) ?? i.client?.package?.name ?? "Package not set", rest - i.refundedPackageCents);

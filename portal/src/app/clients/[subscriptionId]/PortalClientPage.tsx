@@ -14,6 +14,7 @@ import { ImportedIntakeSection, OnboardingSection } from "./OnboardingSection";
 import { QuickbooksInviteSection } from "./QuickbooksInviteSection";
 import { MergeSection } from "./MergeSection";
 import { SuspensionSection } from "./SuspensionSection";
+import { DisputeSection } from "./DisputeSection";
 import { PauseSection } from "./PauseSection";
 import { ContactDetailsForm } from "./ContactSection";
 import { canEditDetails } from "@/clients/details";
@@ -75,6 +76,7 @@ export async function PortalClientPage({ clientId, viewer }: { clientId: string;
           </section>
         )}
         <SuspensionSection clientId={client.id} role={viewer.role} />
+        <DisputeSection clientId={client.id} role={viewer.role} />
         <PauseSection clientId={client.id} role={viewer.role} />
         {can(viewer.role, "onboarding.confirm") && <QuickbooksInviteSection clientId={client.id} />}
         <OnboardingSection clientId={client.id} role={viewer.role} />

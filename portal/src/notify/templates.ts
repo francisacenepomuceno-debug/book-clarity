@@ -137,6 +137,28 @@ export const templates = {
     };
   },
 
+  disputeAlert(i: { outcome: "opened" | "won" | "lost"; clientName: string | null; amount: string; reasonText: string; respondBy: string | null; stripeUrl: string; clientUrl: string | null; commissionNote: string | null }): Message {
+    const who = i.clientName ? `<strong>${esc(i.clientName)}</strong>` : "a client";
+    const subject =
+      i.outcome === "opened" ? `Chargeback: ${i.clientName ?? "a client"} disputed ${i.amount}`
+      : i.outcome === "won" ? `Chargeback won: ${i.amount} came back`
+      : `Chargeback lost: ${i.amount} was taken`;
+    const lead =
+      i.outcome === "opened" ? `${who} disputed a payment of <strong>${esc(i.amount)}</strong> with their bank: ${esc(i.reasonText)}. Stripe has already taken the money back out of the account while the bank decides.`
+      : i.outcome === "won" ? `The bank ruled for us on the <strong>${esc(i.amount)}</strong> dispute from ${who}. The money is returned to the account.`
+      : `The bank ruled against us on the <strong>${esc(i.amount)}</strong> dispute from ${who}. The money is not coming back.`;
+    const paras = [lead];
+    if (i.respondBy) paras.push(`Send your evidence in Stripe by <strong>${esc(i.respondBy)}</strong>. After that date the dispute is lost by default.`);
+    if (i.commissionNote) paras.push(esc(i.commissionNote));
+    if (i.outcome === "opened") paras.push(`Commission is not held while a dispute is open; it is only taken back if the dispute is lost.`);
+    if (i.clientUrl) paras.push(`<a href="${esc(i.clientUrl)}">Open the client in the portal</a>`);
+    return {
+      subject,
+      html: html(paras, { label: "Open the dispute in Stripe", url: i.stripeUrl }),
+      sms: sms(`Book Clarity portal: chargeback ${i.outcome} (${i.amount}${i.clientName ? `, ${i.clientName}` : ""}). Check Stripe > Disputes.`),
+    };
+  },
+
   ownerAtRisk(i: { clientName: string; amount: string; since: string; clientUrl: string }): Message {
     return {
       subject: `At risk: ${i.clientName} has been past due for 21 days`,
