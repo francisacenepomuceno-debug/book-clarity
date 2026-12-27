@@ -26,6 +26,9 @@ export function OnboardingSettingsForm(p: { settings: OnboardingSettings; owners
       <label>Email clients send their QuickBooks accountant invite to (the email of Book Clarity's own QuickBooks Online account; clients are asked to invite this address as their accountant; empty = no QuickBooks invite email)
         <input name="quickbooksInviteEmail" type="email" defaultValue={p.settings.quickbooksInviteEmail} placeholder="accounting@book-clarity.com" />
       </label>
+      <label>Email for Stripe webhook alerts (when Stripe's payment news stops reaching the portal; leave empty to email every Owner and the Super Admin)
+        <input name="alertEmail" type="email" defaultValue={p.settings.alertEmail} placeholder="info@book-clarity.com" />
+      </label>
       <label>Company mailing address (printed at the bottom of every bulk lead email with an unsubscribe link; bulk lead email stays off until this is set)
         <input name="mailingAddress" defaultValue={p.settings.mailingAddress} placeholder="Street, City, State ZIP" />
       </label>
