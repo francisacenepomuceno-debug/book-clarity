@@ -11,6 +11,8 @@ export async function getCurrentSession(): Promise<CurrentSession> {
   if (!claims) return null;
   const u = await db.user.findUnique({ where: { id: claims.userId } });
   if (!u) return null;
+  // Signed out everywhere (password changed or reset, or someone pressed Sign out): older tokens stop working at once.
+  if (claims.sessionVersion !== u.sessionVersion) return null;
   return {
     user: { id: u.id, email: u.email, name: u.name, role: u.role, totpEnabled: u.totpEnabled },
     twoFactorVerified: claims.twoFactorVerified,

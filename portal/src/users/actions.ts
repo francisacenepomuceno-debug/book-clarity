@@ -4,7 +4,8 @@ import type { Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { db } from "@/lib/db";
-import { changeOwnPassword, changeUserRole, setUserPhone, showAuthenticatorSetup, updateOwnDetails } from "@/users/account";
+import { redirect } from "next/navigation";
+import { changeOwnPassword, changeUserRole, setUserPhone, showAuthenticatorSetup, signOutEverywhere, signOutUser, updateOwnDetails } from "@/users/account";
 import { resendInvite } from "@/users/invite";
 import { bootstrapSuperAdmin, provisionUser, type Provisioned } from "@/users/provision";
 
@@ -112,4 +113,15 @@ export async function changeRoleAction(_: AccountState, form: FormData): Promise
   if (!r.ok) return { error: r.error };
   revalidatePath("/settings/users");
   return { ok: true };
+}
+
+/** My account → Sign out everywhere: ends every session including this one, then shows the sign-in page. */
+export async function signOutEverywhereAction(): Promise<void> {
+  await signOutEverywhere();
+  redirect("/login");
+}
+
+export async function signOutUserAction(_: AccountState, form: FormData): Promise<AccountState> {
+  const r = await signOutUser(f(form, "userId"));
+  return r.ok ? { ok: true } : { error: r.error };
 }

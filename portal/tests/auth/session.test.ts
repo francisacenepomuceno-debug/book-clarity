@@ -13,8 +13,8 @@ describe("password", () => {
 
 describe("session token", () => {
   it("round-trips and rejects tampering", async () => {
-    const t = await signSession({ userId: "u1", twoFactorVerified: false });
-    expect(await verifySession(t)).toEqual({ userId: "u1", twoFactorVerified: false });
+    const t = await signSession({ userId: "u1", twoFactorVerified: false, sessionVersion: 3 });
+    expect(await verifySession(t)).toEqual({ userId: "u1", twoFactorVerified: false, sessionVersion: 3 });
     expect(await verifySession(t.slice(0, -2) + "xx")).toBeNull();
     expect(await verifySession("garbage")).toBeNull();
   });

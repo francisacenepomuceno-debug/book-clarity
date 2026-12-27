@@ -57,6 +57,8 @@ model User {
   totpLastStep Int?
   /// Mobile number (E.164) for text-message sign-in codes. Set by the Super Admin, or by the person once signed in.
   phone        String?
+  /// Bumped to sign this person out everywhere: every session token carries the number it was issued under.
+  sessionVersion Int    @default(0)
   createdAt    DateTime @default(now())
   loginCodes   LoginCode[]
 }

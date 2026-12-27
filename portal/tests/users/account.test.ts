@@ -6,7 +6,12 @@ import { provisionUser } from "@/users/provision";
 import { resetDb } from "../helpers/db";
 
 const sessionRef: { current: unknown } = { current: null };
-vi.mock("@/auth/current", () => ({ getCurrentSession: async () => sessionRef.current }));
+const cookie = vi.hoisted(() => ({ set: [] as unknown[], cleared: 0 }));
+vi.mock("@/auth/current", () => ({
+  getCurrentSession: async () => sessionRef.current,
+  setSessionCookie: async (c: unknown) => { cookie.set.push(c); },
+  clearSessionCookie: async () => { cookie.cleared++; },
+}));
 vi.mock("next/navigation", () => ({ redirect: (u: string) => { throw new Error(`REDIRECT:${u}`); } }));
 const as = (u: { id: string; email: string; name: string; role: string }, verified = true) => (sessionRef.current = { user: { ...u, totpEnabled: true }, twoFactorVerified: verified });
 

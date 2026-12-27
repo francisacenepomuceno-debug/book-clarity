@@ -5,6 +5,7 @@ import { fmtDate } from "@/lib/format";
 import { PortalHeader } from "@/app/PortalHeader";
 import { NewUserForm } from "./NewUserForm";
 import { ResetUserButton } from "./ResetUserButton";
+import { SignOutUserButton } from "./SignOutUserButton";
 import { ResendInviteButton } from "./ResendInviteButton";
 import { PhoneForm } from "./PhoneForm";
 import { ChangeRoleForm } from "./ChangeRoleForm";
@@ -42,7 +43,7 @@ export default async function UsersPage() {
                   <td>{!requiresTwoFactor(u.role) ? "not needed" : u.totpEnabled ? "in use" : "not used yet"}</td>
                   <td>{!requiresTwoFactor(u.role) ? "not needed" : <PhoneForm userId={u.id} phone={u.phone ?? ""} />}</td>
                   <td>{fmtDate(u.createdAt)}</td>
-                  <td>{u.id !== viewer.id && <ResendInviteButton userId={u.id} name={u.name} loginUrl={loginUrl} />}{u.id !== viewer.id && <ResetUserButton userId={u.id} name={u.name} loginUrl={loginUrl} />}{requiresTwoFactor(u.role) && !u.totpEnabled && u.id !== viewer.id && <ShowSetupButton userId={u.id} />}</td>
+                  <td>{u.id !== viewer.id && <ResendInviteButton userId={u.id} name={u.name} loginUrl={loginUrl} />}{u.id !== viewer.id && <SignOutUserButton userId={u.id} name={u.name} />}{u.id !== viewer.id && <ResetUserButton userId={u.id} name={u.name} loginUrl={loginUrl} />}{requiresTwoFactor(u.role) && !u.totpEnabled && u.id !== viewer.id && <ShowSetupButton userId={u.id} />}</td>
                 </tr>
               ))}
             </tbody>
