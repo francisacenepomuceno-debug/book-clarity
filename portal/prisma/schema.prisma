@@ -761,6 +761,8 @@ model Lead {
   nextFollowUpOn    DateTime?
   ghlContactId      String?
   nurtureEnrolledAt DateTime?
+  /// Set when the lead used the unsubscribe link in a bulk email: no more bulk email to them.
+  unsubscribedAt    DateTime?
   committedAt       DateTime?
   stageChangedAt    DateTime        @default(now())
   /// Who earns commission if this becomes a client: [{ executiveId, ratePercent }].
