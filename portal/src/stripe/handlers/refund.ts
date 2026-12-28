@@ -22,7 +22,9 @@ export async function onChargeRefunded(charge: Stripe.Charge, deps: WebhookDeps)
   const inv = await db.invoice.findUnique({ where: { stripeInvoiceId } });
   if (!inv) return;
 
-  const refunds = charge.refunds?.data ?? [];
+  // Stripe's event leaves the refund list off (API versions since 2022-11-15), so ask Stripe for it; without it nothing
+  // would be recorded and the commission would never be taken back.
+  const refunds = charge.refunds?.data ?? (await deps.listRefunds?.(charge)) ?? [];
   const fresh = refunds.filter((r) => !inv.seenRefundIds.includes(r.id));
   // Share is measured against the package paid before any refunds.
   const pkg = packagePaidCents({ ...inv, refundedPackageCents: 0 });
