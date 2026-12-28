@@ -1,4 +1,4 @@
-import { verifyLink } from "@/lib/links";
+import { verifyLink, linkExpired, EXPIRED_LINK_MESSAGE } from "@/lib/links";
 import { db } from "@/lib/db";
 import { fmtDate } from "@/lib/format";
 import { formatUsd } from "@/lib/money";
@@ -16,7 +16,7 @@ export default async function ContinuationAgreementPage({ params }: { params: Pr
   const { token } = await params;
   const clientId = verifyLink("ace-continue", token);
   const client = clientId ? await db.client.findUnique({ where: { id: clientId } }) : null;
-  if (!client || client.type !== "ACE") return <Message>This link isn&apos;t valid. Please use the link Book Clarity sent you.</Message>;
+  if (!client || client.type !== "ACE") return <Message>{clientId === null && linkExpired("ace-continue", token) ? EXPIRED_LINK_MESSAGE : "This link isn't valid. Please use the link Book Clarity sent you."}</Message>;
   if (client.stripeSubscriptionId) return <Message>You&apos;re all set: your autopay with Book Clarity is already in place. Thank you!</Message>;
   if (client.continuationDecision !== "CONTINUING" || client.endedAt) return <Message>This link is no longer active. If you&apos;d like to continue with Book Clarity, please contact us.</Message>;
   const offer = await continuationOffer(client.id);

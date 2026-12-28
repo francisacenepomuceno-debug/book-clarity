@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import { signLink, verifyLink } from "@/lib/links";
+import { signLink, verifyLink, linkExpired, EXPIRED_LINK_MESSAGE } from "@/lib/links";
 import { db } from "@/lib/db";
 import { getStripe } from "@/stripe/client";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
@@ -94,6 +94,7 @@ export async function answerContinuation(
   now: Date = new Date(),
 ): Promise<{ url?: string; message?: string; error?: string }> {
   const clientId = verifyLink("ace-continue", token);
+  if (!clientId && linkExpired("ace-continue", token)) return { error: EXPIRED_LINK_MESSAGE };
   const client = clientId ? await db.client.findUnique({ where: { id: clientId } }) : null;
   if (!client || client.type !== "ACE" || !client.aceSlotId) return { error: "This link isn't valid. Please use the link Book Clarity sent you." };
   const beforeEnd = client.acePrepaidUntil !== null && now <= client.acePrepaidUntil;
@@ -127,6 +128,7 @@ export async function answerContinuation(
 /** Public: the client opened their link. Returns a fresh Stripe setup page, or why the link no longer works. */
 export async function startSetupFromToken(token: string, baseUrl: string): Promise<{ url: string } | { error: string }> {
   const clientId = verifyLink("ace-continue", token);
+  if (!clientId && linkExpired("ace-continue", token)) return { error: EXPIRED_LINK_MESSAGE };
   if (!clientId) return { error: "This link isn't valid. Please use the link Book Clarity sent you." };
   const client = await db.client.findUnique({ where: { id: clientId } });
   if (!client || client.continuationDecision !== "CONTINUING" || client.endedAt || client.stripeSubscriptionId || !client.stripeCustomerId) {

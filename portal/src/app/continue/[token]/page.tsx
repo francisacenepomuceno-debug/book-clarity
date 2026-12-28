@@ -1,4 +1,4 @@
-import { verifyLink } from "@/lib/links";
+import { verifyLink, linkExpired, EXPIRED_LINK_MESSAGE } from "@/lib/links";
 import { db } from "@/lib/db";
 import { fmtDate } from "@/lib/format";
 
@@ -12,7 +12,7 @@ export default async function ContinuePage({ params }: { params: Promise<{ token
   if (!client || client.type !== "ACE") {
     return (
       <main className="auth">
-        <div className="card"><h1>Book Clarity</h1><p>This link isn't valid. Please use the link Book Clarity sent you.</p></div>
+        <div className="card"><h1>Book Clarity</h1><p>{clientId === null && linkExpired("ace-continue", token) ? EXPIRED_LINK_MESSAGE : "This link isn't valid. Please use the link Book Clarity sent you."}</p></div>
       </main>
     );
   }
