@@ -137,6 +137,21 @@ export const templates = {
     };
   },
 
+  cronAlert(i: { problems: string[]; url: string }): Message {
+    return {
+      subject: "Action needed: scheduled jobs in the portal have stopped or keep failing",
+      html: html(
+        [
+          `The portal runs a few jobs on a schedule (meeting bookings, the Stripe check and sync, and the daily reminders). Just now it found:`,
+          `<ul style="margin:0 0 4px;padding-left:20px">${i.problems.map((p) => `<li style="margin:0 0 6px">${esc(p)}</li>`).join("")}</ul>`,
+          `Until this is fixed, reminders, payment follow-ups and meeting bookings can stop going out. Open the project in Vercel, go to Settings, then Cron Jobs (and Logs) to see what happened, and press Run on a job to try it again.`,
+        ],
+        { label: "Open Vercel", url: i.url },
+      ),
+      sms: sms(`Book Clarity portal alert: ${i.problems.length} scheduled job problem(s). Check Vercel > Cron Jobs.`),
+    };
+  },
+
   disputeAlert(i: { outcome: "opened" | "won" | "lost"; clientName: string | null; amount: string; reasonText: string; respondBy: string | null; stripeUrl: string; clientUrl: string | null; commissionNote: string | null }): Message {
     const who = i.clientName ? `<strong>${esc(i.clientName)}</strong>` : "a client";
     const subject =
