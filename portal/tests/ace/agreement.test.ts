@@ -10,7 +10,7 @@ const sessionRef: { current: unknown } = { current: null };
 vi.mock("@/auth/current", () => ({ getCurrentSession: async () => sessionRef.current }));
 vi.mock("next/navigation", () => ({ redirect: (u: string) => { throw new Error(`REDIRECT:${u}`); } }));
 const OWNER = { user: { id: "o", email: "o@x.co", name: "Olivia Owner", role: "OWNER", totpEnabled: true }, twoFactorVerified: true };
-const ADMIN = { user: { id: "a", email: "a@x.co", name: "A", role: "ADMIN", totpEnabled: false }, twoFactorVerified: false };
+const ADMIN = { user: { id: "a", email: "a@x.co", name: "A", role: "ADMIN", totpEnabled: false }, twoFactorVerified: true };
 
 const fake = {
   customers: { create: vi.fn(async () => ({ id: "cus_new" })), update: vi.fn(async () => ({})) },

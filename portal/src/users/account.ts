@@ -1,4 +1,4 @@
-import type { Prisma, Role } from "@prisma/client";
+import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
 import { generateTotpSecret } from "@/auth/totp";
 import { ROLES, ROLE_LABEL } from "@/users/roles";
@@ -119,11 +119,16 @@ export async function showAuthenticatorSetup(userId: string): Promise<Result<{ e
   }
   const u = await db.user.findUnique({ where: { id: userId } });
   if (!u) return { ok: false, error: "User not found." };
-  if (!u.totpSecret) return { ok: false, error: `${u.name} doesn't use an authenticator.` };
   if (u.totpEnabled) return { ok: false, error: `${u.name} is already using their authenticator. Use "New password" to start over.` };
+  // People added before every role needed a second step have no key yet: make one now (not in use until they enter a code).
+  let secret = u.totpSecret;
+  if (!secret) {
+    secret = generateTotpSecret(u.email).secret;
+    await db.user.update({ where: { id: u.id }, data: { totpSecret: secret, totpEnabled: false, totpLastStep: null } });
+  }
   const { authenticator } = await import("otplib");
   await writeAudit({ actorId: actor.id, action: "authenticator_setup_shown", entity: "User", entityId: u.id });
-  return { ok: true, email: u.email, name: u.name, totpSecret: u.totpSecret, otpauthUrl: authenticator.keyuri(u.email, "Book Clarity Portal", u.totpSecret) };
+  return { ok: true, email: u.email, name: u.name, totpSecret: secret, otpauthUrl: authenticator.keyuri(u.email, "Book Clarity Portal", secret) };
 }
 
 /** Super Admin: saves (or clears) the mobile number a person's sign-in codes are texted to. */
@@ -146,8 +151,8 @@ export async function setUserPhone(userId: string, raw: string): Promise<Result<
 
 /**
  * Super Admin: changes a user's type. Not your own (so the last person who can fix things can't lock themselves
- * out) and never the last Super Admin. Moving someone up to Owner or Super Admin gives them an authenticator key to
- * set up ("Show authenticator"); moving them down to Admin or Viewer drops it. Takes effect on their next click.
+ * out) and never the last Super Admin. Their authenticator and sign-in method stay as they are. Takes effect on their
+ * next click.
  */
 export async function changeUserRole(userId: string, role: Role): Promise<Result<{ role: Role }>> {
   let actor;
@@ -165,16 +170,7 @@ export async function changeUserRole(userId: string, role: Role): Promise<Result
   if (u.role === "SUPER_ADMIN" && (await db.user.count({ where: { role: "SUPER_ADMIN" } })) <= 1) {
     return { ok: false, error: "There must always be one Super Admin." };
   }
-  const wasStrong = requiresTwoFactor(u.role);
-  const isStrong = requiresTwoFactor(role);
-  let totp: Prisma.UserUpdateInput = {};
-  if (isStrong && !wasStrong) {
-    const t = generateTotpSecret(u.email);
-    totp = { totpSecret: t.secret, totpEnabled: false, totpLastStep: null };
-  } else if (!isStrong && wasStrong) {
-    totp = { totpSecret: null, totpEnabled: false, totpLastStep: null };
-  }
-  await db.user.update({ where: { id: u.id }, data: { role, ...totp } });
+  await db.user.update({ where: { id: u.id }, data: { role } });
   await writeAudit({ actorId: actor.id, action: "user_role_changed", entity: "User", entityId: u.id, before: { role: u.role }, after: { role } });
   return { ok: true, role };
 }

@@ -39,7 +39,8 @@ describe("requirePermission", () => {
   it("treats an Owner without 2FA as not fully signed in", async () => {
     await expect(requirePermission("clients.view", async () => user("OWNER", false))).rejects.toThrow("REDIRECT:/login/2fa");
   });
-  it("does not require 2FA for Admins", async () => {
-    await expect(requirePermission("clients.view", async () => user("ADMIN", false))).resolves.toMatchObject({ role: "ADMIN" });
+  it("requires the second step for Admins too, and lets them in once it's done", async () => {
+    await expect(requirePermission("clients.view", async () => user("ADMIN", false))).rejects.toThrow("REDIRECT:/login/2fa");
+    await expect(requirePermission("clients.view", async () => user("ADMIN", true))).resolves.toMatchObject({ role: "ADMIN" });
   });
 });

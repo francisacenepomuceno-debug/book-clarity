@@ -77,7 +77,7 @@ describe("why a paid bill earned no commission", () => {
     expect((await db.invoice.findUniqueOrThrow({ where: { id: hist.id } })).backfilled).toBe(true);
     expect(await db.commissionEntry.count()).toBe(0);
 
-    sessionRef.current = { user: { id: "a", email: "a@x.co", name: "A", role: "ADMIN", totpEnabled: false }, twoFactorVerified: false };
+    sessionRef.current = { user: { id: "a", email: "a@x.co", name: "A", role: "ADMIN", totpEnabled: false }, twoFactorVerified: true };
     expect((await countPaymentForCommission(hist.id)).ok).toBe(false);
   });
 });

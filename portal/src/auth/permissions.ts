@@ -52,11 +52,15 @@ export class ForbiddenError extends Error {
 export type SessionUser = { id: string; email: string; name: string; role: Role; totpEnabled: boolean };
 export type CurrentSession = { user: SessionUser; twoFactorVerified: boolean } | null;
 
-export const requiresTwoFactor = (role: Role) => role === "OWNER" || role === "SUPER_ADMIN";
+/** Every role signs in with a second step (authenticator app, or a code texted or emailed to the person). */
+export const requiresTwoFactor = (_role: Role) => true;
+
+/** Owners and the Super Admin: the people who can countersign and who get staff alerts. (Not about 2FA.) */
+export const isOwnerLevel = (role: Role) => role === "OWNER" || role === "SUPER_ADMIN";
 
 /**
  * Server-side gate for every page and action. No session → /login.
- * Owner/Super Admin without a verified 2FA step → /login/2fa. Missing permission → ForbiddenError (403).
+ * Anyone without a verified 2FA step → /login/2fa. Missing permission → ForbiddenError (403).
  */
 export async function requirePermission(
   p: Permission,

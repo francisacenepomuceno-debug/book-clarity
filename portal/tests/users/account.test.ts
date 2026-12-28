@@ -81,3 +81,22 @@ describe("showing the authenticator setup again", () => {
     expect(await showAuthenticatorSetup(albert.id)).toEqual({ ok: false, error: "You don't have permission to do that." });
   });
 });
+
+describe("every role signs in with a second step", () => {
+  it("an Admin without the second step can't use the account page, and the Super Admin can make a setup key for someone added before this", async () => {
+    const admin = await db.user.create({ data: { email: "ad@x.co", name: "Ad", role: "ADMIN", passwordHash: await hashPassword("old-password-123") } });
+    as({ id: admin.id, email: admin.email, name: admin.name, role: "ADMIN" }, false);
+    await expect(updateOwnDetails({ name: "X", email: "ad@x.co", currentPassword: "" })).rejects.toThrow(/REDIRECT:\/login\/2fa/);
+
+    const sa = await db.user.create({ data: { email: "sa@x.co", name: "Sa", role: "SUPER_ADMIN" } });
+    as({ id: sa.id, email: sa.email, name: sa.name, role: "SUPER_ADMIN" });
+    const r = await showAuthenticatorSetup(admin.id); // Ad has no key yet: one is made, not yet in use
+    expect(r.ok).toBe(true);
+    const after = await db.user.findUniqueOrThrow({ where: { id: admin.id } });
+    expect(after.totpSecret).toBeTruthy();
+    expect(after.totpEnabled).toBe(false);
+    if (r.ok) expect(r.totpSecret).toBe(after.totpSecret);
+    const again = await showAuthenticatorSetup(admin.id); // showing again gives the same key
+    if (again.ok) expect(again.totpSecret).toBe(after.totpSecret);
+  });
+});

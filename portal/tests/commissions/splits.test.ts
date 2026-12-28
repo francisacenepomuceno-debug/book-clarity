@@ -9,7 +9,7 @@ vi.mock("@/auth/current", () => ({ getCurrentSession: async () => sessionRef.cur
 vi.mock("next/navigation", () => ({ redirect: (u: string) => { throw new Error(`REDIRECT:${u}`); } }));
 
 const OWNER = { user: { id: "owner1", email: "o@x.co", name: "Owner", role: "OWNER", totpEnabled: true }, twoFactorVerified: true };
-const ADMIN = { user: { id: "admin1", email: "a@x.co", name: "Alex", role: "ADMIN", totpEnabled: false }, twoFactorVerified: false };
+const ADMIN = { user: { id: "admin1", email: "a@x.co", name: "Alex", role: "ADMIN", totpEnabled: false }, twoFactorVerified: true };
 
 let clientId: string;
 let jose: string;

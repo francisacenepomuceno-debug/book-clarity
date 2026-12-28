@@ -1,6 +1,5 @@
 import { db } from "@/lib/db";
 import { ROLE_LABEL } from "@/users/roles";
-import { requiresTwoFactor } from "@/auth/permissions";
 import { requireSignedIn } from "@/users/account";
 import { PortalHeader } from "@/app/PortalHeader";
 import { signOutEverywhereAction } from "@/users/actions";
@@ -20,7 +19,7 @@ export default async function AccountPage() {
         <p className="muted">Signed in as {me.email} · {ROLE_LABEL[me.role]}</p>
         <section className="panel pad">
           <h3>My details</h3>
-          <DetailsForm name={me.name} email={me.email} phone={u.phone ?? ""} canText={requiresTwoFactor(me.role)} />
+          <DetailsForm name={me.name} email={me.email} phone={u.phone ?? ""} canText />
         </section>
         <section className="panel pad">
           <h3>Password</h3>
@@ -34,7 +33,7 @@ export default async function AccountPage() {
         <section className="panel pad">
           <h3>Authenticator app</h3>
           {!u.totpSecret ? (
-            <p className="muted">Your role doesn&apos;t need an authenticator app.</p>
+            <p className="muted">Not set up. You sign in with a code sent to your email{u.phone ? " or phone" : ""}. To use an authenticator app instead, ask the Super Admin to show your setup key.</p>
           ) : u.totpEnabled ? (
             <p className="muted">In use. Its key can&apos;t be shown again. If you lose your phone or need a new setup, ask the Super Admin to press &ldquo;New password&rdquo; next to your name.</p>
           ) : (

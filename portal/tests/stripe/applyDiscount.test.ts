@@ -80,7 +80,7 @@ describe("applyDiscount", () => {
   });
 
   it("Admin is refused and Stripe is never called", async () => {
-    sessionRef.current = { user: { id: "a1", email: "a@bc.test", name: "Alex", role: "ADMIN", totpEnabled: false }, twoFactorVerified: false };
+    sessionRef.current = { user: { id: "a1", email: "a@bc.test", name: "Alex", role: "ADMIN", totpEnabled: false }, twoFactorVerified: true };
     const r = await applyDiscount(clientId, { kind: "PERCENT", percentOff: 20, months: 3, reason: "x" });
     expect(r).toEqual({ ok: false, error: "You don't have permission to do that." });
     expect(s().coupons.create).not.toHaveBeenCalled();
