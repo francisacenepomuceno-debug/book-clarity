@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { nextStep, type OnboardingStep } from "@/domain/onboarding";
 import { aceTemplate, renderContract, sha256, waivedFeeTemplate } from "@/domain/contract";
 import { contractFor } from "@/packages/contracts";
-import { onboardingIdFromToken } from "@/onboarding/start";
+import { onboardingIdFromToken, onboardingLinkExpired } from "@/onboarding/start";
+import { EXPIRED_LINK_MESSAGE } from "@/lib/links";
 import { sendIntakeEmailIfNext } from "@/onboarding/intakeEmail";
 import { notifyOwnerIntakeSubmitted } from "@/onboarding/owner";
 import { checkIntake, getCountersigner, getOnboardingSettings, parseIntakeQuestions } from "@/settings/onboarding";
@@ -38,6 +39,7 @@ export type Loaded = { onboarding: Onboarding; client: Client; pkg: Package | nu
 /** Public: the onboarding behind a link, and the client's current step. */
 export async function loadOnboarding(token: string): Promise<Loaded | { error: string; step?: undefined }> {
   const id = onboardingIdFromToken(token);
+  if (!id && onboardingLinkExpired(token)) return { error: EXPIRED_LINK_MESSAGE };
   const o = id ? await db.onboarding.findUnique({ where: { id }, include: { client: true } }) : null;
   if (!o) return { error: BAD_LINK };
   if (o.client.endedAt) return { error: "This onboarding link is no longer active. Please contact Book Clarity." };

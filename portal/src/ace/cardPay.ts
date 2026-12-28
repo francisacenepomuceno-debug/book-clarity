@@ -5,7 +5,7 @@ import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { CARD_FEE_DESCRIPTION, decideCardFee } from "@/domain/cardFee";
 import { getFeeSettings } from "@/settings/cardFee";
 import { CARD_FEE_METADATA_KEY } from "@/stripe/lines";
-import { signLink, verifyLink } from "@/lib/links";
+import { signLink, verifyLink, linkExpired, EXPIRED_LINK_MESSAGE } from "@/lib/links";
 import { writeAudit } from "@/audit/log";
 import { getAceCustomerId, reissueAchInvoice } from "@/ace/batches";
 import type { ActionResult } from "@/billing/discounts";
@@ -30,6 +30,7 @@ export async function aceCardPayLink(batchId: string, baseUrl: string): Promise<
 /** Public: what ACE sees on the payment page — the total, and the 3% fee they'd add by paying with a credit card. */
 export async function acePayOptions(token: string): Promise<{ batchId: string; totalCents: number; creditCardFeeCents: number } | { error: string }> {
   const batchId = verifyLink(PURPOSE, token);
+  if (!batchId && linkExpired(PURPOSE, token)) return { error: EXPIRED_LINK_MESSAGE };
   const batch = batchId ? await db.aceBatch.findUnique({ where: { id: batchId } }) : null;
   if (!batch) return { error: "This link isn't valid. Please use the link Book Clarity sent you." };
   if (batch.paidAt) return { error: "This batch is already paid. Thank you!" };
@@ -59,6 +60,7 @@ export async function startAceBankPayment(token: string): Promise<{ url: string 
 /** Public: ACE opened the card link. Opens a fresh Stripe page to enter the card (nothing is charged yet). */
 export async function startAceCardCheckout(token: string, baseUrl: string): Promise<{ url: string } | { error: string }> {
   const batchId = verifyLink(PURPOSE, token);
+  if (!batchId && linkExpired(PURPOSE, token)) return { error: EXPIRED_LINK_MESSAGE };
   if (!batchId) return { error: "This link isn't valid. Please use the link Book Clarity sent you." };
   const batch = await db.aceBatch.findUnique({ where: { id: batchId } });
   if (!batch) return { error: "This link isn't valid. Please use the link Book Clarity sent you." };

@@ -1,7 +1,7 @@
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { getStripe } from "@/stripe/client";
-import { signLink, verifyLink } from "@/lib/links";
+import { signLink, verifyLink, linkExpired, EXPIRED_LINK_MESSAGE } from "@/lib/links";
 import { writeAudit } from "@/audit/log";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
@@ -24,6 +24,7 @@ export const subscriptionMethodLink = (subscriptionId: string, baseUrl: string) 
 /** Public: opens Stripe to save a new method (nothing is charged on that page). */
 export async function startSubscriptionMethodUpdate(token: string, baseUrl: string, stripe: Stripe = getStripe()): Promise<{ url: string } | { error: string }> {
   const subId = verifyLink(PURPOSE, token);
+  if (!subId && linkExpired(PURPOSE, token)) return { error: EXPIRED_LINK_MESSAGE };
   if (!subId || !isSubscriptionId(subId)) return { error: GONE };
   let sub: Stripe.Subscription;
   try {

@@ -2,7 +2,7 @@ import { assignSlot } from "@/ace/slots";
 import { db } from "@/lib/db";
 import { can, ForbiddenError, requirePermission } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
-import { signLink, verifyLink } from "@/lib/links";
+import { signLink, verifyLink, linkExpired, EXPIRED_LINK_MESSAGE } from "@/lib/links";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
 import { baseUrl } from "@/notify/payments";
@@ -15,6 +15,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const onboardingLink = (onboardingId: string, base: string = baseUrl()) => `${base}/onboard/${signLink(PURPOSE, onboardingId)}`;
 export const onboardingIdFromToken = (token: string) => verifyLink(PURPOSE, token);
+export const onboardingLinkExpired = (token: string) => linkExpired(PURPOSE, token);
 
 export type StartInput = {
   /** The contact person. */

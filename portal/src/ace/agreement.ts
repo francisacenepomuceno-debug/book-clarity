@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
 import { writeAudit } from "@/audit/log";
-import { verifyLink, signLink } from "@/lib/links";
+import { verifyLink, signLink, linkExpired, EXPIRED_LINK_MESSAGE } from "@/lib/links";
 import { aceContinuationTemplate, renderContract, sha256 } from "@/domain/contract";
 import { parseSignatureImage, signatureBytes } from "@/domain/signature";
 import { contractFor } from "@/packages/contracts";
@@ -102,6 +102,7 @@ export type SignContinuationInput = { agree: boolean; signerName: string; signat
 /** Public (client's link): the client signs the continuation agreement. Needs an Owner's or the client's "Yes" first. */
 export async function signContinuation(token: string, i: SignContinuationInput, ip: string, now: Date = new Date()): Promise<ActionResult> {
   const clientId = verifyLink("ace-continue", token);
+  if (!clientId && linkExpired("ace-continue", token)) return { ok: false, error: EXPIRED_LINK_MESSAGE };
   const client = clientId ? await db.client.findUnique({ where: { id: clientId } }) : null;
   if (!client || client.type !== "ACE") return { ok: false, error: "This link isn't valid. Please use the link Book Clarity sent you." };
   if (client.continuationDecision !== "CONTINUING" || client.endedAt || client.stripeSubscriptionId) return { ok: false, error: "This link is no longer active. If you'd like to continue with Book Clarity, please contact us." };

@@ -1,7 +1,7 @@
 import type Stripe from "stripe";
 import { db } from "@/lib/db";
 import { getStripe } from "@/stripe/client";
-import { signLink, verifyLink } from "@/lib/links";
+import { signLink, verifyLink, linkExpired, EXPIRED_LINK_MESSAGE } from "@/lib/links";
 import { writeAudit } from "@/audit/log";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
@@ -18,6 +18,7 @@ export const retryPaymentLink = (invoiceRowId: string, baseUrl: string) => `${ba
 /** Public: opens Stripe to save a new bank account or card (nothing is charged on that page). */
 export async function startRetryPayment(token: string, baseUrl: string, stripe: Stripe = getStripe()): Promise<{ url: string } | { error: string }> {
   const rowId = verifyLink(PURPOSE, token);
+  if (!rowId && linkExpired(PURPOSE, token)) return { error: EXPIRED_LINK_MESSAGE };
   const inv = rowId ? await db.invoice.findUnique({ where: { id: rowId }, include: { client: true } }) : null;
   if (!inv?.client || inv.kind !== "SUBSCRIPTION") return { error: GONE };
   if (inv.status === "paid") return { error: "This invoice has already been paid. Thank you!" };

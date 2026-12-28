@@ -7,7 +7,8 @@ import { getOnboardingSettings } from "@/settings/onboarding";
 import { sendNotice } from "@/notify/send";
 import { templates } from "@/notify/templates";
 import { baseUrl } from "@/notify/payments";
-import { onboardingLink, onboardingIdFromToken } from "@/onboarding/start";
+import { onboardingLink, onboardingIdFromToken, onboardingLinkExpired } from "@/onboarding/start";
+import { EXPIRED_LINK_MESSAGE } from "@/lib/links";
 import { completeIfReady } from "@/onboarding/finish";
 
 const DAY = 86400_000;
@@ -61,6 +62,7 @@ export async function runQuickbooksReminders(now: Date = new Date()): Promise<nu
 /** Public (client's link): "I've sent the invite". Tells the office so someone accepts it in QuickBooks. */
 export async function clientSentQuickbooksInvite(token: string, now: Date = new Date()): Promise<ActionResult> {
   const id = onboardingIdFromToken(token);
+  if (!id && onboardingLinkExpired(token)) return { ok: false, error: EXPIRED_LINK_MESSAGE };
   const o = id ? await db.onboarding.findUnique({ where: { id }, include: { client: true } }) : null;
   if (!o || o.client.endedAt) return { ok: false, error: "This link isn't valid any more. Please contact Book Clarity." };
   if (!o.callBookedAt) return { ok: false, error: "Please book your onboarding call first." };
