@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { PortalHeader } from "@/app/PortalHeader";
 import { fmtDate, } from "@/lib/format";
 import { CommissionSection } from "./CommissionSection";
+import { RefundForm } from "./RefundForm";
 import { NotesSection } from "./NotesSection";
 import { ImportedIntakeSection, OnboardingSection } from "./OnboardingSection";
 import { QuickbooksInviteSection } from "./QuickbooksInviteSection";
@@ -45,6 +46,9 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
   const r = scopeRow((await withPricing([live]))[0], viewer.role);
 
   const invoices = money ? (await getStripe().invoices.list({ subscription: subscriptionId, limit: 12 })).data : [];
+  // Super Admin and Owners get a "Refund in full" button on each paid bill; the portal's own record says what was already refunded.
+  const canRefund = money && can(viewer.role, "clients.cancel");
+  const refunded = new Map(canRefund && invoices.length ? (await db.invoice.findMany({ where: { stripeInvoiceId: { in: invoices.map((i) => i.id!) } }, select: { stripeInvoiceId: true, refundedCents: true } })).map((i) => [i.stripeInvoiceId, i.refundedCents]) : []);
   // A client can pay for several packages, each its own subscription; this page is for one of them.
   const ref = await subscriptionRef(subscriptionId);
   const client = ref?.client ?? null;
@@ -179,7 +183,7 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
             <section className="panel">
               <table>
                 <thead>
-                  <tr><th>Invoice</th><th>Period</th><th>Status</th><th className="num">Total</th><th className="num">Paid</th><th className="num">Remaining</th></tr>
+                  <tr><th>Invoice</th><th>Period</th><th>Status</th><th className="num">Total</th><th className="num">Paid</th><th className="num">Remaining</th>{canRefund && <th></th>}</tr>
                 </thead>
                 <tbody>
                   {invoices.map((inv) => (
@@ -190,9 +194,16 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
                       <td className="num">{formatUsd(inv.total)}</td>
                       <td className="num">{formatUsd(inv.amount_paid)}</td>
                       <td className="num">{inv.amount_remaining ? formatUsd(inv.amount_remaining) : "—"}</td>
+                      {canRefund && (
+                        <td>
+                          {inv.status === "paid" && inv.amount_paid > 0 && (refunded.get(inv.id) ?? 0) < inv.amount_paid
+                            ? <RefundForm invoiceId={inv.id!} amount={formatUsd(inv.amount_paid - (refunded.get(inv.id) ?? 0))} />
+                            : (refunded.get(inv.id) ?? 0) > 0 ? <span className="muted">Refunded {formatUsd(refunded.get(inv.id)!)}</span> : null}
+                        </td>
+                      )}
                     </tr>
                   ))}
-                  {invoices.length === 0 && <tr><td colSpan={6} className="muted">No invoices yet.</td></tr>}
+                  {invoices.length === 0 && <tr><td colSpan={canRefund ? 7 : 6} className="muted">No invoices yet.</td></tr>}
                 </tbody>
               </table>
             </section>
