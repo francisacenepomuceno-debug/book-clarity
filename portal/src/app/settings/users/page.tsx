@@ -10,7 +10,6 @@ import { ResendInviteButton } from "./ResendInviteButton";
 import { PhoneForm } from "./PhoneForm";
 import { ChangeRoleForm } from "./ChangeRoleForm";
 import { ROLE_LABEL } from "@/users/roles";
-import { requiresTwoFactor } from "@/auth/permissions";
 import { ShowSetupButton } from "./ShowSetupButton";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +27,7 @@ export default async function UsersPage() {
         <h2>Users</h2>
         <section className="panel pad">
           <h3>Add a user</h3>
-          <p className="muted">A temporary password (and, for Owners and Super Admins, an authenticator key) is shown once. New users are not emailed automatically: share the details privately. If someone never got theirs, press "Resend invite" next to their name to email them a fresh sign-in, or "New password" to just show one here.</p>
+          <p className="muted">A temporary password (and an authenticator key) is shown once. New users are not emailed automatically: share the details privately. If someone never got theirs, press "Resend invite" next to their name to email them a fresh sign-in, or "New password" to just show one here.</p>
           <NewUserForm loginUrl={loginUrl} />
         </section>
         <section className="panel">
@@ -40,10 +39,10 @@ export default async function UsersPage() {
                   <td>{u.name}</td>
                   <td>{u.email}</td>
                   <td>{u.id === viewer.id ? ROLE_LABEL[u.role] : <ChangeRoleForm userId={u.id} name={u.name} role={u.role} />}</td>
-                  <td>{!requiresTwoFactor(u.role) ? "not needed" : u.totpEnabled ? "in use" : "not used yet"}</td>
-                  <td>{!requiresTwoFactor(u.role) ? "not needed" : <PhoneForm userId={u.id} phone={u.phone ?? ""} />}</td>
+                  <td>{u.totpEnabled ? "in use" : u.totpSecret ? "not used yet" : "not set up"}</td>
+                  <td><PhoneForm userId={u.id} phone={u.phone ?? ""} /></td>
                   <td>{fmtDate(u.createdAt)}</td>
-                  <td>{u.id !== viewer.id && <ResendInviteButton userId={u.id} name={u.name} loginUrl={loginUrl} />}{u.id !== viewer.id && <SignOutUserButton userId={u.id} name={u.name} />}{u.id !== viewer.id && <ResetUserButton userId={u.id} name={u.name} loginUrl={loginUrl} />}{requiresTwoFactor(u.role) && !u.totpEnabled && u.id !== viewer.id && <ShowSetupButton userId={u.id} />}</td>
+                  <td>{u.id !== viewer.id && <ResendInviteButton userId={u.id} name={u.name} loginUrl={loginUrl} />}{u.id !== viewer.id && <SignOutUserButton userId={u.id} name={u.name} />}{u.id !== viewer.id && <ResetUserButton userId={u.id} name={u.name} loginUrl={loginUrl} />}{!u.totpEnabled && u.id !== viewer.id && <ShowSetupButton userId={u.id} />}</td>
                 </tr>
               ))}
             </tbody>

@@ -24,10 +24,10 @@ describe("provisionUser", () => {
     expect(r.otpauthUrl).toContain("otpauth://totp/");
     expect(authenticator.check(authenticator.generate(r.totpSecret!), u.totpSecret!)).toBe(true);
   });
-  it("Admins get a password and no authenticator", async () => {
+  it("Admins get a password and an authenticator key, like everyone else", async () => {
     const r = await provisionUser({ email: "alex@bookclarity.com", name: "Alex", role: "ADMIN" });
-    expect(r.totpSecret).toBeNull();
-    expect((await db.user.findUniqueOrThrow({ where: { email: "alex@bookclarity.com" } })).totpSecret).toBeNull();
+    expect(r.totpSecret).toBeTruthy();
+    expect((await db.user.findUniqueOrThrow({ where: { email: "alex@bookclarity.com" } })).totpSecret).toBe(r.totpSecret);
   });
   it("rejects a bad email or blank name", async () => {
     await expect(provisionUser({ email: "nope", name: "X", role: "ADMIN" })).rejects.toThrow(/email/i);

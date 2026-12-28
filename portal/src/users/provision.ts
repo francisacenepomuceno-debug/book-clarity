@@ -1,5 +1,4 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { requiresTwoFactor } from "@/auth/permissions";
 import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
 import { hashPassword } from "@/auth/password";
@@ -11,7 +10,7 @@ export type NewUser = { email: string; name: string; role: Role; /** Mobile numb
 export type Provisioned = { email: string; name: string; role: Role; password: string; totpSecret: string | null; otpauthUrl: string | null };
 
 /**
- * Creates a user with a random temporary password. Owners and Super Admins also get an authenticator key.
+ * Creates a user with a random temporary password. Everyone also gets an authenticator key (every role signs in with a second step).
  * The password and key are returned once and are not stored readably. `reset` overwrites an existing user.
  */
 export async function provisionUser(u: NewUser, opts: { reset?: boolean; actorId?: string | null } = {}): Promise<Provisioned> {
@@ -27,7 +26,7 @@ export async function provisionUser(u: NewUser, opts: { reset?: boolean; actorId
     throw new Error(`A user with ${email} already exists.`);
   }
   const password = randomBytes(12).toString("base64url");
-  const totp = !requiresTwoFactor(u.role) ? null : generateTotpSecret(email);
+  const totp = generateTotpSecret(email);
   const data = { name, role: u.role, ...(u.phone !== undefined ? { phone } : {}), passwordHash: await hashPassword(password), totpSecret: totp?.secret ?? null, totpEnabled: false, totpLastStep: null };
   // A reset (new password, new key) also signs the person out everywhere, so a session someone already holds stops working.
   const user = await db.user.upsert({ where: { email }, update: { ...data, sessionVersion: { increment: 1 } }, create: { email, ...data } });

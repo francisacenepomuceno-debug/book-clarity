@@ -26,10 +26,10 @@ describe("Viewer user type", () => {
   it("Admins can still manage onboarding; Owners and the Super Admin too", () => {
     for (const r of ["ADMIN", "OWNER", "SUPER_ADMIN"] as const) expect(can(r, "onboarding.manage")).toBe(true);
   });
-  it("signs in with a password only, like an Admin", async () => {
-    expect(requiresTwoFactor("VIEWER")).toBe(false);
+  it("needs the second sign-in step, like every other role", async () => {
+    for (const r of ["VIEWER", "ADMIN", "OWNER", "SUPER_ADMIN"] as const) expect(requiresTwoFactor(r)).toBe(true);
     const r = await provisionUser({ email: "v@x.co", name: "Vee", role: "VIEWER" });
-    expect(r.totpSecret).toBeNull();
+    expect(r.totpSecret).toBeTruthy();
   });
 });
 
@@ -45,16 +45,12 @@ describe("changing a user's type", () => {
     expect((await db.auditLog.findFirstOrThrow({ where: { action: "user_role_changed" } })).after).toMatchObject({ role: "VIEWER" });
     expect((await changeUserRole(id, "VIEWER")).ok).toBe(false);
   });
-  it("moving up to Owner gives an authenticator key to set up; moving down drops it", async () => {
+  it("moving between types keeps their authenticator", async () => {
     await provisionUser({ email: "a@x.co", name: "Al", role: "ADMIN" });
-    const id = (await db.user.findUniqueOrThrow({ where: { email: "a@x.co" } })).id;
-    await changeUserRole(id, "OWNER");
-    let u = await db.user.findUniqueOrThrow({ where: { id } });
-    expect(u.totpSecret).toBeTruthy();
-    expect(u.totpEnabled).toBe(false);
-    await changeUserRole(id, "VIEWER");
-    u = await db.user.findUniqueOrThrow({ where: { id } });
-    expect(u.totpSecret).toBeNull();
+    const before = await db.user.findUniqueOrThrow({ where: { email: "a@x.co" } });
+    await changeUserRole(before.id, "OWNER");
+    await changeUserRole(before.id, "VIEWER");
+    expect((await db.user.findUniqueOrThrow({ where: { id: before.id } })).totpSecret).toBe(before.totpSecret);
   });
   it("Owner to Super Admin keeps their authenticator", async () => {
     await provisionUser({ email: "o@x.co", name: "Jo", role: "OWNER" });

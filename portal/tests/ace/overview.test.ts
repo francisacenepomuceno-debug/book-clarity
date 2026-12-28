@@ -7,7 +7,7 @@ const sessionRef: { current: unknown } = { current: null };
 vi.mock("@/auth/current", () => ({ getCurrentSession: async () => sessionRef.current }));
 vi.mock("next/navigation", () => ({ redirect: (u: string) => { throw new Error(`REDIRECT:${u}`); } }));
 const OWNER = { user: { id: "o", email: "o@x.co", name: "O", role: "OWNER", totpEnabled: true }, twoFactorVerified: true };
-const ADMIN = { user: { id: "a", email: "a@x.co", name: "A", role: "ADMIN", totpEnabled: false }, twoFactorVerified: false };
+const ADMIN = { user: { id: "a", email: "a@x.co", name: "A", role: "ADMIN", totpEnabled: false }, twoFactorVerified: true };
 
 let essentials: string;
 let growth: string;
