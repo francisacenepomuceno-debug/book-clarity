@@ -4,6 +4,7 @@ import { runWebhookHealth } from "@/stripe/webhookHealth";
 import { syncOpenInvoices } from "@/billing/invoiceSync";
 import { syncSubscriptionsAndCustomers } from "@/stripe/accountSync";
 import { offerCardAndBankEverywhere } from "@/stripe/allowedMethods";
+import { recordCronRun, runCronHealth } from "@/health/cron";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -22,13 +23,17 @@ export async function GET(req: Request): Promise<Response> {
       return { error: (e as Error).message };
     }
   };
-  // First, so the check sees what the last run could not fix, before this run resends anything.
-  const health = await run("health", () => runWebhookHealth());
-  const webhooks = await run("retry", () => retryUndeliveredEvents());
-  // Safety net for anything a resend can't fix (e.g. an event older than a week): bills are re-read from Stripe itself.
-  const invoiceSync = await run("invoiceSync", () => syncOpenInvoices());
-  const accountSync = await run("accountSync", () => syncSubscriptionsAndCustomers());
-  // Every autopay subscription (and its open bills) offers card and bank on Stripe's payment page.
-  const allowedMethods = await run("allowedMethods", () => offerCardAndBankEverywhere());
-  return Response.json({ health, webhooks, invoiceSync, accountSync, allowedMethods });
+  const result = await recordCronRun("webhooks", async () => {
+    // First, so the check sees what the last run could not fix, before this run resends anything.
+    const health = await run("health", () => runWebhookHealth());
+    const webhooks = await run("retry", () => retryUndeliveredEvents());
+    // Safety net for anything a resend can't fix (e.g. an event older than a week): bills are re-read from Stripe itself.
+    const invoiceSync = await run("invoiceSync", () => syncOpenInvoices());
+    const accountSync = await run("accountSync", () => syncSubscriptionsAndCustomers());
+    // Every autopay subscription (and its open bills) offers card and bank on Stripe's payment page.
+    const allowedMethods = await run("allowedMethods", () => offerCardAndBankEverywhere());
+    return { health, webhooks, invoiceSync, accountSync, allowedMethods };
+  });
+  await runCronHealth();
+  return Response.json(result);
 }

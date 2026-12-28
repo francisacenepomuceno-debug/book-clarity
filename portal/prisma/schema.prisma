@@ -874,3 +874,23 @@ model Dispute {
   @@index([clientId])
   @@index([status])
 }
+
+/// One row per scheduled job (the Vercel crons): when it last started, finished and ran clean, so a job that has
+/// stopped, or keeps failing, is noticed. Written by the cron routes; read by the health check and /api/health.
+model CronRun {
+  job            String    @id
+  createdAt      DateTime  @default(now())
+  lastStartedAt  DateTime?
+  /// Last time the run got to the end without crashing (some steps may still have failed).
+  lastFinishedAt DateTime?
+  /// Last time the run finished with every step working.
+  lastOkAt       DateTime?
+  /// "running", "ok", "steps_failed" or "error" (the run crashed).
+  lastStatus     String?
+  /// Full detail for debugging; never sent in an email or by /api/health.
+  lastError      String?
+  /// Names of the steps that failed on the last run, comma separated.
+  failedSteps    String?
+  /// Runs in a row that crashed or had a failed step.
+  failStreak     Int       @default(0)
+}

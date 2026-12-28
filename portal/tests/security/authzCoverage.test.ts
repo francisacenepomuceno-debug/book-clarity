@@ -53,6 +53,7 @@ const PUBLIC_ROUTES: Record<string, string> = {
   "src/app/api/cron/meetings/route.ts": "CRON_SECRET",
   "src/app/api/cron/webhooks/route.ts": "CRON_SECRET",
   "src/app/api/stripe/webhook/route.ts": "Stripe signature",
+  "src/app/api/health/route.ts": "uptime monitors; shows only job names and ages, sends nothing",
   "src/app/api/leads/intake/route.ts": "bearer token (LEADS_INTAKE_TOKEN)",
   "src/app/api/meetings/calendar/[token]/route.ts": "secret calendar token",
   "src/app/receipt/[token]/route.ts": "signed receipt link",
