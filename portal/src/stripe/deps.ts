@@ -132,6 +132,7 @@ export function defaultWebhookDeps(over: Partial<WebhookDeps> = {}): WebhookDeps
       const { onBatchInvoicePaid } = await import("@/ace/batches");
       await onBatchInvoicePaid(inv);
     },
+    listRefunds: async (charge) => (await getStripe().refunds.list({ charge: charge.id, limit: 100 })).data,
     onRefund: async (invoiceRowId, refund) => {
       await recordRefundClawback(invoiceRowId, { refundKey: refund.refundKey, packageCents: refund.packageCents });
     },

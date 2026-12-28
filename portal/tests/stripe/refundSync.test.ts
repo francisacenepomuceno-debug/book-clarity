@@ -125,3 +125,19 @@ describe("charge.refunded", () => {
     expect(d2.onRefund).not.toHaveBeenCalled();
   });
 });
+
+describe("charge.refunded without a refund list (what Stripe sends now)", () => {
+  it("reads the refunds from Stripe, records the refund once and takes the commission back", async () => {
+    await handleStripeEvent(event("invoice.paid", paidInvoice()), deps());
+    const noList = { id: "ch_1", object: "charge", customer: "cus_1", payment_intent: "pi_1", amount: 82400, amount_refunded: 82400 };
+    const onRefund = vi.fn(async () => {});
+    const listRefunds = vi.fn(async () => [{ id: "re_x", amount: 82400, metadata: {} }] as never);
+    await handleStripeEvent(event("charge.refunded", noList, "evt_nolist"), deps({ onRefund, listRefunds }));
+    expect(listRefunds).toHaveBeenCalledTimes(1);
+    expect(onRefund).toHaveBeenCalledTimes(1);
+    expect(onRefund).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ refundKey: "re_x", refundCents: 82400 }));
+    const inv = await db.invoice.findUniqueOrThrow({ where: { stripeInvoiceId: "in_1" } });
+    expect(inv.refundedCents).toBe(82400);
+    expect(inv.seenRefundIds).toEqual(["re_x"]);
+  });
+});

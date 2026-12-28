@@ -4,6 +4,7 @@ import { runWebhookHealth } from "@/stripe/webhookHealth";
 import { syncOpenInvoices } from "@/billing/invoiceSync";
 import { syncSubscriptionsAndCustomers } from "@/stripe/accountSync";
 import { offerCardAndBankEverywhere } from "@/stripe/allowedMethods";
+import { catchUpRefunds } from "@/stripe/refundCatchUp";
 import { recordCronRun, runCronHealth } from "@/health/cron";
 
 export const dynamic = "force-dynamic";
@@ -27,12 +28,14 @@ export async function GET(req: Request): Promise<Response> {
     // First, so the check sees what the last run could not fix, before this run resends anything.
     const health = await run("health", () => runWebhookHealth());
     const webhooks = await run("retry", () => retryUndeliveredEvents());
+    // Refunds the portal missed (it must take the commission back for each).
+    const refunds = await run("refunds", () => catchUpRefunds());
     // Safety net for anything a resend can't fix (e.g. an event older than a week): bills are re-read from Stripe itself.
     const invoiceSync = await run("invoiceSync", () => syncOpenInvoices());
     const accountSync = await run("accountSync", () => syncSubscriptionsAndCustomers());
     // Every autopay subscription (and its open bills) offers card and bank on Stripe's payment page.
     const allowedMethods = await run("allowedMethods", () => offerCardAndBankEverywhere());
-    return { health, webhooks, invoiceSync, accountSync, allowedMethods };
+    return { health, webhooks, refunds, invoiceSync, accountSync, allowedMethods };
   });
   await runCronHealth();
   return Response.json(result);

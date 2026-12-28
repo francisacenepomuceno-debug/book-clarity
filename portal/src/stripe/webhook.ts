@@ -20,6 +20,8 @@ export type WebhookDeps = {
   getInvoiceIdForCharge?: (charge: Stripe.Charge) => Promise<string | null>;
   /** Which Stripe invoice a disputed payment was for (null if none). */
   getInvoiceIdForDispute?: (dispute: Stripe.Dispute) => Promise<string | null>;
+  /** The refunds on a charge. Stripe's refund event no longer carries them (API versions since 2022), so they are read from Stripe. */
+  listRefunds?: (charge: Stripe.Charge) => Promise<Stripe.Refund[]>;
   /** Called once per newly seen refund (or lost chargeback); the commission engine claws back from it. */
   onRefund?: (invoiceRowId: string, refund: RefundInfo) => Promise<void>;
   /** ACE paid a batch invoice (metadata.kind = ACE_BATCH). */
