@@ -33,7 +33,10 @@ export async function onChargeRefunded(charge: Stripe.Charge, deps: WebhookDeps)
 
   for (const r of fresh) {
     const retro = r.metadata?.bc_retro_discount === "1" ? Number(r.metadata.discountCents) : NaN;
-    const share = Number.isFinite(retro)
+    // A refund of just the card fee (the portal's own, when a card-fee bill was paid another way) is not package money.
+    const share = r.metadata?.bc_card_fee_refund === "1"
+      ? 0
+      : Number.isFinite(retro)
       ? retro
       : inv.amountPaidCents > 0
         ? Math.floor((r.amount * pkg * 2 + inv.amountPaidCents) / (2 * inv.amountPaidCents))
