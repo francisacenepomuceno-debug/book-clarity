@@ -87,6 +87,15 @@ describe("charge.refunded", () => {
     expect(d.onRefund).toHaveBeenCalledWith(row.id, { refundKey: "re_2", refundCents: 41200, packageCents: 40000 });
   });
 
+  it("a card-fee-only refund takes no package share, so no commission is taken back for it", async () => {
+    const d = deps();
+    await handleStripeEvent(event("invoice.paid", paidInvoice()), d);
+    await handleStripeEvent(event("charge.refunded", charge([{ id: "re_fee", amount: 2400, metadata: { bc_card_fee_refund: "1", invoice: "in_1" } }])), d);
+    const row = await db.invoice.findUniqueOrThrow({ where: { stripeInvoiceId: "in_1" } });
+    expect(d.onRefund).toHaveBeenCalledWith(row.id, { refundKey: "re_fee", refundCents: 2400, packageCents: 0 });
+    expect(row.refundedPackageCents).toBe(0);
+  });
+
   it("a second refund on the same charge only reports the new refund", async () => {
     const d = deps();
     await handleStripeEvent(event("invoice.paid", paidInvoice()), d);
