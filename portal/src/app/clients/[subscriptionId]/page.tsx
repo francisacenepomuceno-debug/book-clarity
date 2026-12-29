@@ -48,7 +48,8 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
   const invoices = money ? (await getStripe().invoices.list({ subscription: subscriptionId, limit: 12 })).data : [];
   // Super Admin and Owners get a "Refund in full" button on each paid bill; the portal's own record says what was already refunded.
   const canRefund = money && can(viewer.role, "clients.cancel");
-  const refunded = new Map(canRefund && invoices.length ? (await db.invoice.findMany({ where: { stripeInvoiceId: { in: invoices.map((i) => i.id!) } }, select: { stripeInvoiceId: true, refundedCents: true } })).map((i) => [i.stripeInvoiceId, i.refundedCents]) : []);
+  const refundInfo = new Map(canRefund && invoices.length ? (await db.invoice.findMany({ where: { stripeInvoiceId: { in: invoices.map((i) => i.id!) } }, select: { stripeInvoiceId: true, refundedCents: true, cardFeeCents: true } })).map((i) => [i.stripeInvoiceId, i]) : []);
+  const refunded = { get: (id?: string | null) => refundInfo.get(id ?? "")?.refundedCents ?? 0 };
   // A client can pay for several packages, each its own subscription; this page is for one of them.
   const ref = await subscriptionRef(subscriptionId);
   const client = ref?.client ?? null;
@@ -197,7 +198,7 @@ export default async function ClientPage({ params }: { params: Promise<{ subscri
                       {canRefund && (
                         <td>
                           {inv.status === "paid" && inv.amount_paid > 0 && (refunded.get(inv.id) ?? 0) < inv.amount_paid
-                            ? <RefundForm invoiceId={inv.id!} amount={formatUsd(inv.amount_paid - (refunded.get(inv.id) ?? 0))} />
+                            ? <RefundForm invoiceId={inv.id!} amount={formatUsd(inv.amount_paid - (refunded.get(inv.id) ?? 0))} withoutFee={(refundInfo.get(inv.id ?? "")?.cardFeeCents ?? 0) > 0 && (refunded.get(inv.id) ?? 0) === 0 && inv.amount_paid > refundInfo.get(inv.id ?? "")!.cardFeeCents ? { amount: formatUsd(inv.amount_paid - refundInfo.get(inv.id ?? "")!.cardFeeCents), fee: formatUsd(refundInfo.get(inv.id ?? "")!.cardFeeCents) } : undefined} />
                             : (refunded.get(inv.id) ?? 0) > 0 ? <span className="muted">Refunded {formatUsd(refunded.get(inv.id)!)}</span> : null}
                         </td>
                       )}

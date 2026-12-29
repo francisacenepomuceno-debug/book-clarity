@@ -53,6 +53,24 @@ describe("refund a paid bill in full", () => {
     expect(stripe.refunds.create).not.toHaveBeenCalled();
   });
 
+  it("refunds everything except the card fee when asked, and states the package amount it returns", async () => {
+    await db.invoice.update({ where: { stripeInvoiceId: "in_paid" }, data: { cardFeeCents: 2850 } });
+    const r = await refundInvoiceNow("in_paid", null, s, { keepFee: true });
+    expect(r).toEqual({ ok: true, refundId: "re_1", amountCents: 95000 });
+    expect(stripe.refunds.create).toHaveBeenCalledWith(
+      expect.objectContaining({ charge: "ch_1", amount: 95000, metadata: expect.objectContaining({ bc_package_cents: "95000", bc_fee_kept: "2850" }) }),
+      { idempotencyKey: "bc-refund-ch_1-0-nofee" },
+    );
+  });
+
+  it("won't leave the fee out when the bill has none, or when part of it was refunded already", async () => {
+    expect(await refundInvoiceNow("in_paid", null, s, { keepFee: true })).toMatchObject({ ok: false, error: expect.stringContaining("no card fee") });
+    await db.invoice.update({ where: { stripeInvoiceId: "in_paid" }, data: { cardFeeCents: 2850 } });
+    stripe.paymentIntents.retrieve.mockResolvedValueOnce({ id: "pi_1", latest_charge: { ...charge, amount_refunded: 2850 } });
+    expect(await refundInvoiceNow("in_paid", null, s, { keepFee: true })).toMatchObject({ ok: false, error: expect.stringContaining("already refunded") });
+    expect(stripe.refunds.create).not.toHaveBeenCalled();
+  });
+
   it("reports a Stripe failure and audits it", async () => {
     stripe.refunds.create.mockRejectedValueOnce(new Error("insufficient balance"));
     expect(await refundInvoiceNow("in_paid", null, s)).toMatchObject({ ok: false, error: expect.stringContaining("insufficient balance") });

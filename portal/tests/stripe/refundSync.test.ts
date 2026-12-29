@@ -96,6 +96,14 @@ describe("charge.refunded", () => {
     expect(row.refundedPackageCents).toBe(0);
   });
 
+  it("a refund that states its package amount (refund without the card fee) takes back exactly that, not a proportional slice", async () => {
+    const d = deps();
+    await handleStripeEvent(event("invoice.paid", paidInvoice()), d);
+    await handleStripeEvent(event("charge.refunded", charge([{ id: "re_nofee", amount: 80000, metadata: { bc_refund: "1", bc_package_cents: "80000", bc_fee_kept: "2400" } }])), d);
+    const row = await db.invoice.findUniqueOrThrow({ where: { stripeInvoiceId: "in_1" } });
+    expect(d.onRefund).toHaveBeenCalledWith(row.id, { refundKey: "re_nofee", refundCents: 80000, packageCents: 80000 });
+  });
+
   it("a second refund on the same charge only reports the new refund", async () => {
     const d = deps();
     await handleStripeEvent(event("invoice.paid", paidInvoice()), d);

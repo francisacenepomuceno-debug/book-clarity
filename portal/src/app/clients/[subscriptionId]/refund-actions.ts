@@ -7,7 +7,7 @@ import { formatUsd } from "@/lib/money";
 export type RefundState = { error?: string; ok?: boolean; message?: string };
 
 export async function refundInvoiceAction(_: RefundState, f: FormData): Promise<RefundState> {
-  const r = await refundInvoice(String(f.get("invoiceId") ?? ""));
+  const r = await refundInvoice(String(f.get("invoiceId") ?? ""), { keepFee: f.get("keepFee") === "1" });
   if (!r.ok) return { error: r.error };
   revalidatePath("/clients/[subscriptionId]", "page");
   revalidatePath("/commissions");
