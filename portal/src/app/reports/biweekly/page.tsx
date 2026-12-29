@@ -50,6 +50,14 @@ export default async function BiweeklyPage() {
               <tr><td>Not billing: ending or not continuing ({r.forecast.lostCount})</td><td className="num">{formatUsd(r.forecast.lostCents)}</td></tr>
             </tbody>
           </table>
+          {r.forecast.rows.some((f) => f.priceNote) && (
+            <>
+              <h4>Scheduled price changes counted in the forecast</h4>
+              <ul>
+                {r.forecast.rows.filter((f) => f.priceNote).map((f, i) => <li key={i}>{f.client}{f.business && f.business !== f.client ? ` (${f.business})` : ""}: {f.priceNote}, from {fmtDate(f.billDate)}</li>)}
+              </ul>
+            </>
+          )}
           <p className="muted">The PDF lists every client expected to bill, with the date and basis.</p>
         </section>
         <section className="panel pad">

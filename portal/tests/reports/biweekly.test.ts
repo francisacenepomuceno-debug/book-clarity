@@ -99,3 +99,33 @@ describe("cancellations and the January forecast", () => {
     expect(Buffer.from(pdf.bytes).subarray(0, 5).toString()).toBe("%PDF-");
   });
 });
+
+describe("scheduled price changes", () => {
+  const now = new Date("2026-12-28T12:00:00Z");
+  const big = live({ subscriptionId: "z", name: "Sizemore Group", companyName: "Sizemore Group", packageName: "Custom Plan", packageMonthlyCents: 450000, nextChargeDate: new Date("2027-01-06T12:00:00Z") });
+  const other = live({ subscriptionId: "y", name: "Steady", nextChargeDate: new Date("2027-01-06T12:00:00Z") });
+  const r = buildBiweekly([big, other], [], {
+    lastPaid: new Map(), onboarding: new Map(), outside: new Map(),
+    priceChanges: new Map([["z", [{ at: new Date("2026-12-12T00:00:00Z"), cents: 450000 }, { at: new Date("2027-01-06T05:00:00Z"), cents: 440000 }]]]),
+  }, now);
+  it("shows the change in the active notes but keeps today's rate", () => {
+    const row = r.active.find((a) => a.client === "Sizemore Group")!;
+    expect(row.monthlyCents).toBe(450000);
+    expect(row.notes).toContain("Price changes to $4,400.00 on");
+    expect(r.active.find((a) => a.client === "Steady")!.notes).toBe("");
+    expect(r.totals.activeCents).toBe(450000 + 35000);
+  });
+  it("uses the new price in the forecast", () => {
+    const f = r.forecast.rows.find((x) => x.client === "Sizemore Group")!;
+    expect(f.monthlyCents).toBe(440000);
+    expect(f.priceNote).toBe("$4,500.00 to $4,400.00");
+    expect(r.forecast.confirmedCents).toBe(440000 + 35000);
+    expect(r.forecast.changeCents).toBe(-10000);
+  });
+  it("keeps the old price when the change starts after the bill date", () => {
+    const later = buildBiweekly([big], [], { lastPaid: new Map(), onboarding: new Map(), outside: new Map(), priceChanges: new Map([["z", [{ at: new Date("2027-02-06T05:00:00Z"), cents: 440000 }]]]) }, now);
+    expect(later.forecast.rows[0]!.monthlyCents).toBe(450000);
+    expect(later.forecast.rows[0]!.priceNote).toBeUndefined();
+  });
+});
+

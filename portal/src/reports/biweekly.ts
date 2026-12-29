@@ -5,6 +5,9 @@ import { withPricing } from "@/clients/queries";
 import type { LiveClientRow } from "@/stripe/mapSubscription";
 import { fmtDate } from "@/lib/format";
 import { periodOf } from "@/domain/periods";
+import type Stripe from "stripe";
+import { getStripe } from "@/stripe/client";
+import { formatUsd } from "@/lib/money";
 
 const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
 
@@ -14,7 +17,9 @@ export type LiveLine = Pick<LiveClientRow, "subscriptionId" | "name" | "companyN
 export type AceLine = { name: string; company: string | null; plan: string; monthlyCents: number; endsAt: Date | null; note: string; decision?: string | null; answeredAt?: Date | null };
 /** A direct client who cancelled (or is set to end), or an ACE client who chose not to continue. */
 export type CancelLine = { subscriptionId?: string; client: string; business: string; plan: string; monthlyCents: number; kind: "Cancelled" | "Scheduled to end" | "ACE: not continuing"; date: Date | null; reason: string };
-export type ForecastRow = { client: string; business: string; plan: string; monthlyCents: number; billDate: Date | null; basis: string };
+export type ForecastRow = { client: string; business: string; plan: string; monthlyCents: number; billDate: Date | null; basis: string; /** Set when a scheduled price change applies by the bill date, e.g. "$4,500.00 to $4,400.00". */ priceNote?: string };
+/** A price Stripe has scheduled for a subscription from a date (a subscription schedule phase), as the monthly package amount. */
+export type PriceChange = { at: Date; cents: number };
 export type Forecast = {
   monthLabel: string;
   rows: ForecastRow[];
@@ -37,6 +42,8 @@ export type Extras = {
   outside: Map<string, string>;
   /** Per subscription: Stripe will end it at this date. */
   cancelAt?: Map<string, Date>;
+  /** Per subscription: monthly prices Stripe has scheduled for later (oldest first). */
+  priceChanges?: Map<string, PriceChange[]>;
   /** Direct clients cancelled this month or scheduled to end (from the portal's subscription records). */
   cancelled?: CancelLine[];
 };
@@ -94,8 +101,12 @@ export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: 
   });
   const direct = rows.filter((r) => r.clientType !== "ACE");
   const outside = (r: LiveLine) => (x.outside.has(r.subscriptionId) ? `Pays outside Stripe (${x.outside.get(r.subscriptionId)})` : "");
+  const later = (r: LiveLine) => {
+    const c = (x.priceChanges?.get(r.subscriptionId) ?? []).find((p) => p.at > now && p.cents !== r.packageMonthlyCents);
+    return c ? `Price changes to ${formatUsd(c.cents)} on ${fmtDate(c.at)}` : "";
+  };
   const ends = (r: LiveLine) => { const d = x.cancelAt?.get(r.subscriptionId); return d ? `Ends ${fmtDate(d)}` : ""; };
-  const active = direct.filter((r) => ACTIVE.has(r.status)).map((r) => line(r, [r.status === "PAST_DUE" && r.pastDueSince ? `Past due since ${fmtDate(r.pastDueSince)}` : "", ends(r), outside(r)])).sort(byClient);
+  const active = direct.filter((r) => ACTIVE.has(r.status)).map((r) => line(r, [r.status === "PAST_DUE" && r.pastDueSince ? `Past due since ${fmtDate(r.pastDueSince)}` : "", ends(r), later(r), outside(r)])).sort(byClient);
   const pending = direct
     .filter((r) => PENDING.has(r.status))
     .map((r) => {
@@ -128,8 +139,47 @@ export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: 
   for (const r of pending) tally("pending", r.plan, r.monthlyCents);
   for (const a of aceSorted) tally("ace", planOf(a.plan), a.monthlyCents);
   const packages: PackageRow[] = [...PLANS, "Custom"].filter((n) => pk.has(n)).map((n) => ({ name: n, ...pk.get(n)! }));
-  const forecast = buildForecast({ direct, active, pending, ace: aceSorted, aceEnding, cancelled, cancelAt: x.cancelAt ?? new Map(), next, activeCents: totals.activeCents, line, now });
+  const forecast = buildForecast({ direct, active, pending, ace: aceSorted, aceEnding, cancelled, cancelAt: x.cancelAt ?? new Map(), priceChanges: x.priceChanges ?? new Map(), next, activeCents: totals.activeCents, line, now });
   return { generatedAt: now, active, pending, ace: aceSorted, paused, cancelled, monthLabel: month.label, forecast, totals, packages };
+}
+
+/** What an ended subscription charged each month, read from Stripe (read-only). Null if it can't be read. */
+async function endedAmount(subscriptionId: string): Promise<number | null> {
+  try {
+    const sub = await getStripe().subscriptions.retrieve(subscriptionId);
+    const cents = sub.items.data.reduce((n, it) => n + (it.price.recurring?.interval === "month" ? (it.price.unit_amount ?? 0) * (it.quantity ?? 1) : 0), 0);
+    return cents > 0 ? cents : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Prices Stripe has scheduled for later, from subscription schedules (read-only): the monthly amount of each future phase. */
+async function scheduledPrices(subscriptionIds: string[]): Promise<Map<string, PriceChange[]>> {
+  const want = new Set(subscriptionIds);
+  const out = new Map<string, PriceChange[]>();
+  try {
+    const stripe = getStripe();
+    const amountOf = async (price: string | Stripe.Price | Stripe.DeletedPrice): Promise<number> => {
+      const p = typeof price === "string" ? await stripe.prices.retrieve(price) : price;
+      if (p.deleted) return 0;
+      return p.recurring?.interval === "month" ? p.unit_amount ?? 0 : 0;
+    };
+    for await (const sch of stripe.subscriptionSchedules.list({ limit: 100, expand: ["data.phases.items.price"] })) {
+      const sid = typeof sch.subscription === "string" ? sch.subscription : sch.subscription?.id;
+      if (!sid || !want.has(sid) || (sch.status !== "active" && sch.status !== "not_started")) continue;
+      const changes: PriceChange[] = [];
+      for (const ph of sch.phases) {
+        let cents = 0;
+        for (const it of ph.items) cents += (await amountOf(it.price)) * (it.quantity ?? 1);
+        if (cents > 0) changes.push({ at: new Date(ph.start_date * 1000), cents });
+      }
+      out.set(sid, changes.sort((a, b) => a.at.getTime() - b.at.getTime()));
+    }
+  } catch (e) {
+    console.error("[biweekly] could not read scheduled prices:", (e as Error).message);
+  }
+  return out;
 }
 
 /** Same day of the month in the target month (the 31st becomes the month's last day). */
@@ -142,7 +192,7 @@ function sameDayIn(from: Date | null, target: { start: Date; end: Date }): Date 
 
 function buildForecast(i: {
   direct: LiveLine[]; active: ReportRow[]; pending: ReportRow[]; ace: AceLine[]; aceEnding: AceLine[]; cancelled: CancelLine[];
-  cancelAt: Map<string, Date>; next: { start: Date; end: Date; label: string }; activeCents: number; line: (r: LiveLine, n: string[]) => ReportRow; now: Date;
+  cancelAt: Map<string, Date>; priceChanges: Map<string, PriceChange[]>; next: { start: Date; end: Date; label: string }; activeCents: number; line: (r: LiveLine, n: string[]) => ReportRow; now: Date;
 }): Forecast {
   const rows: ForecastRow[] = [];
   let lostCents = 0;
@@ -154,7 +204,10 @@ function buildForecast(i: {
     const ends = i.cancelAt.get(r.subscriptionId);
     if (ends && (!billDate || ends <= billDate)) { lost(r.packageMonthlyCents); continue; }
     const basis = r.status === "PAST_DUE" ? "Past due" : r.status === "AT_RISK" ? "At risk" : "Active";
-    rows.push({ client: r.name, business: r.companyName ?? "", plan: planOf(r.packageName), monthlyCents: r.packageMonthlyCents, billDate, basis });
+    // A price Stripe has scheduled to start by the bill date replaces today's rate.
+    const change = billDate ? [...(i.priceChanges.get(r.subscriptionId) ?? [])].filter((p) => p.at <= billDate).pop() : undefined;
+    const cents = change ? change.cents : r.packageMonthlyCents;
+    rows.push({ client: r.name, business: r.companyName ?? "", plan: planOf(r.packageName), monthlyCents: cents, billDate, basis, ...(change && cents !== r.packageMonthlyCents ? { priceNote: `${formatUsd(r.packageMonthlyCents)} to ${formatUsd(cents)}` } : {}) });
   }
   for (const r of i.direct) if (PENDING.has(r.status)) rows.push({ client: r.name, business: r.companyName ?? "", plan: planOf(r.packageName), monthlyCents: r.packageMonthlyCents, billDate: null, basis: "Pending start" });
   for (const a of i.ace) {
@@ -212,22 +265,28 @@ export async function loadBiweekly(): Promise<BiweeklyReport> {
 
   const subs = await db.clientSubscription.findMany({
     where: { client: { type: "DIRECT" }, OR: [{ endedAt: { gte: month.start } }, { endedAt: null, cancelAt: { not: null } }] },
-    select: { stripeSubscriptionId: true, endedAt: true, cancelAt: true, cancelReason: true, client: { select: { name: true, companyName: true } }, package: { select: { name: true, monthlyPriceCents: true } }, productName: true },
+    select: { stripeSubscriptionId: true, endedAt: true, cancelAt: true, cancelReason: true, client: { select: { name: true, companyName: true, stripeCustomerId: true } }, package: { select: { name: true, monthlyPriceCents: true } }, productName: true },
   });
   const liveBy = new Map(rows.map((r) => [r.subscriptionId, r]));
   const cancelAt = new Map(subs.filter((s) => !s.endedAt && s.cancelAt).map((s) => [s.stripeSubscriptionId, s.cancelAt!]));
-  const cancelled: CancelLine[] = subs.map((s) => {
+  const cancelled: CancelLine[] = [];
+  for (const s of subs) {
     const live = liveBy.get(s.stripeSubscriptionId);
-    return {
+    // An ended subscription is no longer in the live list, so read what it charged from Stripe (a Custom package has no list price).
+    const monthlyCents = live?.packageMonthlyCents ?? (await endedAmount(s.stripeSubscriptionId)) ?? s.package?.monthlyPriceCents ?? 0;
+    // Still billing on another subscription: an extra bill ended, not the client.
+    const stillActive = !!s.endedAt && !!s.client.stripeCustomerId && rows.some((r) => r.customerId === s.client.stripeCustomerId && r.subscriptionId !== s.stripeSubscriptionId && ["CURRENT", "UNPAID", "PAST_DUE", "AT_RISK"].includes(r.status));
+    cancelled.push({
       subscriptionId: s.stripeSubscriptionId,
       client: s.client.name,
       business: s.client.companyName ?? "",
       plan: planOf(live?.packageName ?? s.package?.name ?? s.productName ?? ""),
-      monthlyCents: live?.packageMonthlyCents ?? s.package?.monthlyPriceCents ?? 0,
+      monthlyCents,
       kind: s.endedAt ? "Cancelled" : "Scheduled to end",
       date: s.endedAt ?? s.cancelAt,
-      reason: s.cancelReason ?? "",
-    };
-  });
-  return buildBiweekly(rows, ace, { lastPaid, onboarding, outside, cancelAt, cancelled });
+      reason: s.cancelReason || (stillActive ? "One bill ended; client is still active on another" : ""),
+    });
+  }
+  const priceChanges = await scheduledPrices(ids);
+  return buildBiweekly(rows, ace, { lastPaid, onboarding, outside, cancelAt, cancelled, priceChanges });
 }
