@@ -1,0 +1,66 @@
+import { requirePermission } from "@/auth/permissions";
+import { PortalHeader } from "@/app/PortalHeader";
+import { loadBiweekly } from "@/reports/biweekly";
+import { REPORT_TO } from "@/reports/biweeklySend";
+import { formatUsd } from "@/lib/money";
+import { fmtDate } from "@/lib/format";
+import { SendForm } from "./SendForm";
+
+export const dynamic = "force-dynamic";
+
+export default async function BiweeklyPage() {
+  const viewer = await requirePermission("reports.view");
+  const r = await loadBiweekly();
+  const row = (k: string, c: number) => (
+    <tr><td>{k}</td><td className="num">{formatUsd(c)}</td><td className="num">{formatUsd(c * 12)}</td></tr>
+  );
+  return (
+    <>
+      <PortalHeader role={viewer.role} viewerName={viewer.name} />
+      <main>
+        <p><a href="/reports">← Reports</a></p>
+        <h2>Bi-weekly account status report</h2>
+        <p className="muted">As of {fmtDate(r.generatedAt)}. Built live from Stripe and the portal each time you open it.</p>
+        <section className="panel pad">
+          <p>
+            <a className="btn" href="/reports/biweekly/pdf">Download PDF</a>
+          </p>
+          <SendForm to={REPORT_TO} />
+          <p className="muted">The email has the totals and a link to the PDF. Whoever opens the link has to be signed in to the portal.</p>
+        </section>
+        <section className="panel pad">
+          <h3>Potential monthly revenue</h3>
+          <table>
+            <thead><tr><th></th><th className="num">Monthly</th><th className="num">Annualized</th></tr></thead>
+            <tbody>
+              {row(`Current active revenue (${r.active.length} clients)`, r.totals.activeCents)}
+              {row(`Pending additional revenue (${r.pending.length})`, r.totals.pendingCents)}
+              {row(`ACE clients not on direct bill yet (${r.ace.length})`, r.totals.aceCents)}
+              {row("Total potential monthly revenue", r.totals.totalCents)}
+            </tbody>
+          </table>
+        </section>
+        <section className="panel pad">
+          <h3>Packages</h3>
+          <table>
+            <thead><tr><th>Package</th><th className="num">Clients</th><th className="num">Revenue</th></tr></thead>
+            <tbody>
+              {r.packages.map((p) => <tr key={p.name}><td>{p.name}</td><td className="num">{p.clients}</td><td className="num">{formatUsd(p.cents)}</td></tr>)}
+            </tbody>
+          </table>
+        </section>
+        <section className="panel pad">
+          <h3>Active clients ({r.active.length})</h3>
+          <table>
+            <thead><tr><th>Client</th><th>Business</th><th>Plan</th><th className="num">Monthly rate</th><th>Last payment</th><th>Upcoming invoice</th><th>Status</th><th>Notes</th></tr></thead>
+            <tbody>
+              {r.active.map((x, i) => (
+                <tr key={i}><td>{x.client}</td><td>{x.business}</td><td>{x.plan}</td><td className="num">{formatUsd(x.monthlyCents)}</td><td>{fmtDate(x.lastPaid)}</td><td>{fmtDate(x.nextInvoice)}</td><td>{x.status}</td><td>{x.notes}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </main>
+    </>
+  );
+}

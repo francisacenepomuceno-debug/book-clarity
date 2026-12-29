@@ -66,6 +66,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             {KINDS.map((k) => (
               <a key={k.kind} href={`/reports?period=${k.kind}`} className={k.kind === kind ? "active" : ""}>{k.label}</a>
             ))}
+            <a href="/reports/biweekly">Bi-weekly report</a>
           </nav>
           <div className="period-nav">
             <a href={href(prev)} aria-label="Previous period">←</a>

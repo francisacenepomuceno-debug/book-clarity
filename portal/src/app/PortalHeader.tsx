@@ -31,6 +31,7 @@ export async function PortalHeader(p: { viewerName: string; role: Role; livemode
         can(p.role, "payments.view") && { href: "/payments", label: "Payments" },
         can(p.role, "discounts.apply") && { href: "/payments/outside", label: "Outside payments", badge: outsideDue },
         can(p.role, "reports.view") && { href: "/reports", label: "Reports" },
+        can(p.role, "reports.view") && { href: "/reports/biweekly", label: "Bi-weekly report" },
         can(p.role, "commissions.view") && { href: "/commissions", label: "Commissions" },
       ),
     },

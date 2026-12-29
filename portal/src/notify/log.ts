@@ -20,6 +20,7 @@ export const MESSAGE_KIND_LABEL: Record<string, string> = {
   upcoming_charge: "Upcoming charge",
   price_increase: "Price increase notice",
   webhook_health: "Stripe webhook alert (staff)",
+  biweekly_report: "Bi-weekly report (staff)",
   cron_health: "Scheduled jobs alert (staff)",
   dispute_alert: "Chargeback alert (staff)",
   suspended: "Service suspended",
