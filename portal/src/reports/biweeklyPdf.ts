@@ -207,8 +207,8 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
   title(`Who is expected to bill in ${f.monthLabel}`);
   if (f.rows.length)
     table(
-      [{ h: "Client", w: 140 }, { h: "Business", w: 190 }, { h: "Plan", w: 70 }, { h: "Monthly rate", w: 76, right: true }, { h: "Bill date", w: 80 }, { h: "Basis", w: 100 }],
-      f.rows.map((x) => [x.client, x.business, x.plan, usd(x.monthlyCents), x.billDate ? fmtDate(x.billDate) : "To be set", x.basis]),
+      [{ h: "Client", w: 130 }, { h: "Business", w: 160 }, { h: "Plan", w: 66 }, { h: "Monthly rate", w: 76, right: true }, { h: "Bill date", w: 76 }, { h: "Basis", w: 170 }],
+      f.rows.map((x) => [x.client, x.business, x.plan, usd(x.monthlyCents), x.billDate ? fmtDate(x.billDate) : "To be set", x.priceNote ? `${x.basis} (price change: ${x.priceNote})` : x.basis]),
       ["TOTAL (best case)", "", "", usd(f.bestCaseCents), "", ""],
     );
   else empty("Nothing is expected to bill.");
