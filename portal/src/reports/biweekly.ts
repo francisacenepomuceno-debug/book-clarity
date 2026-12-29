@@ -4,17 +4,41 @@ import { getLiveSnapshot } from "@/stripe/liveSnapshot";
 import { withPricing } from "@/clients/queries";
 import type { LiveClientRow } from "@/stripe/mapSubscription";
 import { fmtDate } from "@/lib/format";
+import { periodOf } from "@/domain/periods";
+
+const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
 
 /** The bi-weekly account status report: who pays what, who is pending, ACE clients not yet on direct billing, and the potential monthly revenue. */
 
 export type LiveLine = Pick<LiveClientRow, "subscriptionId" | "name" | "companyName" | "status" | "packageName" | "packageMonthlyCents" | "nextChargeDate" | "clientType" | "pastDueSince">;
-export type AceLine = { name: string; company: string | null; plan: string; monthlyCents: number; endsAt: Date | null; note: string };
+export type AceLine = { name: string; company: string | null; plan: string; monthlyCents: number; endsAt: Date | null; note: string; decision?: string | null; answeredAt?: Date | null };
+/** A direct client who cancelled (or is set to end), or an ACE client who chose not to continue. */
+export type CancelLine = { subscriptionId?: string; client: string; business: string; plan: string; monthlyCents: number; kind: "Cancelled" | "Scheduled to end" | "ACE: not continuing"; date: Date | null; reason: string };
+export type ForecastRow = { client: string; business: string; plan: string; monthlyCents: number; billDate: Date | null; basis: string };
+export type Forecast = {
+  monthLabel: string;
+  rows: ForecastRow[];
+  /** Billing as usual (good-standing clients not ending, plus ACE clients who said they will continue). */
+  confirmedCents: number;
+  /** Could still happen: pending clients starting, past-due or at-risk clients paying, ACE clients who have not decided. */
+  possibleCents: number;
+  bestCaseCents: number;
+  /** Clients who will not bill that month because they are ending or not continuing. */
+  lostCents: number;
+  lostCount: number;
+  /** Change from this month's active revenue to the confirmed forecast. */
+  changeCents: number;
+};
 export type Extras = {
   lastPaid: Map<string, Date>;
   /** Per subscription: signed the agreement / paid the onboarding fee. */
   onboarding: Map<string, { signed: boolean; feePaid: boolean }>;
   /** Per subscription: where they pay, when not through Stripe. */
   outside: Map<string, string>;
+  /** Per subscription: Stripe will end it at this date. */
+  cancelAt?: Map<string, Date>;
+  /** Direct clients cancelled this month or scheduled to end (from the portal's subscription records). */
+  cancelled?: CancelLine[];
 };
 
 export type ReportRow = { client: string; business: string; plan: string; monthlyCents: number; lastPaid: Date | null; nextInvoice: Date | null; status: string; notes: string };
@@ -24,6 +48,10 @@ export type BiweeklyReport = {
   pending: ReportRow[];
   ace: AceLine[];
   paused: ReportRow[];
+  /** Cancelled this month, set to end, or ACE clients who chose not to continue. */
+  cancelled: CancelLine[];
+  monthLabel: string;
+  forecast: Forecast;
   totals: { activeCents: number; pendingCents: number; aceCents: number; totalCents: number };
   packages: { name: string; clients: number; cents: number }[];
 };
@@ -56,7 +84,8 @@ export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: 
   });
   const direct = rows.filter((r) => r.clientType !== "ACE");
   const outside = (r: LiveLine) => (x.outside.has(r.subscriptionId) ? `Pays outside Stripe (${x.outside.get(r.subscriptionId)})` : "");
-  const active = direct.filter((r) => ACTIVE.has(r.status)).map((r) => line(r, [r.status === "PAST_DUE" && r.pastDueSince ? `Past due since ${fmtDate(r.pastDueSince)}` : "", outside(r)])).sort(byClient);
+  const ends = (r: LiveLine) => { const d = x.cancelAt?.get(r.subscriptionId); return d ? `Ends ${fmtDate(d)}` : ""; };
+  const active = direct.filter((r) => ACTIVE.has(r.status)).map((r) => line(r, [r.status === "PAST_DUE" && r.pastDueSince ? `Past due since ${fmtDate(r.pastDueSince)}` : "", ends(r), outside(r)])).sort(byClient);
   const pending = direct
     .filter((r) => PENDING.has(r.status))
     .map((r) => {
@@ -65,7 +94,14 @@ export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: 
     })
     .sort(byClient);
   const paused = direct.filter((r) => HELD.has(r.status)).map((r) => line(r, [outside(r)])).sort(byClient);
-  const aceSorted = [...ace].sort((a, b) => a.name.localeCompare(b.name));
+  const month = periodOf("month", now, TZ);
+  const next = periodOf("month", month.end, TZ);
+  // ACE clients who chose not to continue are listed as cancelled, not as waiting to move to direct billing.
+  const aceEnding = ace.filter((a) => a.decision === "ENDING");
+  const aceStaying = ace.filter((a) => a.decision !== "ENDING");
+  const aceSorted = [...aceStaying].sort((a, b) => a.name.localeCompare(b.name));
+  const aceCancels: CancelLine[] = aceEnding.map((a) => ({ client: a.name, business: a.company ?? "", plan: planOf(a.plan), monthlyCents: a.monthlyCents, kind: "ACE: not continuing", date: a.endsAt, reason: a.note }));
+  const cancelled = [...(x.cancelled ?? []), ...aceCancels].sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0) || a.client.localeCompare(b.client));
   const totals = { activeCents: sum(active), pendingCents: sum(pending), aceCents: sum(aceSorted), totalCents: 0 };
   totals.totalCents = totals.activeCents + totals.pendingCents + totals.aceCents;
 
@@ -77,7 +113,46 @@ export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: 
     pk.set(r.plan, p);
   }
   const packages = [...PLANS, "Custom"].filter((n) => pk.has(n)).map((n) => ({ name: n, ...pk.get(n)! }));
-  return { generatedAt: now, active, pending, ace: aceSorted, paused, totals, packages };
+  const forecast = buildForecast({ direct, active, pending, ace: aceSorted, aceEnding, cancelled, cancelAt: x.cancelAt ?? new Map(), next, activeCents: totals.activeCents, line, now });
+  return { generatedAt: now, active, pending, ace: aceSorted, paused, cancelled, monthLabel: month.label, forecast, totals, packages };
+}
+
+/** Same day of the month in the target month (the 31st becomes the month's last day). */
+function sameDayIn(from: Date | null, target: { start: Date; end: Date }): Date | null {
+  if (!from) return null;
+  const day = Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, day: "numeric" }).format(from));
+  const lastDay = Math.round((target.end.getTime() - target.start.getTime()) / 86400_000);
+  return new Date(target.start.getTime() + (Math.min(day, lastDay) - 1) * 86400_000 + 12 * 3600_000);
+}
+
+function buildForecast(i: {
+  direct: LiveLine[]; active: ReportRow[]; pending: ReportRow[]; ace: AceLine[]; aceEnding: AceLine[]; cancelled: CancelLine[];
+  cancelAt: Map<string, Date>; next: { start: Date; end: Date; label: string }; activeCents: number; line: (r: LiveLine, n: string[]) => ReportRow; now: Date;
+}): Forecast {
+  const rows: ForecastRow[] = [];
+  let lostCents = 0;
+  let lostCount = 0;
+  const lost = (c: number) => { lostCents += c; lostCount++; };
+  for (const r of i.direct) {
+    if (!ACTIVE.has(r.status)) continue;
+    const billDate = sameDayIn(r.nextChargeDate, i.next);
+    const ends = i.cancelAt.get(r.subscriptionId);
+    if (ends && (!billDate || ends <= billDate)) { lost(r.packageMonthlyCents); continue; }
+    const basis = r.status === "PAST_DUE" ? "Past due" : r.status === "AT_RISK" ? "At risk" : "Active";
+    rows.push({ client: r.name, business: r.companyName ?? "", plan: planOf(r.packageName), monthlyCents: r.packageMonthlyCents, billDate, basis });
+  }
+  for (const r of i.direct) if (PENDING.has(r.status)) rows.push({ client: r.name, business: r.companyName ?? "", plan: planOf(r.packageName), monthlyCents: r.packageMonthlyCents, billDate: null, basis: "Pending start" });
+  for (const a of i.ace) {
+    // Only ACE clients whose prepaid months end by the end of the month start billing directly in it.
+    if (!a.endsAt || a.endsAt >= i.next.end) continue;
+    rows.push({ client: a.name, business: a.company ?? "", plan: planOf(a.plan), monthlyCents: a.monthlyCents, billDate: a.endsAt, basis: a.decision === "CONTINUING" ? "ACE continuing" : "ACE undecided" });
+  }
+  for (const a of i.aceEnding) if (!a.endsAt || a.endsAt < i.next.end) lost(a.monthlyCents);
+  const SURE = new Set(["Active", "ACE continuing"]);
+  rows.sort((a, b) => (a.billDate?.getTime() ?? Infinity) - (b.billDate?.getTime() ?? Infinity) || a.client.localeCompare(b.client));
+  const confirmedCents = rows.filter((r) => SURE.has(r.basis)).reduce((n, r) => n + r.monthlyCents, 0);
+  const possibleCents = rows.filter((r) => !SURE.has(r.basis)).reduce((n, r) => n + r.monthlyCents, 0);
+  return { monthLabel: i.next.label, rows, confirmedCents, possibleCents, bestCaseCents: confirmedCents + possibleCents, lostCents, lostCount, changeCents: confirmedCents - i.activeCents };
 }
 
 /** Staff with Reports access: reads Stripe (read-only) and the portal, and builds the report. */
@@ -104,17 +179,40 @@ export async function loadBiweekly(): Promise<BiweeklyReport> {
     }
   }
 
+  const month = periodOf("month", new Date(), TZ);
   const aceClients = await db.client.findMany({
-    where: { type: "ACE", status: { in: ["PREPAID_ACE", "ACE_AWAITING_DECISION", "CONTINUING_AWAITING_PM"] }, endedAt: null },
-    select: { name: true, companyName: true, status: true, acePrepaidUntil: true, package: { select: { name: true, monthlyPriceCents: true } } },
+    where: { type: "ACE", OR: [{ status: { in: ["PREPAID_ACE", "ACE_AWAITING_DECISION", "CONTINUING_AWAITING_PM"] }, OR: [{ endedAt: null }, { endedAt: { gte: month.start } }] }, { status: "ENDED", endedAt: { gte: month.start } }] },
+    select: { name: true, companyName: true, status: true, acePrepaidUntil: true, endedAt: true, continuationDecision: true, clientAnsweredAt: true, package: { select: { name: true, monthlyPriceCents: true } } },
   });
   const ace: AceLine[] = aceClients.map((c) => ({
     name: c.name,
     company: c.companyName,
     plan: c.package?.name ?? "Custom",
     monthlyCents: c.package?.monthlyPriceCents ?? 0,
-    endsAt: c.acePrepaidUntil,
-    note: c.status === "PREPAID_ACE" ? "" : c.status === "ACE_AWAITING_DECISION" ? "ACE ended: awaiting decision" : "Continuing: awaiting payment method",
+    endsAt: c.continuationDecision === "ENDING" || c.status === "ENDED" ? c.endedAt ?? c.acePrepaidUntil : c.acePrepaidUntil,
+    decision: c.status === "ENDED" ? "ENDING" : c.continuationDecision,
+    answeredAt: c.clientAnsweredAt,
+    note: c.continuationDecision === "ENDING" || c.status === "ENDED" ? "Chose not to continue after ACE" : c.status === "PREPAID_ACE" ? "" : c.status === "ACE_AWAITING_DECISION" ? "ACE ended: awaiting decision" : "Continuing: awaiting payment method",
   }));
-  return buildBiweekly(rows, ace, { lastPaid, onboarding, outside });
+
+  const subs = await db.clientSubscription.findMany({
+    where: { client: { type: "DIRECT" }, OR: [{ endedAt: { gte: month.start } }, { endedAt: null, cancelAt: { not: null } }] },
+    select: { stripeSubscriptionId: true, endedAt: true, cancelAt: true, cancelReason: true, client: { select: { name: true, companyName: true } }, package: { select: { name: true, monthlyPriceCents: true } }, productName: true },
+  });
+  const liveBy = new Map(rows.map((r) => [r.subscriptionId, r]));
+  const cancelAt = new Map(subs.filter((s) => !s.endedAt && s.cancelAt).map((s) => [s.stripeSubscriptionId, s.cancelAt!]));
+  const cancelled: CancelLine[] = subs.map((s) => {
+    const live = liveBy.get(s.stripeSubscriptionId);
+    return {
+      subscriptionId: s.stripeSubscriptionId,
+      client: s.client.name,
+      business: s.client.companyName ?? "",
+      plan: planOf(live?.packageName ?? s.package?.name ?? s.productName ?? ""),
+      monthlyCents: live?.packageMonthlyCents ?? s.package?.monthlyPriceCents ?? 0,
+      kind: s.endedAt ? "Cancelled" : "Scheduled to end",
+      date: s.endedAt ?? s.cancelAt,
+      reason: s.cancelReason ?? "",
+    };
+  });
+  return buildBiweekly(rows, ace, { lastPaid, onboarding, outside, cancelAt, cancelled });
 }

@@ -19,6 +19,9 @@ export async function sendBiweeklyReport(): Promise<{ ok: true; to: string } | {
   const base = (process.env.PORTAL_BASE_URL ?? "").replace(/\/+$/, "");
   if (!base) return { ok: false, error: "The portal's web address (PORTAL_BASE_URL) is not set, so the email link would not work." };
   const t = templates.biweeklyReport({
+    forecastLabel: r.forecast.monthLabel,
+    forecast: formatUsd(r.forecast.confirmedCents),
+    cancelled: r.cancelled.length,
     date: fmtDate(r.generatedAt),
     activeCount: r.active.length,
     active: formatUsd(r.totals.activeCents),

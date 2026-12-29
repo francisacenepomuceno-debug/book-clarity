@@ -137,7 +137,7 @@ export const templates = {
     };
   },
 
-  biweeklyReport(i: { date: string; activeCount: number; active: string; pending: string; ace: string; total: string; annual: string; url: string }): Message {
+  biweeklyReport(i: { forecastLabel: string; forecast: string; cancelled: number; date: string; activeCount: number; active: string; pending: string; ace: string; total: string; annual: string; url: string }): Message {
     return {
       subject: `Book Clarity bi-weekly account status report - ${i.date}`,
       html: html(
@@ -149,6 +149,8 @@ export const templates = {
             ["ACE clients not on direct bill yet", i.ace],
             ["<strong>Total potential monthly revenue</strong>", `<strong>${i.total}</strong>`],
             ["Annualized", i.annual],
+            [`Expected ${esc(i.forecastLabel)} revenue`, i.forecast],
+            ["Cancelled or not continuing", String(i.cancelled)],
           ].map(([k, v]) => `<tr><td style="padding:3px 18px 3px 0">${k}</td><td style="padding:3px 0;text-align:right">${v}</td></tr>`).join("")}</table>`,
           `The full report is a PDF. You need to be signed in to the portal to open it.`,
         ],
