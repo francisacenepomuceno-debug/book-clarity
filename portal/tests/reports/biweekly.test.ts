@@ -152,7 +152,7 @@ describe("week by week forecast", () => {
     expect(by["Jan 4-10"]).toMatchObject({ clients: 2, expectedCents: 50000 });
     expect(by["Jan 18-24"]).toMatchObject({ clients: 1, expectedCents: 0, possibleCents: 50000 });
     expect(by["Jan 25-31"]).toMatchObject({ clients: 1, expectedCents: 40000 });
-    expect(r.forecast.undated).toEqual({ clients: 1, cents: 60000 });
+    expect(r.forecast.undated).toMatchObject({ clients: 1, cents: 60000 });
   });
   it("adds up to the forecast totals", () => {
     expect(sum(r.forecast.weeks) + r.forecast.undated.cents).toBe(r.forecast.bestCaseCents);
@@ -168,5 +168,13 @@ describe("week by week forecast", () => {
     expect(dec["Dec 14-20"]).toMatchObject({ clients: 1, expectedCents: 0, possibleCents: 50000 });
     expect(dec["Dec 28-31"]).toMatchObject({ clients: 1, expectedCents: 40000 });
   });
+  it("lists the clients and payments inside each week", () => {
+    const by = Object.fromEntries(r.forecast.weeks.map((w) => [w.label, w]));
+    expect(by["Jan 4-10"]!.items.map((x) => [x.client, x.monthlyCents])).toEqual([["B", 20000], ["C", 30000]]);
+    expect(r.forecast.undated.items.map((x) => x.client)).toEqual(["F"]);
+    for (const fc of [r.forecast, r.forecastThisMonth]) {
+      expect(fc.weeks.reduce((n, w) => n + w.items.length, 0) + fc.undated.items.length).toBe(fc.rows.length);
+      expect(fc.weeks.every((w) => w.items.length === w.clients)).toBe(true);
+    }
+  });
 });
-
