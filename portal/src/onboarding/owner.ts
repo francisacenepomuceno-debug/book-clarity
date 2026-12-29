@@ -30,7 +30,6 @@ export async function assignOnboardingOwner(onboardingId: string, userId: string
   }
   const o = await db.onboarding.findUnique({ where: { id: onboardingId } });
   if (!o) return { ok: false, error: "Onboarding not found." };
-  if (o.completedAt) return { ok: false, error: "This onboarding is already finished." };
   if (userId) {
     const u = await db.user.findUnique({ where: { id: userId } });
     if (!u || !can(u.role, "onboarding.manage")) return { ok: false, error: "Choose a team member who can manage onboarding." };

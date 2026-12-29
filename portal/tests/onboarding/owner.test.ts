@@ -49,6 +49,13 @@ describe("assigning an onboarding owner", () => {
     expect(await db.auditLog.count({ where: { action: "onboarding_owner_set", entityId: id } })).toBe(2);
   });
 
+  it("can set the owner on a finished onboarding too", async () => {
+    const alex = await user("Alex", "ADMIN");
+    const id = await ob("Acme", 0, { completedAt: new Date() });
+    expect((await assignOnboardingOwner(id, alex.id)).ok).toBe(true);
+    expect((await db.onboarding.findUniqueOrThrow({ where: { id } })).ownerUserId).toBe(alex.id);
+  });
+
   it("only accepts a team member who can manage onboarding", async () => {
     const viewer = await user("Vera", "VIEWER");
     const id = await ob("Acme", 0);
