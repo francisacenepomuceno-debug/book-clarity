@@ -65,6 +65,22 @@ export default async function BiweeklyPage() {
               </table>
             </div>
           ))}
+          {[r.forecastThisMonth, r.forecast].map((fc) => (
+            <div key={`clients-${fc.monthLabel}`}>
+              <h4>Clients and payments by week: {fc.monthLabel}</h4>
+              {[...fc.weeks.map((w) => ({ label: w.label + (w.past ? " (past)" : ""), items: w.items, cents: w.bestCents })), { label: "Not dated yet", items: fc.undated.items, cents: fc.undated.cents }].filter((g) => g.items.length).map((g) => (
+                <table key={g.label}>
+                  <thead><tr><th>{g.label}: client</th><th>Business</th><th>Plan</th><th className="num">Payment</th><th>Bill date</th><th>Basis</th></tr></thead>
+                  <tbody>
+                    {g.items.map((x) => (
+                      <tr key={`${x.client}-${x.business}-${x.monthlyCents}`}><td>{x.client}</td><td>{x.business}</td><td>{x.plan}</td><td className="num">{formatUsd(x.monthlyCents)}</td><td>{x.billDate ? fmtDate(x.billDate) : "To be set"}</td><td>{x.priceNote ? `${x.basis} (price change: ${x.priceNote})` : x.basis}</td></tr>
+                    ))}
+                    <tr><td><strong>Week total</strong></td><td /><td /><td className="num"><strong>{formatUsd(g.cents)}</strong></td><td /><td /></tr>
+                  </tbody>
+                </table>
+              ))}
+            </div>
+          ))}
           {r.forecast.rows.some((f) => f.priceNote) && (
             <>
               <h4>Scheduled price changes counted in the forecast</h4>

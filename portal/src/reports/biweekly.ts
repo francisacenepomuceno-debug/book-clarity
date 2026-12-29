@@ -21,12 +21,12 @@ export type ForecastRow = { client: string; business: string; plan: string; mont
 /** A price Stripe has scheduled for a subscription from a date (a subscription schedule phase), as the monthly package amount. */
 export type PriceChange = { at: Date; cents: number };
 /** One calendar week (Monday to Sunday, clipped to the month) of a forecast. */
-export type WeekRow = { label: string; startDay: number; endDay: number; past: boolean; clients: number; expectedCents: number; possibleCents: number; bestCents: number };
+export type WeekRow = { label: string; startDay: number; endDay: number; past: boolean; clients: number; expectedCents: number; possibleCents: number; bestCents: number; /** The clients and payments in this week, by bill date. */ items: ForecastRow[] };
 export type Forecast = {
   monthLabel: string;
   /** Week by week (Monday to Sunday). Clients with no bill date yet are in `undated`. */
   weeks: WeekRow[];
-  undated: { clients: number; cents: number };
+  undated: { clients: number; cents: number; items: ForecastRow[] };
   rows: ForecastRow[];
   /** Billing as usual (good-standing clients not ending, plus ACE clients who said they will continue). */
   confirmedCents: number;
@@ -211,7 +211,7 @@ const dayOf = (d: Date) => Number(new Intl.DateTimeFormat("en-US", { timeZone: T
 const dowMon = (d: Date) => MON.indexOf(new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short" }).format(d));
 
 /** Splits a month's forecast rows into Monday to Sunday weeks (clipped to the month) by bill date. */
-function weeksOf(rows: ForecastRow[], target: { start: Date; end: Date }, today: Date): { weeks: WeekRow[]; undated: { clients: number; cents: number } } {
+function weeksOf(rows: ForecastRow[], target: { start: Date; end: Date }, today: Date): { weeks: WeekRow[]; undated: { clients: number; cents: number; items: ForecastRow[] } } {
   const first = dowMon(target.start);
   const last = Math.round((target.end.getTime() - target.start.getTime()) / 86400_000);
   const mon = new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short" }).format(target.start);
@@ -219,16 +219,18 @@ function weeksOf(rows: ForecastRow[], target: { start: Date; end: Date }, today:
     const startDay = Math.max(1, w * 7 - first + 1);
     const endDay = Math.min(last, w * 7 - first + 7);
     const endsAt = target.start.getTime() + endDay * 86400_000;
-    return { label: `${mon} ${startDay}${endDay > startDay ? `-${endDay}` : ""}`, startDay, endDay, past: endsAt <= today.getTime(), clients: 0, expectedCents: 0, possibleCents: 0, bestCents: 0 };
+    return { label: `${mon} ${startDay}${endDay > startDay ? `-${endDay}` : ""}`, startDay, endDay, past: endsAt <= today.getTime(), clients: 0, expectedCents: 0, possibleCents: 0, bestCents: 0, items: [] };
   });
-  const undated = { clients: 0, cents: 0 };
+  const undated = { clients: 0, cents: 0, items: [] as ForecastRow[] };
   for (const r of rows) {
-    if (!r.billDate) { undated.clients++; undated.cents += r.monthlyCents; continue; }
+    if (!r.billDate) { undated.clients++; undated.cents += r.monthlyCents; undated.items.push(r); continue; }
     const w = weeks[Math.min(weeks.length - 1, Math.max(0, Math.floor((dayOf(r.billDate) - 1 + first) / 7)))]!;
     w.clients++;
+    w.items.push(r);
     if (SURE.has(r.basis)) w.expectedCents += r.monthlyCents; else w.possibleCents += r.monthlyCents;
     w.bestCents += r.monthlyCents;
   }
+  for (const w of weeks) w.items.sort((a, b) => (a.billDate?.getTime() ?? 0) - (b.billDate?.getTime() ?? 0) || a.client.localeCompare(b.client));
   return { weeks, undated };
 }
 

@@ -216,6 +216,21 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
   };
   weekly(r.forecastThisMonth, "Each client is counted on the usual day of the month they are billed");
   weekly(f, "Expected plus possible is the best case");
+  const detail = (fc: BiweeklyReport["forecast"]) => {
+    title(`Weekly clients: ${fc.monthLabel}`, "Clients and payments, on each client's usual bill day");
+    const groups = [...fc.weeks.map((w) => ({ label: w.label + (w.past ? " (past)" : ""), items: w.items, cents: w.bestCents })), { label: "Not dated yet", items: fc.undated.items, cents: fc.undated.cents }];
+    for (const g of groups) {
+      if (!g.items.length) continue;
+      room(60 + g.items.length * 16);
+      table(
+        [{ h: `${g.label}: client`, w: 150 }, { h: "Business", w: 160 }, { h: "Plan", w: 66 }, { h: "Payment", w: 76, right: true }, { h: "Bill date", w: 76 }, { h: "Basis", w: 120 }],
+        g.items.map((x) => [x.client, x.business, x.plan, usd(x.monthlyCents), x.billDate ? fmtDate(x.billDate) : "To be set", x.priceNote ? `${x.basis} (price change: ${x.priceNote})` : x.basis]),
+        ["Week total", "", "", usd(g.cents), "", ""],
+      );
+    }
+  };
+  detail(r.forecastThisMonth);
+  detail(f);
   title(`Who is expected to bill in ${f.monthLabel}`);
   if (f.rows.length)
     table(
