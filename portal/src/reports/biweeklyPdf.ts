@@ -160,10 +160,44 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
     );
   else empty("No packages to show.");
 
+  title("Cancelled or not continuing", `${r.monthLabel}: direct clients who cancelled or are set to end, and ACE clients who chose not to continue`);
+  if (r.cancelled.length)
+    table(
+      [{ h: "Client", w: 130 }, { h: "Business", w: 160 }, { h: "Plan", w: 62 }, { h: "Monthly rate", w: 70, right: true }, { h: "Type", w: 100 }, { h: "Date", w: 76 }, { h: "Reason", w: 170 }],
+      r.cancelled.map((c) => [c.client, c.business, c.plan, usd(c.monthlyCents), c.kind, d(c.date), c.reason]),
+      ["TOTAL MONTHLY RATE", "", "", usd(r.cancelled.reduce((n, c) => n + c.monthlyCents, 0)), "", "", ""],
+    );
+  else empty("Nobody cancelled or chose not to continue.");
+
   if (r.paused.length) {
     title("Paused or suspended", "Not counted in the totals above");
     table(rowCols, r.paused.map(asRow));
   }
+
+  // The next month's forecast starts on its own page.
+  const f = r.forecast;
+  page = doc.addPage([W, H]);
+  header(false);
+  title(`${f.monthLabel} forecast`, "Package rates only, before any card fees. An estimate, not a promise.");
+  table(
+    [{ h: "", w: 330 }, { h: "Monthly", w: 110, right: true }],
+    [
+      ["Expected: active clients billing as usual, and ACE clients who said they will continue", usd(f.confirmedCents)],
+      ["Possible: pending clients starting, past-due or at-risk clients paying, ACE clients not yet decided", usd(f.possibleCents)],
+      ["Not billing: ending, cancelled or not continuing (" + f.lostCount + ")", usd(f.lostCents)],
+    ],
+    ["Expected revenue (best case with the possible)", `${usd(f.confirmedCents)} (${usd(f.bestCaseCents)})`],
+  );
+  const dir = f.changeCents >= 0 ? "up" : "down";
+  empty(`Expected is ${dir} ${usd(Math.abs(f.changeCents))} from this month's active revenue of ${usd(r.totals.activeCents)}. Paused clients are left out.`);
+  title(`Who is expected to bill in ${f.monthLabel}`);
+  if (f.rows.length)
+    table(
+      [{ h: "Client", w: 140 }, { h: "Business", w: 190 }, { h: "Plan", w: 70 }, { h: "Monthly rate", w: 76, right: true }, { h: "Bill date", w: 80 }, { h: "Basis", w: 100 }],
+      f.rows.map((x) => [x.client, x.business, x.plan, usd(x.monthlyCents), x.billDate ? fmtDate(x.billDate) : "To be set", x.basis]),
+      ["TOTAL (best case)", "", "", usd(f.bestCaseCents), "", ""],
+    );
+  else empty("Nothing is expected to bill.");
 
   const pages = doc.getPages();
   pages.forEach((p, i) => {

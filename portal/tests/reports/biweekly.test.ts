@@ -45,3 +45,49 @@ describe("bi-weekly report", () => {
     expect(pdf.bytes.length).toBeGreaterThan(500);
   });
 });
+
+describe("cancellations and the January forecast", () => {
+  const now = new Date("2026-12-28T12:00:00Z");
+  const jan = (d: number) => new Date(`2027-01-${String(d).padStart(2, "0")}T12:00:00Z`);
+  const acePeople: AceLine[] = [
+    { name: "Ace Stay", company: "Stay Co", plan: "Essentials", monthlyCents: 35000, endsAt: jan(10), note: "", decision: "CONTINUING" },
+    { name: "Ace Maybe", company: "", plan: "Growth", monthlyCents: 65000, endsAt: jan(20), note: "", decision: null },
+    { name: "Ace Later", company: "", plan: "Essentials", monthlyCents: 35000, endsAt: new Date("2027-03-01T12:00:00Z"), note: "", decision: null },
+    { name: "Ace Gone", company: "Gone Co", plan: "Essentials", monthlyCents: 35000, endsAt: jan(5), note: "Chose not to continue after ACE", decision: "ENDING" },
+  ];
+  const direct = [
+    live({ subscriptionId: "a", name: "Pays", nextChargeDate: jan(5) }),
+    live({ subscriptionId: "b", name: "Leaves", nextChargeDate: jan(8) }),
+    live({ subscriptionId: "c", name: "Late", status: "PAST_DUE", nextChargeDate: jan(12), packageMonthlyCents: 65000 }),
+    live({ subscriptionId: "d", name: "New", status: "ONBOARDING", packageMonthlyCents: 95000 }),
+    live({ subscriptionId: "e", name: "Paused", status: "PAUSED" }),
+  ];
+  const x2 = {
+    lastPaid: new Map<string, Date>(), onboarding: new Map(), outside: new Map(),
+    cancelAt: new Map([["b", new Date("2027-01-08T12:00:00Z")]]),
+    cancelled: [{ client: "Gone Already", business: "GA", plan: "Growth", monthlyCents: 65000, kind: "Cancelled" as const, date: new Date("2026-12-20T12:00:00Z"), reason: "Price" }],
+  };
+  const r = buildBiweekly(direct, acePeople, x2, now);
+
+  it("lists direct cancellations and ACE clients who will not continue", () => {
+    expect(r.cancelled.map((c) => `${c.client}:${c.kind}`)).toEqual(["Gone Already:Cancelled", "Ace Gone:ACE: not continuing"]);
+    expect(r.ace.map((a) => a.name)).toEqual(["Ace Later", "Ace Maybe", "Ace Stay"]);
+    expect(r.totals.aceCents).toBe(135000);
+  });
+  it("forecasts January: expected, possible and not billing", () => {
+    expect(r.forecast.monthLabel).toContain("January");
+    const by = Object.fromEntries(r.forecast.rows.map((f) => [f.client, f.basis]));
+    expect(by).toEqual({ "Ace Stay": "ACE continuing", Pays: "Active", Late: "Past due", "Ace Maybe": "ACE undecided", New: "Pending start" });
+    expect(r.forecast.confirmedCents).toBe(35000 + 35000);
+    expect(r.forecast.possibleCents).toBe(65000 + 65000 + 95000);
+    expect(r.forecast.bestCaseCents).toBe(70000 + 225000);
+    // "Leaves" ends on its bill date and Ace Gone ends in January: neither bills.
+    expect(r.forecast.lostCount).toBe(2);
+    expect(r.forecast.lostCents).toBe(35000 + 35000);
+    expect(r.forecast.rows.find((f) => f.client === "Pays")!.billDate!.toISOString().slice(0, 10)).toBe("2027-01-05");
+  });
+  it("makes a PDF with the new sections", async () => {
+    const pdf = await biweeklyReportPdf(r);
+    expect(Buffer.from(pdf.bytes).subarray(0, 5).toString()).toBe("%PDF-");
+  });
+});

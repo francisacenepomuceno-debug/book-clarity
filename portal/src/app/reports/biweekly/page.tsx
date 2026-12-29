@@ -41,6 +41,29 @@ export default async function BiweeklyPage() {
           </table>
         </section>
         <section className="panel pad">
+          <h3>{r.forecast.monthLabel} forecast</h3>
+          <table>
+            <tbody>
+              <tr><td>Expected (active billing as usual, ACE continuing)</td><td className="num">{formatUsd(r.forecast.confirmedCents)}</td></tr>
+              <tr><td>Possible (pending, past due or at risk, ACE undecided)</td><td className="num">{formatUsd(r.forecast.possibleCents)}</td></tr>
+              <tr><td>Best case</td><td className="num">{formatUsd(r.forecast.bestCaseCents)}</td></tr>
+              <tr><td>Not billing: ending or not continuing ({r.forecast.lostCount})</td><td className="num">{formatUsd(r.forecast.lostCents)}</td></tr>
+            </tbody>
+          </table>
+          <p className="muted">The PDF lists every client expected to bill, with the date and basis.</p>
+        </section>
+        <section className="panel pad">
+          <h3>Cancelled or not continuing ({r.cancelled.length})</h3>
+          {r.cancelled.length === 0 ? <p className="muted">Nobody cancelled or chose not to continue.</p> : (
+            <table>
+              <thead><tr><th>Client</th><th>Business</th><th>Plan</th><th className="num">Monthly rate</th><th>Type</th><th>Date</th><th>Reason</th></tr></thead>
+              <tbody>
+                {r.cancelled.map((c, i) => <tr key={i}><td>{c.client}</td><td>{c.business}</td><td>{c.plan}</td><td className="num">{formatUsd(c.monthlyCents)}</td><td>{c.kind}</td><td>{fmtDate(c.date)}</td><td>{c.reason}</td></tr>)}
+              </tbody>
+            </table>
+          )}
+        </section>
+        <section className="panel pad">
           <h3>Packages</h3>
           <table>
             <thead><tr><th>Package</th><th className="num">Clients</th><th className="num">Revenue</th></tr></thead>
