@@ -129,3 +129,43 @@ describe("scheduled price changes", () => {
   });
 });
 
+describe("week by week forecast", () => {
+  const now = new Date("2026-12-28T12:00:00Z");
+  const at = (m: string, d: number) => new Date(`${m}-${String(d).padStart(2, "0")}T17:00:00Z`);
+  const rows = [
+    live({ subscriptionId: "a", name: "A", nextChargeDate: at("2027-01", 2), packageMonthlyCents: 10000 }),
+    live({ subscriptionId: "b", name: "B", nextChargeDate: at("2027-01", 6), packageMonthlyCents: 20000 }),
+    live({ subscriptionId: "c", name: "C", nextChargeDate: at("2027-01", 6), packageMonthlyCents: 30000 }),
+    live({ subscriptionId: "d", name: "D", nextChargeDate: at("2027-01", 31), packageMonthlyCents: 40000 }),
+    live({ subscriptionId: "e", name: "E", status: "PAST_DUE", nextChargeDate: at("2027-01", 20), packageMonthlyCents: 50000 }),
+    live({ subscriptionId: "f", name: "F", status: "ONBOARDING", packageMonthlyCents: 60000 }),
+  ];
+  const r = buildBiweekly(rows, [], { lastPaid: new Map(), onboarding: new Map(), outside: new Map() }, now);
+  const sum = (w: { bestCents: number }[]) => w.reduce((n, x) => n + x.bestCents, 0);
+
+  it("splits January into Monday to Sunday weeks", () => {
+    // Jan 1, 2027 is a Friday: weeks are Jan 1-3, 4-10, 11-17, 18-24, 25-31.
+    expect(r.forecast.weeks.map((w) => w.label)).toEqual(["Jan 1-3", "Jan 4-10", "Jan 11-17", "Jan 18-24", "Jan 25-31"]);
+    const by = Object.fromEntries(r.forecast.weeks.map((w) => [w.label, w]));
+    expect(by["Jan 1-3"]).toMatchObject({ clients: 1, expectedCents: 10000 });
+    expect(by["Jan 4-10"]).toMatchObject({ clients: 2, expectedCents: 50000 });
+    expect(by["Jan 18-24"]).toMatchObject({ clients: 1, expectedCents: 0, possibleCents: 50000 });
+    expect(by["Jan 25-31"]).toMatchObject({ clients: 1, expectedCents: 40000 });
+    expect(r.forecast.undated).toEqual({ clients: 1, cents: 60000 });
+  });
+  it("adds up to the forecast totals", () => {
+    expect(sum(r.forecast.weeks) + r.forecast.undated.cents).toBe(r.forecast.bestCaseCents);
+    expect(sum(r.forecastThisMonth.weeks) + r.forecastThisMonth.undated.cents).toBe(r.forecastThisMonth.bestCaseCents);
+  });
+  it("splits December too, marking weeks that are over", () => {
+    // Dec 1, 2026 is a Tuesday: weeks are Dec 1-6, 7-13, 14-20, 21-27, 28-31.
+    expect(r.forecastThisMonth.weeks.map((w) => w.label)).toEqual(["Dec 1-6", "Dec 7-13", "Dec 14-20", "Dec 21-27", "Dec 28-31"]);
+    expect(r.forecastThisMonth.weeks.map((w) => w.past)).toEqual([true, true, true, true, false]);
+    const dec = Object.fromEntries(r.forecastThisMonth.weeks.map((w) => [w.label, w]));
+    // Bills fall on the same day of the month: A on the 2nd, B and C on the 6th, E (past due) on the 20th, D on the 31st.
+    expect(dec["Dec 1-6"]).toMatchObject({ clients: 3, expectedCents: 60000 });
+    expect(dec["Dec 14-20"]).toMatchObject({ clients: 1, expectedCents: 0, possibleCents: 50000 });
+    expect(dec["Dec 28-31"]).toMatchObject({ clients: 1, expectedCents: 40000 });
+  });
+});
+
