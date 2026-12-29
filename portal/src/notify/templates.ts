@@ -137,6 +137,27 @@ export const templates = {
     };
   },
 
+  biweeklyReport(i: { date: string; activeCount: number; active: string; pending: string; ace: string; total: string; annual: string; url: string }): Message {
+    return {
+      subject: `Book Clarity bi-weekly account status report - ${i.date}`,
+      html: html(
+        [
+          `Here is the bi-weekly account status report as of <strong>${esc(i.date)}</strong>.`,
+          `<table style="border-collapse:collapse;font-size:14px;margin:0 0 4px">${[
+            [`Current active revenue (${i.activeCount} clients)`, i.active],
+            ["Pending additional revenue", i.pending],
+            ["ACE clients not on direct bill yet", i.ace],
+            ["<strong>Total potential monthly revenue</strong>", `<strong>${i.total}</strong>`],
+            ["Annualized", i.annual],
+          ].map(([k, v]) => `<tr><td style="padding:3px 18px 3px 0">${k}</td><td style="padding:3px 0;text-align:right">${v}</td></tr>`).join("")}</table>`,
+          `The full report is a PDF. You need to be signed in to the portal to open it.`,
+        ],
+        { label: "Open the PDF", url: i.url },
+      ),
+      sms: sms(`Book Clarity bi-weekly report ready: total potential monthly revenue ${i.total}.`),
+    };
+  },
+
   cronAlert(i: { problems: string[]; url: string }): Message {
     return {
       subject: "Action needed: scheduled jobs in the portal have stopped or keep failing",

@@ -1,0 +1,174 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { ansi } from "@/reports/export";
+import { formatUsd } from "@/lib/money";
+import { fmtDate } from "@/lib/format";
+import type { BiweeklyReport } from "@/reports/biweekly";
+
+const navy = rgb(0.122, 0.137, 0.525);
+const green = rgb(0.078, 0.612, 0.227);
+const ink = rgb(0.106, 0.122, 0.141);
+const muted = rgb(0.357, 0.396, 0.451);
+const rule = rgb(0.89, 0.9, 0.918);
+const band = rgb(0.955, 0.96, 0.975);
+const white = rgb(1, 1, 1);
+const [W, H, M] = [792, 612, 40];
+
+async function logoPng(): Promise<Uint8Array | null> {
+  try {
+    return await readFile(path.join(process.cwd(), "public", "brand", "book-clarity-logo.png"));
+  } catch {
+    return null;
+  }
+}
+
+type Col = { h: string; w: number; right?: boolean };
+
+/** The bi-weekly account status report as a branded landscape PDF (Book Clarity logo, navy and green). */
+export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uint8Array; filename: string }> {
+  const doc = await PDFDocument.create();
+  const stamp = fmtDate(r.generatedAt);
+  doc.setTitle(`Bi-Weekly Account Status Report - ${stamp}`);
+  doc.setAuthor("Book Clarity, LLC");
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const png = await logoPng();
+  const logo = png ? await doc.embedPng(png) : null;
+
+  const fit = (text: string, f: PDFFont, size: number, width: number) => {
+    let t = ansi(text);
+    if (f.widthOfTextAtSize(t, size) <= width) return t;
+    while (t.length > 1 && f.widthOfTextAtSize(`${t}...`, size) > width) t = t.slice(0, -1);
+    return `${t}...`;
+  };
+
+  let page: PDFPage = doc.addPage([W, H]);
+  let y = H - M;
+  const header = (first: boolean) => {
+    if (logo) {
+      const h = first ? 40 : 28;
+      page.drawImage(logo, { x: M, y: H - M - h + 6, width: (logo.width / logo.height) * h, height: h });
+    } else page.drawText("Book Clarity", { x: M, y: H - M - 20, size: 18, font: bold, color: navy });
+    const t = "Bi-Weekly Account Status Report";
+    page.drawText(t, { x: W - M - bold.widthOfTextAtSize(t, first ? 17 : 12), y: H - M - (first ? 14 : 10), size: first ? 17 : 12, font: bold, color: navy });
+    const d = `As of ${stamp}`;
+    page.drawText(d, { x: W - M - font.widthOfTextAtSize(d, 10), y: H - M - (first ? 30 : 24), size: 10, font, color: muted });
+    const top = H - M - (first ? 50 : 36);
+    page.drawRectangle({ x: M, y: top, width: W - 2 * M, height: 2, color: green });
+    y = top - 16;
+  };
+  header(true);
+  const room = (need: number, again?: () => void) => {
+    if (y - need >= M + 14) return;
+    page = doc.addPage([W, H]);
+    header(false);
+    again?.();
+  };
+
+  const title = (t: string, sub?: string) => {
+    room(60);
+    page.drawText(t, { x: M, y: y - 12, size: 13, font: bold, color: navy });
+    if (sub) page.drawText(fit(sub, font, 9, W - 2 * M - 220), { x: M + 230, y: y - 11, size: 9, font, color: muted });
+    y -= 22;
+  };
+
+  /** One table: a navy header row, striped rows, an optional bold total row. Repeats the header after a page break. */
+  const table = (cols: Col[], rows: string[][], total?: string[]) => {
+    const total_w = cols.reduce((n, c) => n + c.w, 0);
+    const scale = (W - 2 * M) / total_w;
+    const cs = cols.map((c) => ({ ...c, w: c.w * scale }));
+    const draw = (cells: string[], f: PDFFont, color: typeof ink, bg?: typeof band) => {
+      if (bg) page.drawRectangle({ x: M, y: y - 15, width: W - 2 * M, height: 15, color: bg });
+      let x = M;
+      cs.forEach((c, i) => {
+        const v = fit(cells[i] ?? "", f, 8, c.w - 8);
+        page.drawText(v, { x: c.right ? x + c.w - 4 - f.widthOfTextAtSize(v, 8) : x + 4, y: y - 11, size: 8, font: f, color });
+        x += c.w;
+      });
+      y -= 15;
+    };
+    const head = () => draw(cs.map((c) => c.h), bold, white, navy);
+    room(60);
+    // The header row gets its colour from draw's bg; the cells are right-aligned where the column asks.
+    head();
+    rows.forEach((row, n) => {
+      room(18, head);
+      draw(row, font, ink, n % 2 ? band : undefined);
+    });
+    if (total) {
+      room(18, head);
+      page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1, color: green });
+      draw(total, bold, ink);
+    }
+    y -= 14;
+  };
+
+  const usd = (c: number) => formatUsd(c);
+  const d = (x: Date | null) => (x ? fmtDate(x) : "");
+  const empty = (t: string) => {
+    room(24);
+    page.drawText(t, { x: M, y: y - 10, size: 9, font, color: muted });
+    y -= 22;
+  };
+
+  const rowCols: Col[] = [
+    { h: "Client", w: 112 }, { h: "Business", w: 150 }, { h: "Plan", w: 62 }, { h: "Monthly rate", w: 64, right: true },
+    { h: "Last payment", w: 74 }, { h: "Next invoice", w: 80 }, { h: "Status", w: 82 }, { h: "Notes", w: 190 },
+  ];
+  const asRow = (x: BiweeklyReport["active"][number]) => [x.client, x.business, x.plan, usd(x.monthlyCents), d(x.lastPaid), d(x.nextInvoice), x.status, x.notes];
+
+  title("Active clients", `${r.active.length} on direct billing`);
+  if (r.active.length) table(rowCols, r.active.map(asRow), ["TOTAL", "", "", usd(r.totals.activeCents), "", "", "", ""]);
+  else empty("No active clients.");
+
+  title("Pending additional revenue", "Signed up, not fully started");
+  if (r.pending.length)
+    table(
+      [{ h: "Client", w: 130 }, { h: "Business", w: 170 }, { h: "Plan", w: 70 }, { h: "Monthly rate", w: 70, right: true }, { h: "Status", w: 70 }, { h: "Notes", w: 260 }],
+      r.pending.map((x) => [x.client, x.business, x.plan, usd(x.monthlyCents), x.status, x.notes]),
+      ["TOTAL", "", "", usd(r.totals.pendingCents), "", ""],
+    );
+  else empty("Nobody is pending.");
+
+  title("ACE clients not on direct bill yet");
+  if (r.ace.length)
+    table(
+      [{ h: "Client", w: 130 }, { h: "Business", w: 170 }, { h: "Plan", w: 70 }, { h: "Monthly rate", w: 70, right: true }, { h: "End of 6 months", w: 90 }, { h: "Remarks", w: 240 }],
+      r.ace.map((a) => [a.name, a.company ?? "", a.plan, usd(a.monthlyCents), d(a.endsAt), a.note]),
+      ["TOTAL", "", "", usd(r.totals.aceCents), "", ""],
+    );
+  else empty("No ACE clients waiting to move to direct billing.");
+
+  title("Potential monthly revenue");
+  table(
+    [{ h: "", w: 260 }, { h: "Monthly", w: 110, right: true }, { h: "Annualized", w: 110, right: true }],
+    [
+      ["Current active revenue", usd(r.totals.activeCents), usd(r.totals.activeCents * 12)],
+      ["Pending additional revenue", usd(r.totals.pendingCents), usd(r.totals.pendingCents * 12)],
+      ["ACE clients (not on direct bill yet)", usd(r.totals.aceCents), usd(r.totals.aceCents * 12)],
+    ],
+    ["Total potential monthly revenue", usd(r.totals.totalCents), usd(r.totals.totalCents * 12)],
+  );
+
+  title("Packages");
+  if (r.packages.length)
+    table(
+      [{ h: "Package", w: 200 }, { h: "Number of clients", w: 120, right: true }, { h: "Revenue per package", w: 140, right: true }],
+      r.packages.map((p) => [p.name, String(p.clients), usd(p.cents)]),
+      ["", String(r.packages.reduce((n, p) => n + p.clients, 0)), usd(r.packages.reduce((n, p) => n + p.cents, 0))],
+    );
+  else empty("No packages to show.");
+
+  if (r.paused.length) {
+    title("Paused or suspended", "Not counted in the totals above");
+    table(rowCols, r.paused.map(asRow));
+  }
+
+  const pages = doc.getPages();
+  pages.forEach((p, i) => {
+    const t = `Book Clarity, LLC  |  Confidential  |  Page ${i + 1} of ${pages.length}`;
+    p.drawText(t, { x: W / 2 - font.widthOfTextAtSize(t, 8) / 2, y: 22, size: 8, font, color: muted });
+  });
+  return { bytes: await doc.save(), filename: `book-clarity-biweekly-report-${r.generatedAt.toISOString().slice(0, 10)}.pdf` };
+}
