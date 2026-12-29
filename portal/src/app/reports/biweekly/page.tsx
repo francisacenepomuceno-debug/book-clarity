@@ -1,6 +1,6 @@
 import { requirePermission } from "@/auth/permissions";
 import { PortalHeader } from "@/app/PortalHeader";
-import { loadBiweekly } from "@/reports/biweekly";
+import { GROUP_DESCRIPTIONS, loadBiweekly, type PackageRow } from "@/reports/biweekly";
 import { REPORT_TO } from "@/reports/biweeklySend";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
@@ -66,11 +66,29 @@ export default async function BiweeklyPage() {
         <section className="panel pad">
           <h3>Packages</h3>
           <table>
-            <thead><tr><th>Package</th><th className="num">Clients</th><th className="num">Revenue</th></tr></thead>
+            <thead>
+              <tr><th rowSpan={2}>Package</th><th colSpan={2} className="num">Active</th><th colSpan={2} className="num">Pending</th><th colSpan={2} className="num">ACE</th><th colSpan={2} className="num">All three</th></tr>
+              <tr>{["Clients", "Revenue", "Clients", "Revenue", "Clients", "Revenue", "Clients", "Revenue"].map((h, i) => <th key={i} className="num">{h}</th>)}</tr>
+            </thead>
             <tbody>
-              {r.packages.map((p) => <tr key={p.name}><td>{p.name}</td><td className="num">{p.clients}</td><td className="num">{formatUsd(p.cents)}</td></tr>)}
+              {r.packages.map((p) => (
+                <tr key={p.name}>
+                  <td>{p.name}</td>
+                  {[p.active, p.pending, p.ace, p].flatMap((t, i) => [<td key={`c${i}`} className="num">{t.clients}</td>, <td key={`r${i}`} className="num">{formatUsd(t.cents)}</td>])}
+                </tr>
+              ))}
+              <tr>
+                <td><strong>Total</strong></td>
+                {[(p: PackageRow) => p.active, (p: PackageRow) => p.pending, (p: PackageRow) => p.ace, (p: PackageRow) => p].flatMap((pick, i) => [
+                  <td key={`c${i}`} className="num"><strong>{r.packages.reduce((n, p) => n + pick(p).clients, 0)}</strong></td>,
+                  <td key={`r${i}`} className="num"><strong>{formatUsd(r.packages.reduce((n, p) => n + pick(p).cents, 0))}</strong></td>,
+                ])}
+              </tr>
             </tbody>
           </table>
+          <ul className="muted" style={{ marginTop: 10 }}>
+            {GROUP_DESCRIPTIONS.map((g) => <li key={g.label}><strong>{g.label}:</strong> {g.text}</li>)}
+          </ul>
         </section>
         <section className="panel pad">
           <h3>Active clients ({r.active.length})</h3>

@@ -42,6 +42,9 @@ export type Extras = {
 };
 
 export type ReportRow = { client: string; business: string; plan: string; monthlyCents: number; lastPaid: Date | null; nextInvoice: Date | null; status: string; notes: string };
+type Tally = { clients: number; cents: number };
+/** One package: how many clients and how much monthly revenue in each group, and in all three together. */
+export type PackageRow = { name: string; active: Tally; pending: Tally; ace: Tally; clients: number; cents: number };
 export type BiweeklyReport = {
   generatedAt: Date;
   active: ReportRow[];
@@ -53,8 +56,15 @@ export type BiweeklyReport = {
   monthLabel: string;
   forecast: Forecast;
   totals: { activeCents: number; pendingCents: number; aceCents: number; totalCents: number };
-  packages: { name: string; clients: number; cents: number }[];
+  packages: PackageRow[];
 };
+
+/** What each group in the Packages table means (shown under it in the page and the PDF). */
+export const GROUP_DESCRIPTIONS = [
+  { label: "Active clients (paying now)", text: "clients on direct billing who are in good standing, past due or at risk." },
+  { label: "Pending clients (not paying yet)", text: "they've signed up but haven't finished starting. Their first monthly fee or agreement is still outstanding." },
+  { label: "ACE clients (not paying monthly yet)", text: "their first six months were prepaid through ACE, and they haven't moved to monthly billing." },
+] as const;
 
 const ACTIVE = new Set(["CURRENT", "UNPAID", "PAST_DUE", "AT_RISK"]);
 const PENDING = new Set(["ONBOARDING", "NOT_STARTED"]);
@@ -105,14 +115,19 @@ export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: 
   const totals = { activeCents: sum(active), pendingCents: sum(pending), aceCents: sum(aceSorted), totalCents: 0 };
   totals.totalCents = totals.activeCents + totals.pendingCents + totals.aceCents;
 
-  const pk = new Map<string, { clients: number; cents: number }>();
-  for (const r of [...active, ...pending, ...aceSorted.map((a) => ({ plan: planOf(a.plan), monthlyCents: a.monthlyCents }))]) {
-    const p = pk.get(r.plan) ?? { clients: 0, cents: 0 };
+  const pk = new Map<string, Omit<PackageRow, "name">>();
+  const tally = (group: "active" | "pending" | "ace", plan: string, cents: number) => {
+    const p = pk.get(plan) ?? { active: { clients: 0, cents: 0 }, pending: { clients: 0, cents: 0 }, ace: { clients: 0, cents: 0 }, clients: 0, cents: 0 };
+    p[group].clients++;
+    p[group].cents += cents;
     p.clients++;
-    p.cents += r.monthlyCents;
-    pk.set(r.plan, p);
-  }
-  const packages = [...PLANS, "Custom"].filter((n) => pk.has(n)).map((n) => ({ name: n, ...pk.get(n)! }));
+    p.cents += cents;
+    pk.set(plan, p);
+  };
+  for (const r of active) tally("active", r.plan, r.monthlyCents);
+  for (const r of pending) tally("pending", r.plan, r.monthlyCents);
+  for (const a of aceSorted) tally("ace", planOf(a.plan), a.monthlyCents);
+  const packages: PackageRow[] = [...PLANS, "Custom"].filter((n) => pk.has(n)).map((n) => ({ name: n, ...pk.get(n)! }));
   const forecast = buildForecast({ direct, active, pending, ace: aceSorted, aceEnding, cancelled, cancelAt: x.cancelAt ?? new Map(), next, activeCents: totals.activeCents, line, now });
   return { generatedAt: now, active, pending, ace: aceSorted, paused, cancelled, monthLabel: month.label, forecast, totals, packages };
 }
