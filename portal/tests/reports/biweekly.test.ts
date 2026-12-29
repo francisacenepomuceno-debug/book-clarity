@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { describe, expect, it } from "vitest";
-import { buildBiweekly, planOf, type LiveLine, type AceLine } from "@/reports/biweekly";
+import { GROUP_DESCRIPTIONS, buildBiweekly, planOf, type LiveLine, type AceLine } from "@/reports/biweekly";
 import { biweeklyReportPdf } from "@/reports/biweeklyPdf";
 
 const live = (o: Partial<LiveLine> & { subscriptionId: string }): LiveLine => ({
@@ -32,8 +32,16 @@ describe("bi-weekly report", () => {
     expect(r.pending[0]!.notes).toBe("Agreement signed. Onboarding fee not paid");
   });
   it("counts packages, with anything unnamed as Custom", () => {
-    expect(r.packages).toEqual([{ name: "Essentials", clients: 2, cents: 70000 }, { name: "Growth", clients: 1, cents: 65000 }, { name: "Custom", clients: 1, cents: 150000 }]);
+    const t = (clients: number, cents: number) => ({ clients, cents });
+    expect(r.packages).toEqual([
+      { name: "Essentials", active: t(1, 35000), pending: t(0, 0), ace: t(1, 35000), clients: 2, cents: 70000 },
+      { name: "Growth", active: t(1, 65000), pending: t(0, 0), ace: t(0, 0), clients: 1, cents: 65000 },
+      { name: "Custom", active: t(0, 0), pending: t(1, 150000), ace: t(0, 0), clients: 1, cents: 150000 },
+    ]);
     expect(planOf("Enterprise Plus")).toBe("Enterprise");
+  });
+  it("describes the three groups", () => {
+    expect(GROUP_DESCRIPTIONS.map((g) => g.label)).toEqual(["Active clients (paying now)", "Pending clients (not paying yet)", "ACE clients (not paying monthly yet)"]);
   });
   it("makes a PDF", async () => {
     const pdf = await biweeklyReportPdf(r);

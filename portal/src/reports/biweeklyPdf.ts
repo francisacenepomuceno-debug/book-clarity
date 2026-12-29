@@ -4,7 +4,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { ansi } from "@/reports/export";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
-import type { BiweeklyReport } from "@/reports/biweekly";
+import { GROUP_DESCRIPTIONS, type BiweeklyReport } from "@/reports/biweekly";
 
 const navy = rgb(0.122, 0.137, 0.525);
 const green = rgb(0.078, 0.612, 0.227);
@@ -151,14 +151,28 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
     ["Total potential monthly revenue", usd(r.totals.totalCents), usd(r.totals.totalCents * 12)],
   );
 
-  title("Packages");
-  if (r.packages.length)
+  room(130); // keep the heading with its table
+  title("Packages", "Clients and monthly revenue, split by active, pending and ACE");
+  if (r.packages.length) {
+    const sumOf = (pick: (p: BiweeklyReport["packages"][number]) => { clients: number; cents: number }) => ({
+      clients: r.packages.reduce((n, p) => n + pick(p).clients, 0),
+      cents: r.packages.reduce((n, p) => n + pick(p).cents, 0),
+    });
+    const cell = (t: { clients: number; cents: number }) => `${t.clients}  |  ${usd(t.cents)}`;
+    const all = (p: { clients: number; cents: number }) => cell(p);
     table(
-      [{ h: "Package", w: 200 }, { h: "Number of clients", w: 120, right: true }, { h: "Revenue per package", w: 140, right: true }],
-      r.packages.map((p) => [p.name, String(p.clients), usd(p.cents)]),
-      ["", String(r.packages.reduce((n, p) => n + p.clients, 0)), usd(r.packages.reduce((n, p) => n + p.cents, 0))],
+      [{ h: "Package", w: 110 }, { h: "Active (clients | revenue)", w: 150, right: true }, { h: "Pending", w: 130, right: true }, { h: "ACE", w: 130, right: true }, { h: "All three", w: 150, right: true }],
+      r.packages.map((p) => [p.name, cell(p.active), cell(p.pending), cell(p.ace), all(p)]),
+      ["TOTAL", cell(sumOf((p) => p.active)), cell(sumOf((p) => p.pending)), cell(sumOf((p) => p.ace)), cell(sumOf((p) => p))],
     );
-  else empty("No packages to show.");
+    for (const g of GROUP_DESCRIPTIONS) {
+      room(14);
+      page.drawText(g.label + ": ", { x: M, y: y - 8, size: 8, font: bold, color: ink });
+      page.drawText(fit(g.text, font, 8, W - 2 * M - bold.widthOfTextAtSize(g.label + ": ", 8)), { x: M + bold.widthOfTextAtSize(g.label + ": ", 8), y: y - 8, size: 8, font, color: muted });
+      y -= 12;
+    }
+    y -= 10;
+  } else empty("No packages to show.");
 
   title("Cancelled or not continuing", `${r.monthLabel}: direct clients who cancelled or are set to end, and ACE clients who chose not to continue`);
   if (r.cancelled.length)
