@@ -43,6 +43,28 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
     return `${t}...`;
   };
 
+  /** Breaks text into lines that fit the width, on spaces (a single word longer than the width is split). */
+  const wrap = (text: string, f: PDFFont, size: number, width: number): string[] => {
+    const lines: string[] = [];
+    let line = "";
+    for (const word of ansi(text).split(/\s+/).filter(Boolean)) {
+      let w = word;
+      while (f.widthOfTextAtSize(w, size) > width && w.length > 1) {
+        // Split a word that is wider than the column.
+        let cut = w.length - 1;
+        while (cut > 1 && f.widthOfTextAtSize(w.slice(0, cut), size) > width) cut--;
+        if (line) { lines.push(line); line = ""; }
+        lines.push(w.slice(0, cut));
+        w = w.slice(cut);
+      }
+      const next = line ? `${line} ${w}` : w;
+      if (!line || f.widthOfTextAtSize(next, size) <= width) line = next;
+      else { lines.push(line); line = w; }
+    }
+    if (line) lines.push(line);
+    return lines.length ? lines : [""];
+  };
+
   let page: PDFPage = doc.addPage([W, H]);
   let y = H - M;
   const header = (first: boolean) => {
@@ -78,26 +100,32 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
     const total_w = cols.reduce((n, c) => n + c.w, 0);
     const scale = (W - 2 * M) / total_w;
     const cs = cols.map((c) => ({ ...c, w: c.w * scale }));
+    // Long text (notes, business names) wraps onto more lines inside its column instead of being cut off.
+    const linesOf = (cells: string[], f: PDFFont) => cs.map((c, i) => wrap(cells[i] ?? "", f, 8, c.w - 8));
+    const heightOf = (cells: string[], f: PDFFont) => Math.max(15, Math.max(...linesOf(cells, f).map((l) => l.length)) * 10 + 5);
     const draw = (cells: string[], f: PDFFont, color: typeof ink, bg?: typeof band) => {
-      if (bg) page.drawRectangle({ x: M, y: y - 15, width: W - 2 * M, height: 15, color: bg });
+      const lines = linesOf(cells, f);
+      const h = Math.max(15, Math.max(...lines.map((l) => l.length)) * 10 + 5);
+      if (bg) page.drawRectangle({ x: M, y: y - h, width: W - 2 * M, height: h, color: bg });
       let x = M;
       cs.forEach((c, i) => {
-        const v = fit(cells[i] ?? "", f, 8, c.w - 8);
-        page.drawText(v, { x: c.right ? x + c.w - 4 - f.widthOfTextAtSize(v, 8) : x + 4, y: y - 11, size: 8, font: f, color });
+        lines[i]!.forEach((v, k) => {
+          page.drawText(v, { x: c.right ? x + c.w - 4 - f.widthOfTextAtSize(v, 8) : x + 4, y: y - 11 - k * 10, size: 8, font: f, color });
+        });
         x += c.w;
       });
-      y -= 15;
+      y -= h;
     };
     const head = () => draw(cs.map((c) => c.h), bold, white, navy);
     room(60);
     // The header row gets its colour from draw's bg; the cells are right-aligned where the column asks.
     head();
     rows.forEach((row, n) => {
-      room(18, head);
+      room(heightOf(row, font) + 3, head);
       draw(row, font, ink, n % 2 ? band : undefined);
     });
     if (total) {
-      room(18, head);
+      room(heightOf(total, bold) + 3, head);
       page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1, color: green });
       draw(total, bold, ink);
     }
@@ -177,7 +205,7 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
   title("Cancelled or not continuing", `${r.monthLabel}: direct clients who cancelled or are set to end, and ACE clients who chose not to continue`);
   if (r.cancelled.length)
     table(
-      [{ h: "Client", w: 110 }, { h: "Business", w: 135 }, { h: "Plan", w: 56 }, { h: "Monthly rate", w: 64, right: true }, { h: "Type", w: 92 }, { h: "Requested", w: 66 }, { h: "Ends / ended", w: 70 }, { h: "Notes", w: 150 }],
+      [{ h: "Client", w: 100 }, { h: "Business", w: 115 }, { h: "Plan", w: 52 }, { h: "Monthly rate", w: 60, right: true }, { h: "Type", w: 88 }, { h: "Requested", w: 62 }, { h: "Ends / ended", w: 66 }, { h: "Notes", w: 235 }],
       r.cancelled.map((c) => [c.client, c.business, c.plan, usd(c.monthlyCents), c.kind, c.requestedAt ? fmtDate(c.requestedAt) : "Not recorded", d(c.date), c.reason]),
       ["TOTAL LEAVING (MONTHLY)", "", "", usd(r.cancelled.filter(isLeaving).reduce((n, c) => n + c.monthlyCents, 0)), "", "", "", ""],
     );

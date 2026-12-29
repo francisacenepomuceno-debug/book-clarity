@@ -196,3 +196,14 @@ describe("cancel notes", () => {
     expect(r.forecast.lostCount).toBe(0);
   });
 });
+
+describe("PDF notes", () => {
+  it("prints a long note in full across lines without failing", async () => {
+    const { biweeklyReportPdf } = await import("@/reports/biweeklyPdf");
+    const note = "Paused at his request, until he notifies us he is ready to reinstate. ".repeat(6) + "Averyveryveryverylongunbrokenwordthatisfarwiderthanthecolumnitselfandmustbesplit".repeat(2);
+    const r = buildBiweekly([], [], { lastPaid: new Map(), onboarding: new Map(), outside: new Map(), cancelled: [{ client: "Sample Person", business: "Example Co LLC", plan: "Growth", monthlyCents: 65000, kind: "Cancelled", date: new Date("2026-12-23T12:00:00Z"), requestedAt: new Date("2026-12-03T12:00:00Z"), reason: note }] }, new Date("2026-12-29T12:00:00Z"));
+    const pdf = await biweeklyReportPdf(r);
+    expect(pdf.bytes.length).toBeGreaterThan(1000);
+  });
+});
+
