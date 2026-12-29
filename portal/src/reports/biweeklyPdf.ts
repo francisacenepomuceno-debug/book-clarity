@@ -4,7 +4,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { ansi } from "@/reports/export";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
-import { GROUP_DESCRIPTIONS, type BiweeklyReport } from "@/reports/biweekly";
+import { GROUP_DESCRIPTIONS, isLeaving, type BiweeklyReport } from "@/reports/biweekly";
 
 const navy = rgb(0.122, 0.137, 0.525);
 const green = rgb(0.078, 0.612, 0.227);
@@ -179,7 +179,7 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
     table(
       [{ h: "Client", w: 110 }, { h: "Business", w: 135 }, { h: "Plan", w: 56 }, { h: "Monthly rate", w: 64, right: true }, { h: "Type", w: 92 }, { h: "Requested", w: 66 }, { h: "Ends / ended", w: 70 }, { h: "Notes", w: 150 }],
       r.cancelled.map((c) => [c.client, c.business, c.plan, usd(c.monthlyCents), c.kind, c.requestedAt ? fmtDate(c.requestedAt) : "Not recorded", d(c.date), c.reason]),
-      ["TOTAL MONTHLY RATE", "", "", usd(r.cancelled.reduce((n, c) => n + c.monthlyCents, 0)), "", "", "", ""],
+      ["TOTAL LEAVING (MONTHLY)", "", "", usd(r.cancelled.filter(isLeaving).reduce((n, c) => n + c.monthlyCents, 0)), "", "", "", ""],
     );
   else empty("Nobody cancelled or chose not to continue.");
 

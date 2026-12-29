@@ -178,3 +178,21 @@ describe("week by week forecast", () => {
     }
   });
 });
+
+describe("cancel notes", () => {
+  const now = new Date("2026-12-29T12:00:00Z");
+  const x = { lastPaid: new Map(), onboarding: new Map(), outside: new Map() };
+  const line = (kind: "Cancelled" | "Paused (not cancelled)", cents: number) => ({ client: "C", business: "", plan: "Growth", monthlyCents: cents, kind, date: new Date("2026-12-23T12:00:00Z"), reason: "" });
+  it("only counts leaving rows as leaving", async () => {
+    const { isLeaving } = await import("@/reports/biweekly");
+    expect(isLeaving(line("Cancelled", 100))).toBe(true);
+    expect(isLeaving(line("Paused (not cancelled)", 100))).toBe(false);
+  });
+  it("keeps a staying client out of the forecast's not-billing list", () => {
+    const rows = [live({ subscriptionId: "w", name: "W", nextChargeDate: new Date("2027-01-06T17:00:00Z"), packageMonthlyCents: 50000 })];
+    // A discount ending is left out of cancelAt by the loader, so the client keeps billing.
+    const r = buildBiweekly(rows, [], { ...x, cancelAt: new Map() }, now);
+    expect(r.forecast.rows.map((f) => f.client)).toEqual(["W"]);
+    expect(r.forecast.lostCount).toBe(0);
+  });
+});
