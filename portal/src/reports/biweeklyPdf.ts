@@ -204,6 +204,18 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
   );
   const dir = f.changeCents >= 0 ? "up" : "down";
   empty(`Expected is ${dir} ${usd(Math.abs(f.changeCents))} from this month's active revenue of ${usd(r.totals.activeCents)}. Paused clients are left out.`);
+  const weekly = (fc: BiweeklyReport["forecast"], note: string) => {
+    title(`Week by week: ${fc.monthLabel}`, note);
+    const rows = fc.weeks.map((w) => [`${w.label}${w.past ? " (past)" : ""}`, String(w.clients), usd(w.expectedCents), usd(w.possibleCents), usd(w.bestCents)]);
+    if (fc.undated.clients) rows.push(["Not dated yet (pending clients)", String(fc.undated.clients), usd(0), usd(fc.undated.cents), usd(fc.undated.cents)]);
+    table(
+      [{ h: "Week (Monday to Sunday)", w: 200 }, { h: "Clients billing", w: 90, right: true }, { h: "Expected", w: 110, right: true }, { h: "Possible", w: 110, right: true }, { h: "Best case", w: 110, right: true }],
+      rows,
+      ["TOTAL", String(fc.rows.length), usd(fc.confirmedCents), usd(fc.possibleCents), usd(fc.bestCaseCents)],
+    );
+  };
+  weekly(r.forecastThisMonth, "Each client is counted on the usual day of the month they are billed");
+  weekly(f, "Expected plus possible is the best case");
   title(`Who is expected to bill in ${f.monthLabel}`);
   if (f.rows.length)
     table(

@@ -20,8 +20,13 @@ export type CancelLine = { subscriptionId?: string; client: string; business: st
 export type ForecastRow = { client: string; business: string; plan: string; monthlyCents: number; billDate: Date | null; basis: string; /** Set when a scheduled price change applies by the bill date, e.g. "$4,500.00 to $4,400.00". */ priceNote?: string };
 /** A price Stripe has scheduled for a subscription from a date (a subscription schedule phase), as the monthly package amount. */
 export type PriceChange = { at: Date; cents: number };
+/** One calendar week (Monday to Sunday, clipped to the month) of a forecast. */
+export type WeekRow = { label: string; startDay: number; endDay: number; past: boolean; clients: number; expectedCents: number; possibleCents: number; bestCents: number };
 export type Forecast = {
   monthLabel: string;
+  /** Week by week (Monday to Sunday). Clients with no bill date yet are in `undated`. */
+  weeks: WeekRow[];
+  undated: { clients: number; cents: number };
   rows: ForecastRow[];
   /** Billing as usual (good-standing clients not ending, plus ACE clients who said they will continue). */
   confirmedCents: number;
@@ -62,6 +67,8 @@ export type BiweeklyReport = {
   cancelled: CancelLine[];
   monthLabel: string;
   forecast: Forecast;
+  /** The same forecast for the current month (week by week). */
+  forecastThisMonth: Forecast;
   totals: { activeCents: number; pendingCents: number; aceCents: number; totalCents: number };
   packages: PackageRow[];
 };
@@ -139,8 +146,10 @@ export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: 
   for (const r of pending) tally("pending", r.plan, r.monthlyCents);
   for (const a of aceSorted) tally("ace", planOf(a.plan), a.monthlyCents);
   const packages: PackageRow[] = [...PLANS, "Custom"].filter((n) => pk.has(n)).map((n) => ({ name: n, ...pk.get(n)! }));
-  const forecast = buildForecast({ direct, active, pending, ace: aceSorted, aceEnding, cancelled, cancelAt: x.cancelAt ?? new Map(), priceChanges: x.priceChanges ?? new Map(), next, activeCents: totals.activeCents, line, now });
-  return { generatedAt: now, active, pending, ace: aceSorted, paused, cancelled, monthLabel: month.label, forecast, totals, packages };
+  const fc = { direct, ace: aceSorted, aceEnding, cancelAt: x.cancelAt ?? new Map(), priceChanges: x.priceChanges ?? new Map(), activeCents: totals.activeCents, now };
+  const forecast = buildForecast({ ...fc, target: next, current: false });
+  const forecastThisMonth = buildForecast({ ...fc, target: month, current: true });
+  return { generatedAt: now, active, pending, ace: aceSorted, paused, cancelled, monthLabel: month.label, forecast, forecastThisMonth, totals, packages };
 }
 
 /** What an ended subscription charged each month, read from Stripe (read-only). Null if it can't be read. */
@@ -190,9 +199,37 @@ function sameDayIn(from: Date | null, target: { start: Date; end: Date }): Date 
   return new Date(target.start.getTime() + (Math.min(day, lastDay) - 1) * 86400_000 + 12 * 3600_000);
 }
 
+const SURE = new Set(["Active", "ACE continuing"]);
+const MON = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const dayOf = (d: Date) => Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, day: "numeric" }).format(d));
+const dowMon = (d: Date) => MON.indexOf(new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short" }).format(d));
+
+/** Splits a month's forecast rows into Monday to Sunday weeks (clipped to the month) by bill date. */
+function weeksOf(rows: ForecastRow[], target: { start: Date; end: Date }, today: Date): { weeks: WeekRow[]; undated: { clients: number; cents: number } } {
+  const first = dowMon(target.start);
+  const last = Math.round((target.end.getTime() - target.start.getTime()) / 86400_000);
+  const mon = new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short" }).format(target.start);
+  const weeks: WeekRow[] = Array.from({ length: Math.ceil((first + last) / 7) }, (_, w) => {
+    const startDay = Math.max(1, w * 7 - first + 1);
+    const endDay = Math.min(last, w * 7 - first + 7);
+    const endsAt = target.start.getTime() + endDay * 86400_000;
+    return { label: `${mon} ${startDay}${endDay > startDay ? `-${endDay}` : ""}`, startDay, endDay, past: endsAt <= today.getTime(), clients: 0, expectedCents: 0, possibleCents: 0, bestCents: 0 };
+  });
+  const undated = { clients: 0, cents: 0 };
+  for (const r of rows) {
+    if (!r.billDate) { undated.clients++; undated.cents += r.monthlyCents; continue; }
+    const w = weeks[Math.min(weeks.length - 1, Math.max(0, Math.floor((dayOf(r.billDate) - 1 + first) / 7)))]!;
+    w.clients++;
+    if (SURE.has(r.basis)) w.expectedCents += r.monthlyCents; else w.possibleCents += r.monthlyCents;
+    w.bestCents += r.monthlyCents;
+  }
+  return { weeks, undated };
+}
+
+/** The forecast for one month (the next one, or the current one when `current` is set). */
 function buildForecast(i: {
-  direct: LiveLine[]; active: ReportRow[]; pending: ReportRow[]; ace: AceLine[]; aceEnding: AceLine[]; cancelled: CancelLine[];
-  cancelAt: Map<string, Date>; priceChanges: Map<string, PriceChange[]>; next: { start: Date; end: Date; label: string }; activeCents: number; line: (r: LiveLine, n: string[]) => ReportRow; now: Date;
+  direct: LiveLine[]; ace: AceLine[]; aceEnding: AceLine[];
+  cancelAt: Map<string, Date>; priceChanges: Map<string, PriceChange[]>; target: { start: Date; end: Date; label: string }; current: boolean; activeCents: number; now: Date;
 }): Forecast {
   const rows: ForecastRow[] = [];
   let lostCents = 0;
@@ -200,7 +237,7 @@ function buildForecast(i: {
   const lost = (c: number) => { lostCents += c; lostCount++; };
   for (const r of i.direct) {
     if (!ACTIVE.has(r.status)) continue;
-    const billDate = sameDayIn(r.nextChargeDate, i.next);
+    const billDate = sameDayIn(r.nextChargeDate, i.target);
     const ends = i.cancelAt.get(r.subscriptionId);
     if (ends && (!billDate || ends <= billDate)) { lost(r.packageMonthlyCents); continue; }
     const basis = r.status === "PAST_DUE" ? "Past due" : r.status === "AT_RISK" ? "At risk" : "Active";
@@ -211,16 +248,15 @@ function buildForecast(i: {
   }
   for (const r of i.direct) if (PENDING.has(r.status)) rows.push({ client: r.name, business: r.companyName ?? "", plan: planOf(r.packageName), monthlyCents: r.packageMonthlyCents, billDate: null, basis: "Pending start" });
   for (const a of i.ace) {
-    // Only ACE clients whose prepaid months end by the end of the month start billing directly in it.
-    if (!a.endsAt || a.endsAt >= i.next.end) continue;
+    // ACE clients whose prepaid months end by the end of the month start billing directly in it (this month: ending within it).
+    if (!a.endsAt || a.endsAt >= i.target.end || (i.current && a.endsAt < i.target.start)) continue;
     rows.push({ client: a.name, business: a.company ?? "", plan: planOf(a.plan), monthlyCents: a.monthlyCents, billDate: a.endsAt, basis: a.decision === "CONTINUING" ? "ACE continuing" : "ACE undecided" });
   }
-  for (const a of i.aceEnding) if (!a.endsAt || a.endsAt < i.next.end) lost(a.monthlyCents);
-  const SURE = new Set(["Active", "ACE continuing"]);
+  for (const a of i.aceEnding) if (!a.endsAt || (a.endsAt < i.target.end && (!i.current || a.endsAt >= i.target.start))) lost(a.monthlyCents);
   rows.sort((a, b) => (a.billDate?.getTime() ?? Infinity) - (b.billDate?.getTime() ?? Infinity) || a.client.localeCompare(b.client));
   const confirmedCents = rows.filter((r) => SURE.has(r.basis)).reduce((n, r) => n + r.monthlyCents, 0);
   const possibleCents = rows.filter((r) => !SURE.has(r.basis)).reduce((n, r) => n + r.monthlyCents, 0);
-  return { monthLabel: i.next.label, rows, confirmedCents, possibleCents, bestCaseCents: confirmedCents + possibleCents, lostCents, lostCount, changeCents: confirmedCents - i.activeCents };
+  return { monthLabel: i.target.label, ...weeksOf(rows, i.target, i.now), rows, confirmedCents, possibleCents, bestCaseCents: confirmedCents + possibleCents, lostCents, lostCount, changeCents: confirmedCents - i.activeCents };
 }
 
 /** Staff with Reports access: reads Stripe (read-only) and the portal, and builds the report. */

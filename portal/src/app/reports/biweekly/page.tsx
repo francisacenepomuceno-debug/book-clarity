@@ -50,6 +50,21 @@ export default async function BiweeklyPage() {
               <tr><td>Not billing: ending or not continuing ({r.forecast.lostCount})</td><td className="num">{formatUsd(r.forecast.lostCents)}</td></tr>
             </tbody>
           </table>
+          {[r.forecastThisMonth, r.forecast].map((fc) => (
+            <div key={fc.monthLabel}>
+              <h4>Week by week: {fc.monthLabel}</h4>
+              <table>
+                <thead><tr><th>Week (Monday to Sunday)</th><th className="num">Clients billing</th><th className="num">Expected</th><th className="num">Possible</th><th className="num">Best case</th></tr></thead>
+                <tbody>
+                  {fc.weeks.map((w) => (
+                    <tr key={w.label} className={w.past ? "muted" : undefined}><td>{w.label}{w.past ? " (past)" : ""}</td><td className="num">{w.clients}</td><td className="num">{formatUsd(w.expectedCents)}</td><td className="num">{formatUsd(w.possibleCents)}</td><td className="num">{formatUsd(w.bestCents)}</td></tr>
+                  ))}
+                  {fc.undated.clients > 0 && <tr><td>Not dated yet (pending clients)</td><td className="num">{fc.undated.clients}</td><td className="num">{formatUsd(0)}</td><td className="num">{formatUsd(fc.undated.cents)}</td><td className="num">{formatUsd(fc.undated.cents)}</td></tr>}
+                  <tr><td><strong>Total</strong></td><td className="num"><strong>{fc.rows.length}</strong></td><td className="num"><strong>{formatUsd(fc.confirmedCents)}</strong></td><td className="num"><strong>{formatUsd(fc.possibleCents)}</strong></td><td className="num"><strong>{formatUsd(fc.bestCaseCents)}</strong></td></tr>
+                </tbody>
+              </table>
+            </div>
+          ))}
           {r.forecast.rows.some((f) => f.priceNote) && (
             <>
               <h4>Scheduled price changes counted in the forecast</h4>
