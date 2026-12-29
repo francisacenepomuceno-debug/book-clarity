@@ -4,7 +4,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { ansi } from "@/reports/export";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
-import { GROUP_DESCRIPTIONS, isLeaving, type BiweeklyReport } from "@/reports/biweekly";
+import { GROUP_DESCRIPTIONS, dueText, isLeaving, type BiweeklyReport } from "@/reports/biweekly";
 
 const navy = rgb(0.122, 0.137, 0.525);
 const green = rgb(0.078, 0.612, 0.227);
@@ -144,7 +144,7 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
     { h: "Client", w: 112 }, { h: "Business", w: 150 }, { h: "Plan", w: 62 }, { h: "Monthly rate", w: 64, right: true },
     { h: "Last payment", w: 74 }, { h: "Next invoice", w: 80 }, { h: "Status", w: 82 }, { h: "Notes", w: 190 },
   ];
-  const asRow = (x: BiweeklyReport["active"][number]) => [x.client, x.business, x.plan, usd(x.monthlyCents), d(x.lastPaid), d(x.nextInvoice), x.status, x.notes];
+  const asRow = (x: BiweeklyReport["active"][number]) => [x.client, x.business, x.plan, usd(x.monthlyCents), d(x.lastPaid), dueText(x) ?? d(x.nextInvoice), x.status, x.notes];
 
   title("Active clients", `${r.active.length} on direct billing`);
   if (r.active.length) table(rowCols, r.active.map(asRow), ["TOTAL", "", "", usd(r.totals.activeCents), "", "", "", ""]);

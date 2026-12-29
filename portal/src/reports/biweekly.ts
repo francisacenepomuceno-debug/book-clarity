@@ -44,6 +44,8 @@ export type Forecast = {
 };
 export type Extras = {
   lastPaid: Map<string, Date>;
+  /** Per subscription: the due date of an emailed invoice that is still unpaid (see `openInvoiceDue`). */
+  openDue?: Map<string, Date>;
   /** Per subscription: signed the agreement / paid the onboarding fee. */
   onboarding: Map<string, { signed: boolean; feePaid: boolean }>;
   /** Per subscription: where they pay, when not through Stripe. */
@@ -58,7 +60,9 @@ export type Extras = {
   hiddenCancelled?: CancelLine[];
 };
 
-export type ReportRow = { client: string; business: string; plan: string; monthlyCents: number; lastPaid: Date | null; nextInvoice: Date | null; status: string; notes: string };
+export type ReportRow = { client: string; business: string; plan: string; monthlyCents: number; lastPaid: Date | null; nextInvoice: Date | null; /** Due date of an unpaid emailed invoice, when there is one (then it comes before `nextInvoice`). */ openDue: Date | null; status: string; notes: string };
+/** What the next-invoice cell says when an unpaid invoice is already due: "Due Jan 6, 2027" (else null: show the next recurring date). */
+export const dueText = (x: Pick<ReportRow, "openDue">): string | null => (x.openDue ? `Due ${fmtDate(x.openDue)}` : null);
 type Tally = { clients: number; cents: number };
 /** One package: how many clients and how much monthly revenue in each group, and in all three together. */
 export type PackageRow = { name: string; active: Tally; pending: Tally; ace: Tally; clients: number; cents: number };
@@ -102,16 +106,20 @@ const sum = (xs: { monthlyCents: number }[]) => xs.reduce((n, x) => n + x.monthl
 
 /** Pure: turns live Stripe rows plus portal details into the report. */
 export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: Date = new Date()): BiweeklyReport {
-  const line = (r: LiveLine, notes: string[]): ReportRow => ({
-    client: r.name,
-    business: r.companyName ?? "",
-    plan: planOf(r.packageName),
-    monthlyCents: r.packageMonthlyCents,
-    lastPaid: x.lastPaid.get(r.subscriptionId) ?? null,
-    nextInvoice: r.nextChargeDate,
-    status: STATUS_TEXT[r.status] ?? r.status,
-    notes: notes.filter(Boolean).join(". "),
-  });
+  const line = (r: LiveLine, notes: string[]): ReportRow => {
+    const openDue = x.openDue?.get(r.subscriptionId) ?? null;
+    return {
+      client: r.name,
+      business: r.companyName ?? "",
+      plan: planOf(r.packageName),
+      monthlyCents: r.packageMonthlyCents,
+      lastPaid: x.lastPaid.get(r.subscriptionId) ?? null,
+      nextInvoice: r.nextChargeDate,
+      openDue,
+      status: STATUS_TEXT[r.status] ?? r.status,
+      notes: [...notes, openDue && r.nextChargeDate && fmtDate(openDue) !== fmtDate(r.nextChargeDate) ? `Next invoice after that: ${fmtDate(r.nextChargeDate)}` : ""].filter(Boolean).join(". "),
+    };
+  };
   const direct = rows.filter((r) => r.clientType !== "ACE");
   const outside = (r: LiveLine) => (x.outside.has(r.subscriptionId) ? `Pays outside Stripe (${x.outside.get(r.subscriptionId)})` : "");
   const later = (r: LiveLine) => {
@@ -273,6 +281,21 @@ function buildForecast(i: {
   return { monthLabel: i.target.label, ...weeksOf(rows, i.target, i.now), rows, confirmedCents, possibleCents, bestCaseCents: confirmedCents + possibleCents, lostCents, lostCount, changeCents: confirmedCents - i.activeCents };
 }
 
+/**
+ * Unpaid emailed invoices (they carry a due date): per subscription, the earliest due date. A subscription's "next
+ * invoice" date is its next recurring bill, so this is how the report shows a bill that is already out and unpaid.
+ */
+export async function openInvoiceDue(subscriptionIds: string[]): Promise<Map<string, Date>> {
+  const open = await db.invoice.findMany({
+    where: { stripeSubscriptionId: { in: subscriptionIds }, status: "open", kind: "SUBSCRIPTION", dueAt: { not: null } },
+    orderBy: { dueAt: "asc" },
+    select: { stripeSubscriptionId: true, dueAt: true },
+  });
+  const due = new Map<string, Date>();
+  for (const i of open) if (i.stripeSubscriptionId && i.dueAt && !due.has(i.stripeSubscriptionId)) due.set(i.stripeSubscriptionId, i.dueAt);
+  return due;
+}
+
 /** Staff with Reports access: reads Stripe (read-only) and the portal, and builds the report. */
 export async function loadBiweekly(): Promise<BiweeklyReport> {
   await requirePermission("reports.view");
@@ -346,5 +369,5 @@ export async function loadBiweekly(): Promise<BiweeklyReport> {
     });
   }
   const priceChanges = await scheduledPrices(ids);
-  return buildBiweekly(rows, ace, { lastPaid, onboarding, outside, cancelAt, cancelled, hiddenCancelled, priceChanges });
+  return buildBiweekly(rows, ace, { lastPaid, openDue: await openInvoiceDue(ids), onboarding, outside, cancelAt, cancelled, hiddenCancelled, priceChanges });
 }
