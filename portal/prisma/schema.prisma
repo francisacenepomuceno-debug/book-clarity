@@ -225,6 +225,7 @@ model Client {
   @@index([stripeCustomerId])
   /// The client's folder in the receipts Google Drive (kept even if the company is renamed).
   driveFolderId String?
+  offboardings          Offboarding[]
 }
 
 model Invoice {
@@ -531,6 +532,36 @@ model Notification {
 /**
  * A client's self-serve onboarding progress (Plan 4B).
  */
+/// A client who asked to cancel, walked through the offboarding checklist (see src/domain/offboarding.ts).
+model Offboarding {
+  id              String    @id @default(cuid())
+  clientId        String
+  client          Client    @relation(fields: [clientId], references: [id])
+  /// The day the client asked to cancel.
+  requestedAt     DateTime
+  /// "REFUND" or "NO_REFUND": what was decided when they asked. The refund itself is made on the client page.
+  refund          String
+  refundNote      String?
+  lastServiceDate DateTime?
+  /// The last month of books to close, "2027-01".
+  lastCloseMonth  String?
+  /// The Bookkeeping Manager who owns the offboarding.
+  ownerUserId     String?
+  /// Ticked checklist items: { "terms.notice": { at: "2026-12-29T...", by: userId } }.
+  checks          Json      @default("{}")
+  notes           String?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+  /// Every checklist item is done.
+  completedAt     DateTime?
+  /// The client decided to stay: the offboarding was called off.
+  withdrawnAt     DateTime?
+
+  @@index([clientId])
+  @@index([completedAt])
+}
+
 model Onboarding {
   id                    String    @id @default(cuid())
   clientId              String    @unique

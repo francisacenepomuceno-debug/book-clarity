@@ -1,0 +1,86 @@
+import { requirePermission, can } from "@/auth/permissions";
+import { PortalHeader } from "@/app/PortalHeader";
+import { db } from "@/lib/db";
+import { listOffboardings, type OffboardingRow } from "@/offboarding/offboarding";
+import { progress, REFUND_LABEL, STAGES, itemId, stageLabel, type RefundChoice } from "@/domain/offboarding";
+import { fmtDate, todayInTz } from "@/lib/format";
+import { CheckBox, DetailsForm, StartForm, WithdrawButton } from "./Forms";
+
+export const dynamic = "force-dynamic";
+
+const iso = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
+const daysSince = (d: Date, now: number) => Math.max(0, Math.floor((now - d.getTime()) / 86400_000));
+
+export default async function OffboardingPage() {
+  const viewer = await requirePermission("onboarding.view");
+  const manage = can(viewer.role, "onboarding.manage");
+  const canCancel = can(viewer.role, "clients.cancel");
+  const [{ active, recent }, users, clients] = await Promise.all([
+    listOffboardings(),
+    db.user.findMany({ orderBy: { name: "asc" } }),
+    manage ? db.client.findMany({ where: { endedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true, companyName: true } }) : Promise.resolve([]),
+  ]);
+  const team = users.filter((u) => can(u.role, "onboarding.manage")).map((u) => ({ id: u.id, name: u.name }));
+  const nameOf = new Map(users.map((u) => [u.id, u.name]));
+  const now = Date.now();
+  const today = todayInTz();
+
+  const card = (r: OffboardingRow, open: boolean) => {
+    const prog = progress(r.checks);
+    const finished = !!r.completedAt || !!r.withdrawnAt;
+    return (
+      <details key={r.id} className="panel pad" open={open}>
+        <summary style={{ cursor: "pointer" }}>
+          <a href={`/clients/${r.clientId}`}><strong>{r.clientName}</strong></a>
+          {r.contactName && <> · {r.contactName}</>}
+          {" · "}{r.withdrawnAt ? "Client stayed" : stageLabel(r.stage)}
+          {" · "}{REFUND_LABEL[r.refund as RefundChoice] ?? r.refund}
+          {" · asked "}{fmtDate(r.requestedAt)}
+          {!finished && <span className="muted"> ({daysSince(r.requestedAt, now)} days ago)</span>}
+          {r.completedAt && <span className="muted"> · finished {fmtDate(r.completedAt)}</span>}
+        </summary>
+        <div className="trk" style={{ margin: "8px 0" }}>{prog.map((g) => <i key={g.stage} title={`${g.label}: ${g.done}/${g.total}`} className={g.state === "done" ? "d" : g.state === "current" ? "c" : undefined} />)}</div>
+        <p className="muted">
+          {r.email ?? "no email"} · Last service date: {r.lastServiceDate ? fmtDate(r.lastServiceDate) : "not set"} · Last month to close: {r.lastCloseMonth ?? "not set"} · Bookkeeping Manager: {r.ownerUserId ? nameOf.get(r.ownerUserId) ?? "—" : "no one yet"}
+          {r.refundNote && <> · Refund note: {r.refundNote}</>}
+          {r.notes && <> · Notes: {r.notes}</>}
+        </p>
+        {r.refund === "REFUND" && !finished && <p className="muted">Refund decided. Make it from the <a href={`/clients/${r.clientId}`}>client page</a> (Refund in full).</p>}
+        {manage && !r.withdrawnAt && <DetailsForm offboardingId={r.id} lastServiceDate={iso(r.lastServiceDate)} lastCloseMonth={r.lastCloseMonth ?? ""} ownerUserId={r.ownerUserId ?? ""} notes={r.notes ?? ""} team={team} />}
+        {STAGES.map((st, n) => {
+          const g = prog[n];
+          return (
+            <div key={st.key} style={{ marginTop: 10 }}>
+              <h4 style={{ margin: "4px 0" }}>{n + 1}. {st.label} <span className="muted">({g.done}/{g.total})</span></h4>
+              {st.items.map((it) => {
+                const c = r.checks[itemId(st.key, it.key)];
+                return <CheckBox key={it.key} offboardingId={r.id} item={itemId(st.key, it.key)} label={it.label} checked={!!c} note={c ? `${fmtDate(new Date(c.at))}${c.by ? ` by ${nameOf.get(c.by) ?? "staff"}` : ""}` : null} disabled={!manage || !!r.withdrawnAt} />;
+              })}
+            </div>
+          );
+        })}
+        {canCancel && !finished && <p><WithdrawButton offboardingId={r.id} /></p>}
+      </details>
+    );
+  };
+
+  return (
+    <>
+      <PortalHeader role={viewer.role} viewerName={viewer.name} />
+      <main>
+        <p><a href="/">← All clients</a></p>
+        <h2>Offboarding</h2>
+        <p className="muted">Starts when a client asks to cancel (with a refund or without). Then five stages, each a checklist; it is finished when every item is ticked.</p>
+        {manage && (
+          <section className="panel pad">
+            <h3>Client asked to cancel</h3>
+            <StartForm clients={clients.map((c) => ({ id: c.id, label: c.companyName ? `${c.companyName} (${c.name})` : c.name }))} team={team} today={today} />
+          </section>
+        )}
+        <h3>In progress: {active.length}</h3>
+        {active.length === 0 ? <p className="muted">No offboardings in progress.</p> : active.map((r) => card(r, true))}
+        {recent.length > 0 && (<><h3>Finished or called off (30 days)</h3>{recent.map((r) => card(r, false))}</>)}
+      </main>
+    </>
+  );
+}
