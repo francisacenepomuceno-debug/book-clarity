@@ -105,6 +105,20 @@ export default async function BiweeklyPage() {
               </tbody>
             </table>
           )}
+          {canEdit && r.hiddenCancelled.length > 0 && (
+            <>
+              <h4>Hidden from this table ({r.hiddenCancelled.length})</h4>
+              <p className="muted">Marked as a price change, not a cancellation. Edit one to show it again.</p>
+              <table>
+                <thead><tr><th>Client</th><th>Business</th><th>Ended</th><th>Notes</th><th></th></tr></thead>
+                <tbody>
+                  {r.hiddenCancelled.map((c, i) => (
+                    <tr key={i}><td>{c.client}</td><td>{c.business}</td><td>{fmtDate(c.date)}</td><td>{c.reason}</td><td>{c.subscriptionId ? <CancelNoteForm subscriptionId={c.subscriptionId} requestedOn={c.requestedAt ? c.requestedAt.toISOString().slice(0, 10) : ""} kind={c.noteKind ?? "CANCELLED"} note={c.reason} kinds={kinds} /> : null}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
         </section>
         <section className="panel pad">
           <h3>Packages</h3>

@@ -1,4 +1,4 @@
-import { STAYING } from "@/billing/cancelNote";
+import { HIDDEN, STAYING } from "@/billing/cancelNote";
 import { db } from "@/lib/db";
 import { requirePermission } from "@/auth/permissions";
 import { getLiveSnapshot } from "@/stripe/liveSnapshot";
@@ -17,7 +17,7 @@ const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
 export type LiveLine = Pick<LiveClientRow, "subscriptionId" | "name" | "companyName" | "status" | "packageName" | "packageMonthlyCents" | "nextChargeDate" | "clientType" | "pastDueSince">;
 export type AceLine = { name: string; company: string | null; plan: string; monthlyCents: number; endsAt: Date | null; note: string; decision?: string | null; answeredAt?: Date | null; /** When the client (or an Owner for them) asked not to continue. */ requestedAt?: Date | null };
 /** A direct client who cancelled (or is set to end), or an ACE client who chose not to continue. */
-export type CancelLine = { subscriptionId?: string; client: string; business: string; plan: string; monthlyCents: number; kind: "Cancelled" | "Scheduled to end" | "ACE: not continuing" | "Paused (not cancelled)" | "Account merge (not leaving)" | "Discount ending (staying)"; /** What staff set on the row (CANCELLED/PAUSE/MERGE/DISCOUNT), when set. */ noteKind?: string | null; /** When it ends, or ended. */ date: Date | null; /** When the cancellation (or the decision not to continue) was requested; null if not recorded. */ requestedAt?: Date | null; reason: string };
+export type CancelLine = { subscriptionId?: string; client: string; business: string; plan: string; monthlyCents: number; kind: "Cancelled" | "Scheduled to end" | "ACE: not continuing" | "Paused (not cancelled)" | "Account merge (not leaving)" | "Discount ending (staying)" | "Price change (not leaving)"; /** What staff set on the row (CANCELLED/PAUSE/MERGE/DISCOUNT), when set. */ noteKind?: string | null; /** When it ends, or ended. */ date: Date | null; /** When the cancellation (or the decision not to continue) was requested; null if not recorded. */ requestedAt?: Date | null; reason: string };
 export type ForecastRow = { client: string; business: string; plan: string; monthlyCents: number; billDate: Date | null; basis: string; /** Set when a scheduled price change applies by the bill date, e.g. "$4,500.00 to $4,400.00". */ priceNote?: string };
 /** A price Stripe has scheduled for a subscription from a date (a subscription schedule phase), as the monthly package amount. */
 /** True when the row is a client leaving (not a pause, merge or ending discount). */
@@ -54,6 +54,8 @@ export type Extras = {
   priceChanges?: Map<string, PriceChange[]>;
   /** Direct clients cancelled this month or scheduled to end (from the portal's subscription records). */
   cancelled?: CancelLine[];
+  /** Rows staff hid from the cancelled table (a price change, not a cancellation); shown to editors so it can be undone. */
+  hiddenCancelled?: CancelLine[];
 };
 
 export type ReportRow = { client: string; business: string; plan: string; monthlyCents: number; lastPaid: Date | null; nextInvoice: Date | null; status: string; notes: string };
@@ -68,6 +70,7 @@ export type BiweeklyReport = {
   paused: ReportRow[];
   /** Cancelled this month, set to end, or ACE clients who chose not to continue. */
   cancelled: CancelLine[];
+  hiddenCancelled: CancelLine[];
   monthLabel: string;
   forecast: Forecast;
   /** The same forecast for the current month (week by week). */
@@ -152,7 +155,7 @@ export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: 
   const fc = { direct, ace: aceSorted, aceEnding, cancelAt: x.cancelAt ?? new Map(), priceChanges: x.priceChanges ?? new Map(), activeCents: totals.activeCents, now };
   const forecast = buildForecast({ ...fc, target: next, current: false });
   const forecastThisMonth = buildForecast({ ...fc, target: month, current: true });
-  return { generatedAt: now, active, pending, ace: aceSorted, paused, cancelled, monthLabel: month.label, forecast, forecastThisMonth, totals, packages };
+  return { generatedAt: now, active, pending, ace: aceSorted, paused, cancelled, hiddenCancelled: x.hiddenCancelled ?? [], monthLabel: month.label, forecast, forecastThisMonth, totals, packages };
 }
 
 /**
@@ -321,6 +324,7 @@ export async function loadBiweekly(): Promise<BiweeklyReport> {
   const liveBy = new Map(rows.map((r) => [r.subscriptionId, r]));
   const cancelAt = new Map(subs.filter((s) => !s.endedAt && s.cancelAt && !STAYING.has(s.cancelKind ?? "")).map((s) => [s.stripeSubscriptionId, s.cancelAt!]));
   const cancelled: CancelLine[] = [];
+  const hiddenCancelled: CancelLine[] = [];
   for (const s of subs) {
     const live = liveBy.get(s.stripeSubscriptionId);
     // An ended subscription is no longer in the live list, so read what it charged from Stripe (a Custom package has no list price).
@@ -328,13 +332,13 @@ export async function loadBiweekly(): Promise<BiweeklyReport> {
     const monthlyCents = live?.packageMonthlyCents ?? info.cents ?? s.package?.monthlyPriceCents ?? 0;
     // Still billing on another subscription: an extra bill ended, not the client.
     const stillActive = !!s.endedAt && !!s.client.stripeCustomerId && rows.some((r) => r.customerId === s.client.stripeCustomerId && r.subscriptionId !== s.stripeSubscriptionId && ["CURRENT", "UNPAID", "PAST_DUE", "AT_RISK"].includes(r.status));
-    cancelled.push({
+    (HIDDEN.has(s.cancelKind ?? "") ? hiddenCancelled : cancelled).push({
       subscriptionId: s.stripeSubscriptionId,
       client: s.client.name,
       business: s.client.companyName ?? "",
       plan: planOf(live?.packageName ?? s.package?.name ?? s.productName ?? ""),
       monthlyCents,
-      kind: s.cancelKind === "PAUSE" ? "Paused (not cancelled)" : s.cancelKind === "MERGE" ? "Account merge (not leaving)" : s.cancelKind === "DISCOUNT" ? "Discount ending (staying)" : s.endedAt ? "Cancelled" : "Scheduled to end",
+      kind: s.cancelKind === "PRICE" ? "Price change (not leaving)" : s.cancelKind === "PAUSE" ? "Paused (not cancelled)" : s.cancelKind === "MERGE" ? "Account merge (not leaving)" : s.cancelKind === "DISCOUNT" ? "Discount ending (staying)" : s.endedAt ? "Cancelled" : "Scheduled to end",
       noteKind: s.cancelKind,
       date: s.endedAt ?? s.cancelAt,
       requestedAt: s.cancelRequestedAt ?? info.requestedAt,
@@ -342,5 +346,5 @@ export async function loadBiweekly(): Promise<BiweeklyReport> {
     });
   }
   const priceChanges = await scheduledPrices(ids);
-  return buildBiweekly(rows, ace, { lastPaid, onboarding, outside, cancelAt, cancelled, priceChanges });
+  return buildBiweekly(rows, ace, { lastPaid, onboarding, outside, cancelAt, cancelled, hiddenCancelled, priceChanges });
 }
