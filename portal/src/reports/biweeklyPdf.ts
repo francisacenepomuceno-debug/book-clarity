@@ -177,9 +177,9 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
   title("Cancelled or not continuing", `${r.monthLabel}: direct clients who cancelled or are set to end, and ACE clients who chose not to continue`);
   if (r.cancelled.length)
     table(
-      [{ h: "Client", w: 130 }, { h: "Business", w: 160 }, { h: "Plan", w: 62 }, { h: "Monthly rate", w: 70, right: true }, { h: "Type", w: 100 }, { h: "Date", w: 76 }, { h: "Reason", w: 170 }],
-      r.cancelled.map((c) => [c.client, c.business, c.plan, usd(c.monthlyCents), c.kind, d(c.date), c.reason]),
-      ["TOTAL MONTHLY RATE", "", "", usd(r.cancelled.reduce((n, c) => n + c.monthlyCents, 0)), "", "", ""],
+      [{ h: "Client", w: 110 }, { h: "Business", w: 135 }, { h: "Plan", w: 56 }, { h: "Monthly rate", w: 64, right: true }, { h: "Type", w: 92 }, { h: "Requested", w: 66 }, { h: "Ends / ended", w: 70 }, { h: "Notes", w: 150 }],
+      r.cancelled.map((c) => [c.client, c.business, c.plan, usd(c.monthlyCents), c.kind, c.requestedAt ? fmtDate(c.requestedAt) : "Not recorded", d(c.date), c.reason]),
+      ["TOTAL MONTHLY RATE", "", "", usd(r.cancelled.reduce((n, c) => n + c.monthlyCents, 0)), "", "", "", ""],
     );
   else empty("Nobody cancelled or chose not to continue.");
 

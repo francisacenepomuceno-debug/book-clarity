@@ -79,9 +79,9 @@ export default async function BiweeklyPage() {
           <h3>Cancelled or not continuing ({r.cancelled.length})</h3>
           {r.cancelled.length === 0 ? <p className="muted">Nobody cancelled or chose not to continue.</p> : (
             <table>
-              <thead><tr><th>Client</th><th>Business</th><th>Plan</th><th className="num">Monthly rate</th><th>Type</th><th>Date</th><th>Reason</th></tr></thead>
+              <thead><tr><th>Client</th><th>Business</th><th>Plan</th><th className="num">Monthly rate</th><th>Type</th><th>Requested</th><th>Ends / ended</th><th>Notes</th></tr></thead>
               <tbody>
-                {r.cancelled.map((c, i) => <tr key={i}><td>{c.client}</td><td>{c.business}</td><td>{c.plan}</td><td className="num">{formatUsd(c.monthlyCents)}</td><td>{c.kind}</td><td>{fmtDate(c.date)}</td><td>{c.reason}</td></tr>)}
+                {r.cancelled.map((c, i) => <tr key={i}><td>{c.client}</td><td>{c.business}</td><td>{c.plan}</td><td className="num">{formatUsd(c.monthlyCents)}</td><td>{c.kind}</td><td>{c.requestedAt ? fmtDate(c.requestedAt) : "Not recorded"}</td><td>{fmtDate(c.date)}</td><td>{c.reason}</td></tr>)}
               </tbody>
             </table>
           )}

@@ -14,9 +14,9 @@ const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
 /** The bi-weekly account status report: who pays what, who is pending, ACE clients not yet on direct billing, and the potential monthly revenue. */
 
 export type LiveLine = Pick<LiveClientRow, "subscriptionId" | "name" | "companyName" | "status" | "packageName" | "packageMonthlyCents" | "nextChargeDate" | "clientType" | "pastDueSince">;
-export type AceLine = { name: string; company: string | null; plan: string; monthlyCents: number; endsAt: Date | null; note: string; decision?: string | null; answeredAt?: Date | null };
+export type AceLine = { name: string; company: string | null; plan: string; monthlyCents: number; endsAt: Date | null; note: string; decision?: string | null; answeredAt?: Date | null; /** When the client (or an Owner for them) asked not to continue. */ requestedAt?: Date | null };
 /** A direct client who cancelled (or is set to end), or an ACE client who chose not to continue. */
-export type CancelLine = { subscriptionId?: string; client: string; business: string; plan: string; monthlyCents: number; kind: "Cancelled" | "Scheduled to end" | "ACE: not continuing"; date: Date | null; reason: string };
+export type CancelLine = { subscriptionId?: string; client: string; business: string; plan: string; monthlyCents: number; kind: "Cancelled" | "Scheduled to end" | "ACE: not continuing"; /** When it ends, or ended. */ date: Date | null; /** When the cancellation (or the decision not to continue) was requested; null if not recorded. */ requestedAt?: Date | null; reason: string };
 export type ForecastRow = { client: string; business: string; plan: string; monthlyCents: number; billDate: Date | null; basis: string; /** Set when a scheduled price change applies by the bill date, e.g. "$4,500.00 to $4,400.00". */ priceNote?: string };
 /** A price Stripe has scheduled for a subscription from a date (a subscription schedule phase), as the monthly package amount. */
 export type PriceChange = { at: Date; cents: number };
@@ -128,7 +128,7 @@ export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: 
   const aceEnding = ace.filter((a) => a.decision === "ENDING");
   const aceStaying = ace.filter((a) => a.decision !== "ENDING");
   const aceSorted = [...aceStaying].sort((a, b) => a.name.localeCompare(b.name));
-  const aceCancels: CancelLine[] = aceEnding.map((a) => ({ client: a.name, business: a.company ?? "", plan: planOf(a.plan), monthlyCents: a.monthlyCents, kind: "ACE: not continuing", date: a.endsAt, reason: a.note }));
+  const aceCancels: CancelLine[] = aceEnding.map((a) => ({ client: a.name, business: a.company ?? "", plan: planOf(a.plan), monthlyCents: a.monthlyCents, kind: "ACE: not continuing", date: a.endsAt, requestedAt: a.requestedAt ?? a.answeredAt ?? null, reason: a.note }));
   const cancelled = [...(x.cancelled ?? []), ...aceCancels].sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0) || a.client.localeCompare(b.client));
   const totals = { activeCents: sum(active), pendingCents: sum(pending), aceCents: sum(aceSorted), totalCents: 0 };
   totals.totalCents = totals.activeCents + totals.pendingCents + totals.aceCents;
@@ -152,14 +152,20 @@ export function buildBiweekly(rows: LiveLine[], ace: AceLine[], x: Extras, now: 
   return { generatedAt: now, active, pending, ace: aceSorted, paused, cancelled, monthLabel: month.label, forecast, forecastThisMonth, totals, packages };
 }
 
-/** What an ended subscription charged each month, read from Stripe (read-only). Null if it can't be read. */
-async function endedAmount(subscriptionId: string): Promise<number | null> {
+/**
+ * Read from Stripe (read-only) for a cancelled or ending subscription: what it charges each month, when the cancellation
+ * was requested (Stripe's canceled_at is the day it was asked for, even when it ends at the period's end), and why when
+ * Stripe ended it itself (failed payment, chargeback) rather than someone asking. Null fields when it can't be read.
+ */
+async function cancelInfo(subscriptionId: string): Promise<{ cents: number | null; requestedAt: Date | null; note: string }> {
   try {
     const sub = await getStripe().subscriptions.retrieve(subscriptionId);
     const cents = sub.items.data.reduce((n, it) => n + (it.price.recurring?.interval === "month" ? (it.price.unit_amount ?? 0) * (it.quantity ?? 1) : 0), 0);
-    return cents > 0 ? cents : null;
+    const why = sub.cancellation_details?.reason;
+    const byStripe = why === "payment_failed" ? "Ended by Stripe: payment failed" : why === "payment_disputed" ? "Ended by Stripe: payment disputed" : "";
+    return { cents: cents > 0 ? cents : null, requestedAt: byStripe || !sub.canceled_at ? null : new Date(sub.canceled_at * 1000), note: byStripe };
   } catch {
-    return null;
+    return { cents: null, requestedAt: null, note: "" };
   }
 }
 
@@ -286,8 +292,11 @@ export async function loadBiweekly(): Promise<BiweeklyReport> {
   const month = periodOf("month", new Date(), TZ);
   const aceClients = await db.client.findMany({
     where: { type: "ACE", OR: [{ status: { in: ["PREPAID_ACE", "ACE_AWAITING_DECISION", "CONTINUING_AWAITING_PM"] }, OR: [{ endedAt: null }, { endedAt: { gte: month.start } }] }, { status: "ENDED", endedAt: { gte: month.start } }] },
-    select: { name: true, companyName: true, status: true, acePrepaidUntil: true, endedAt: true, continuationDecision: true, clientAnsweredAt: true, package: { select: { name: true, monthlyPriceCents: true } } },
+    select: { id: true, name: true, companyName: true, status: true, acePrepaidUntil: true, endedAt: true, continuationDecision: true, clientAnswer: true, clientAnsweredAt: true, package: { select: { name: true, monthlyPriceCents: true } } },
   });
+  // When an Owner recorded the end (audit), for clients who did not answer "no" themselves.
+  const endAudit = new Map<string, Date>();
+  for (const e of await db.auditLog.findMany({ where: { action: "ace_ending", entityId: { in: aceClients.map((c) => c.id) } }, orderBy: { at: "asc" }, select: { entityId: true, at: true } })) if (!endAudit.has(e.entityId)) endAudit.set(e.entityId, e.at);
   const ace: AceLine[] = aceClients.map((c) => ({
     name: c.name,
     company: c.companyName,
@@ -296,6 +305,7 @@ export async function loadBiweekly(): Promise<BiweeklyReport> {
     endsAt: c.continuationDecision === "ENDING" || c.status === "ENDED" ? c.endedAt ?? c.acePrepaidUntil : c.acePrepaidUntil,
     decision: c.status === "ENDED" ? "ENDING" : c.continuationDecision,
     answeredAt: c.clientAnsweredAt,
+    requestedAt: c.clientAnswer === "NO" ? c.clientAnsweredAt : endAudit.get(c.id) ?? c.clientAnsweredAt,
     note: c.continuationDecision === "ENDING" || c.status === "ENDED" ? "Chose not to continue after ACE" : c.status === "PREPAID_ACE" ? "" : c.status === "ACE_AWAITING_DECISION" ? "ACE ended: awaiting decision" : "Continuing: awaiting payment method",
   }));
 
@@ -309,7 +319,8 @@ export async function loadBiweekly(): Promise<BiweeklyReport> {
   for (const s of subs) {
     const live = liveBy.get(s.stripeSubscriptionId);
     // An ended subscription is no longer in the live list, so read what it charged from Stripe (a Custom package has no list price).
-    const monthlyCents = live?.packageMonthlyCents ?? (await endedAmount(s.stripeSubscriptionId)) ?? s.package?.monthlyPriceCents ?? 0;
+    const info = await cancelInfo(s.stripeSubscriptionId);
+    const monthlyCents = live?.packageMonthlyCents ?? info.cents ?? s.package?.monthlyPriceCents ?? 0;
     // Still billing on another subscription: an extra bill ended, not the client.
     const stillActive = !!s.endedAt && !!s.client.stripeCustomerId && rows.some((r) => r.customerId === s.client.stripeCustomerId && r.subscriptionId !== s.stripeSubscriptionId && ["CURRENT", "UNPAID", "PAST_DUE", "AT_RISK"].includes(r.status));
     cancelled.push({
@@ -320,7 +331,8 @@ export async function loadBiweekly(): Promise<BiweeklyReport> {
       monthlyCents,
       kind: s.endedAt ? "Cancelled" : "Scheduled to end",
       date: s.endedAt ?? s.cancelAt,
-      reason: s.cancelReason || (stillActive ? "One bill ended; client is still active on another" : ""),
+      requestedAt: info.requestedAt,
+      reason: s.cancelReason || info.note || (stillActive ? "One bill ended; client is still active on another" : ""),
     });
   }
   const priceChanges = await scheduledPrices(ids);
