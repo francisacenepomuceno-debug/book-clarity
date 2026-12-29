@@ -1,7 +1,7 @@
 import { can, requirePermission } from "@/auth/permissions";
 import { CANCEL_KINDS, CANCEL_KIND_LABELS } from "@/billing/cancelNote";
 import { PortalHeader } from "@/app/PortalHeader";
-import { GROUP_DESCRIPTIONS, loadBiweekly, type PackageRow } from "@/reports/biweekly";
+import { GROUP_DESCRIPTIONS, dueText, loadBiweekly, type PackageRow } from "@/reports/biweekly";
 import { REPORT_TO } from "@/reports/biweeklySend";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
@@ -153,7 +153,7 @@ export default async function BiweeklyPage() {
             <thead><tr><th>Client</th><th>Business</th><th>Plan</th><th className="num">Monthly rate</th><th>Last payment</th><th>Upcoming invoice</th><th>Status</th><th>Notes</th></tr></thead>
             <tbody>
               {r.active.map((x, i) => (
-                <tr key={i}><td>{x.client}</td><td>{x.business}</td><td>{x.plan}</td><td className="num">{formatUsd(x.monthlyCents)}</td><td>{fmtDate(x.lastPaid)}</td><td>{fmtDate(x.nextInvoice)}</td><td>{x.status}</td><td>{x.notes}</td></tr>
+                <tr key={i}><td>{x.client}</td><td>{x.business}</td><td>{x.plan}</td><td className="num">{formatUsd(x.monthlyCents)}</td><td>{fmtDate(x.lastPaid)}</td><td>{dueText(x) ?? fmtDate(x.nextInvoice)}</td><td>{x.status}</td><td>{x.notes}</td></tr>
               ))}
             </tbody>
           </table>

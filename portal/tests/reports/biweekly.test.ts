@@ -207,3 +207,22 @@ describe("PDF notes", () => {
   });
 });
 
+describe("unpaid invoice due date", () => {
+  const now = new Date("2026-12-29T12:00:00Z");
+  const base = { lastPaid: new Map(), onboarding: new Map(), outside: new Map() };
+  const rows = [
+    live({ subscriptionId: "a", name: "A", status: "UNPAID", nextChargeDate: new Date("2027-02-06T19:00:00Z"), packageMonthlyCents: 10000 }),
+    live({ subscriptionId: "b", name: "B", nextChargeDate: new Date("2027-01-08T17:00:00Z"), packageMonthlyCents: 70000 }),
+  ];
+  it("shows the unpaid invoice's due date and keeps the next recurring date in the notes", async () => {
+    const { dueText } = await import("@/reports/biweekly");
+    const r = buildBiweekly(rows, [], { ...base, openDue: new Map([["a", new Date("2027-01-06T17:00:00Z")]]) }, now);
+    const a = r.active.find((x) => x.client === "A")!;
+    expect(dueText(a)).toBe("Due Jan 6, 2027");
+    expect(a.notes).toContain("Next invoice after that: Feb 6, 2027");
+    const b = r.active.find((x) => x.client === "B")!;
+    expect(dueText(b)).toBeNull();
+    expect(b.notes).not.toContain("Next invoice after that");
+  });
+});
+
