@@ -61,7 +61,7 @@ describe("cancellations and the January forecast", () => {
     { name: "Ace Stay", company: "Stay Co", plan: "Essentials", monthlyCents: 35000, endsAt: jan(10), note: "", decision: "CONTINUING" },
     { name: "Ace Maybe", company: "", plan: "Growth", monthlyCents: 65000, endsAt: jan(20), note: "", decision: null },
     { name: "Ace Later", company: "", plan: "Essentials", monthlyCents: 35000, endsAt: new Date("2027-03-01T12:00:00Z"), note: "", decision: null },
-    { name: "Ace Gone", company: "Gone Co", plan: "Essentials", monthlyCents: 35000, endsAt: jan(5), note: "Chose not to continue after ACE", decision: "ENDING" },
+    { name: "Ace Gone", company: "Gone Co", plan: "Essentials", monthlyCents: 35000, endsAt: jan(5), note: "Chose not to continue after ACE", decision: "ENDING", requestedAt: new Date("2026-12-11T15:00:00Z") },
   ];
   const direct = [
     live({ subscriptionId: "a", name: "Pays", nextChargeDate: jan(5) }),
@@ -73,12 +73,13 @@ describe("cancellations and the January forecast", () => {
   const x2 = {
     lastPaid: new Map<string, Date>(), onboarding: new Map(), outside: new Map(),
     cancelAt: new Map([["b", new Date("2027-01-08T12:00:00Z")]]),
-    cancelled: [{ client: "Gone Already", business: "GA", plan: "Growth", monthlyCents: 65000, kind: "Cancelled" as const, date: new Date("2026-12-20T12:00:00Z"), reason: "Price" }],
+    cancelled: [{ client: "Gone Already", business: "GA", plan: "Growth", monthlyCents: 65000, kind: "Cancelled" as const, date: new Date("2026-12-20T12:00:00Z"), requestedAt: new Date("2026-12-04T15:00:00Z"), reason: "Price" }],
   };
   const r = buildBiweekly(direct, acePeople, x2, now);
 
   it("lists direct cancellations and ACE clients who will not continue", () => {
     expect(r.cancelled.map((c) => `${c.client}:${c.kind}`)).toEqual(["Gone Already:Cancelled", "Ace Gone:ACE: not continuing"]);
+    expect(r.cancelled.map((c) => c.requestedAt?.toISOString().slice(0, 10))).toEqual(["2026-12-04", "2026-12-11"]);
     expect(r.ace.map((a) => a.name)).toEqual(["Ace Later", "Ace Maybe", "Ace Stay"]);
     expect(r.totals.aceCents).toBe(135000);
   });
