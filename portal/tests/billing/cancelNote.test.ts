@@ -28,6 +28,13 @@ describe("saveCancelNote", () => {
     const s = await db.clientSubscription.findUniqueOrThrow({ where: { stripeSubscriptionId: "sub_sample1" } });
     expect(s).toMatchObject({ cancelRequestedAt: null, cancelKind: null, cancelReason: null });
   });
+  it("accepts PRICE (hidden, client staying)", async () => {
+    const { HIDDEN, STAYING } = await import("@/billing/cancelNote");
+    await sub();
+    expect((await saveCancelNote({ subscriptionId: "sub_sample1", requestedOn: "", kind: "PRICE", note: "Price update to $700 in January" }, null)).ok).toBe(true);
+    expect((await db.clientSubscription.findUniqueOrThrow({ where: { stripeSubscriptionId: "sub_sample1" } })).cancelKind).toBe("PRICE");
+    expect(HIDDEN.has("PRICE") && STAYING.has("PRICE")).toBe(true);
+  });
   it("refuses a bad kind, a bad or future date, and an unknown subscription", async () => {
     await sub();
     expect((await saveCancelNote({ subscriptionId: "sub_sample1", requestedOn: "", kind: "NOPE", note: "" }, null)).ok).toBe(false);

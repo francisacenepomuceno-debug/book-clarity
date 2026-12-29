@@ -3,16 +3,19 @@ import { db } from "@/lib/db";
 import type { ActionResult } from "@/billing/discounts";
 
 /** What staff say a row on the bi-weekly report's cancelled table really is. */
-export const CANCEL_KINDS = ["CANCELLED", "PAUSE", "MERGE", "DISCOUNT"] as const;
+export const CANCEL_KINDS = ["CANCELLED", "PAUSE", "MERGE", "DISCOUNT", "PRICE"] as const;
 export type CancelKind = (typeof CANCEL_KINDS)[number];
 export const CANCEL_KIND_LABELS: Record<CancelKind, string> = {
   CANCELLED: "Cancelled (as Stripe shows)",
   PAUSE: "Paused (not cancelled)",
   MERGE: "Account merge (not leaving)",
   DISCOUNT: "Discount ending (staying)",
+  PRICE: "Price change (not leaving): hide from this table",
 };
+/** PRICE rows (an old subscription replaced by a new price) are not listed as cancelled at all. */
+export const HIDDEN: ReadonlySet<string> = new Set(["PRICE"]);
 /** Kinds where the client is not leaving: they stay out of the forecast's "not billing" and the active table's "Ends" note. */
-export const STAYING: ReadonlySet<string> = new Set(["MERGE", "DISCOUNT"]);
+export const STAYING: ReadonlySet<string> = new Set(["MERGE", "DISCOUNT", "PRICE"]);
 
 export type CancelNoteInput = { subscriptionId: string; /** YYYY-MM-DD, or empty to go back to Stripe's date. */ requestedOn: string; kind: string; note: string };
 
