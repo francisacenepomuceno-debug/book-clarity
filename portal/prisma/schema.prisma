@@ -152,6 +152,10 @@ model ClientSubscription {
   /// Why it was cancelled in the portal ("Price: too expensive") and who did it.
   cancelReason                 String?
   canceledById                 String?
+  /// The day the client really asked to stop, when Stripe's own date is not it (staff set it on the bi-weekly report).
+  cancelRequestedAt            DateTime?
+  /// What staff say this row is: CANCELLED, PAUSE, MERGE or DISCOUNT (null = as Stripe shows it).
+  cancelKind                   String?
   createdAt                    DateTime  @default(now())
 
   @@index([clientId])
