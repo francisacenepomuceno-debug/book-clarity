@@ -2,6 +2,8 @@ import type { Role } from "@prisma/client";
 import { logoutAction } from "@/auth/actions";
 import { can } from "@/auth/permissions";
 import { outsideDueCount } from "@/billing/outsideDue";
+import { ghlTokenProblem } from "@/notify/ghlHealth";
+import { fmtDate } from "@/lib/format";
 import { TopSearch } from "@/app/TopSearch";
 import { ThemeToggle } from "@/app/ThemeToggle";
 import { ROLE_LABEL } from "@/users/roles";
@@ -13,6 +15,8 @@ const TZ = process.env.BUSINESS_TZ ?? "America/New_York";
 export async function PortalHeader(p: { viewerName: string; role: Role; livemode?: boolean; fetchedAt?: Date; refreshHref?: string }) {
   // In-app reminder: outside-Stripe bills due within 7 days or overdue.
   const outsideDue = can(p.role, "discounts.apply") ? await outsideDueCount() : 0;
+  // GHL refusing the portal's token means no client notice, receipt or sign-in email is going out.
+  const ghlProblem = can(p.role, "audit.view") ? await ghlTokenProblem() : null;
   type L = { href: string; label: string; badge?: number };
   const pick = (...l: (L | false)[]) => l.filter(Boolean) as L[];
   const groups: NavGroup[] = [
@@ -89,6 +93,11 @@ export async function PortalHeader(p: { viewerName: string; role: Role; livemode
         <a href="/account" className="who-text" style={{ textDecoration: "none", color: "inherit" }}><strong>{p.viewerName}</strong><small>{ROLE_LABEL[p.role]}</small></a>
       </div>
     </div>
+    {ghlProblem && (
+      <div className="ghl-banner" role="alert">
+        <strong>Messages are not going out.</strong> GoHighLevel is refusing the portal&apos;s token ({ghlProblem.failed} failed since {fmtDate(ghlProblem.since)}). Receipts, notices, reminders and sign-in codes are not being delivered. Replace <code>GHL_API_TOKEN</code> in Vercel with a current token and redeploy, then resend what failed on the <a href="/messages?status=FAILED">Messages page</a>. This message clears itself once one message goes out.
+      </div>
+    )}
     </>
   );
 }
