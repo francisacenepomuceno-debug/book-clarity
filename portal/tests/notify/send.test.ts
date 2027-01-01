@@ -48,6 +48,13 @@ describe("sendNotice", () => {
     expect((await db.client.findUnique({ where: { id: clientId } }))?.ghlContactId).toBe("ct_owner");
   });
 
+  it("retries with the address in lower case when GHL refuses one typed with capitals", async () => {
+    ghl.send.mockRejectedValueOnce(new Error('GHL /conversations/messages failed (400): {"message":"Cannot send message as emailTo is not under contact\'s primary or additional emails","canonicalCode":"CONVERSATIONS_MSG_INVALID_EMAILTO"}'));
+    expect(await sendNotice(notice({ to: { name: "Acme", email: "Jo.Owner@Acme.test" }, sms: undefined }))).toBe("SENT");
+    expect(ghl.send).toHaveBeenNthCalledWith(1, expect.objectContaining({ emailTo: "Jo.Owner@Acme.test" }));
+    expect(ghl.send).toHaveBeenLastCalledWith(expect.objectContaining({ type: "Email", emailTo: "jo.owner@acme.test" }));
+  });
+
   it("adds the portal's email to the GHL contact and retries when GHL says it isn't on the contact", async () => {
     ghl.send.mockRejectedValueOnce(new Error('GHL /conversations/messages failed (400): {"canonicalCode":"CONVERSATIONS_MSG_INVALID_EMAILTO"}'));
     expect(await sendNotice(notice({ to: { name: "Acme", email: "a@acme.test" }, sms: undefined }))).toBe("SENT");
