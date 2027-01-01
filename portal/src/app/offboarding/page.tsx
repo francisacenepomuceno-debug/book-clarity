@@ -70,7 +70,7 @@ export default async function OffboardingPage() {
       <main>
         <p><a href="/">← All clients</a></p>
         <h2>Offboarding</h2>
-        <p className="muted">Starts when a client asks to cancel (with a refund or without). Then five stages, each a checklist; it is finished when every item is ticked.</p>
+        <p className="muted">Starts when a client asks to cancel (with a refund or without). Then five stages, each a checklist; it is finished when every item is ticked. Each one also shows on the <a href="/reports/biweekly">Bi-weekly report</a> next to the client's cancellation, with the stage it is at.</p>
         {manage && (
           <section className="panel pad">
             <h3>Log a cancellation by hand</h3>
