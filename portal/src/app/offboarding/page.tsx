@@ -73,7 +73,8 @@ export default async function OffboardingPage() {
         <p className="muted">Starts when a client asks to cancel (with a refund or without). Then five stages, each a checklist; it is finished when every item is ticked.</p>
         {manage && (
           <section className="panel pad">
-            <h3>Client asked to cancel</h3>
+            <h3>Log a cancellation by hand</h3>
+            <p className="muted">To cancel a client, open their page and press <strong>Client asked to cancel</strong>: it cancels in Stripe, opens the offboarding here at step 1 and emails the team. Use this form only for a client who already cancelled in Stripe (or outside the portal) and needs the checklist.</p>
             <StartForm clients={clients.map((c) => ({ id: c.id, label: c.companyName ? `${c.companyName} (${c.name})` : c.name }))} team={team} today={today} />
           </section>
         )}

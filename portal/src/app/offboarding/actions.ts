@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/auth/permissions";
 import { setCheck, startOffboarding, updateDetails, withdrawOffboarding } from "@/offboarding/offboarding";
 
-export type FormResult = { ok?: boolean; error?: string };
+export type FormResult = { ok?: boolean; error?: string; message?: string };
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const done = (r: { ok: true } | { ok: false; error: string }): FormResult => {
   if (!r.ok) return { error: r.error };
@@ -29,5 +29,8 @@ export async function updateDetailsAction(_: FormResult, f: FormData): Promise<F
 
 export async function withdrawAction(_: FormResult, f: FormData): Promise<FormResult> {
   const me = await requirePermission("clients.cancel");
-  return done(await withdrawOffboarding(s(f, "offboardingId"), me.id));
+  const r = await withdrawOffboarding(s(f, "offboardingId"), me.id);
+  const out = done(r);
+  if (r.ok && r.ended > 0) out.message = "Called off. Packages that were cancelled immediately can't be taken back here: restart them from the client page.";
+  return out;
 }

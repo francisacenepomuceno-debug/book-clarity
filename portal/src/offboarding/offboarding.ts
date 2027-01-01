@@ -2,6 +2,8 @@ import type { Offboarding } from "@prisma/client";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/audit/log";
 import type { ActionResult } from "@/billing/discounts";
+import type Stripe from "stripe";
+import { keepSubscriptionNow } from "@/billing/cancel";
 import { allDone, currentStage, isItemId, parseChecks, REFUND_CHOICES, type Checks, type RefundChoice } from "@/domain/offboarding";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -60,13 +62,28 @@ export async function updateDetails(offboardingId: string, d: { lastServiceDate:
   return { ok: true };
 }
 
-/** The client decided to stay: calls the offboarding off (kept for the record, no longer listed as in progress). */
-export async function withdrawOffboarding(offboardingId: string, actorId: string | null, now: Date = new Date()): Promise<ActionResult> {
+/**
+ * The client decided to stay: calls the offboarding off (kept for the record, no longer listed as in progress) and takes back
+ * any cancellation still scheduled for the end of the period. A subscription that was already cancelled immediately can't be
+ * taken back here (`ended` counts them): restart it from the client page.
+ */
+export async function withdrawOffboarding(offboardingId: string, actorId: string | null, now: Date = new Date(), stripe?: Stripe): Promise<ActionResult<{ kept: number; ended: number }>> {
   const row = await db.offboarding.findUnique({ where: { id: offboardingId } });
   if (!row || row.completedAt || row.withdrawnAt) return { ok: false, error: "This offboarding can't be called off." };
+  const subs = await db.clientSubscription.findMany({ where: { clientId: row.clientId, cancelRequestedAt: { not: null } } });
+  let kept = 0;
+  let ended = 0;
+  for (const sub of subs) {
+    if (sub.endedAt) { ended++; continue; }
+    if (!sub.cancelAt) continue;
+    const r = await keepSubscriptionNow(row.clientId, sub.stripeSubscriptionId, actorId, ...(stripe ? [stripe] : []));
+    if (!r.ok) return { ok: false, error: `Stripe couldn't take back the cancellation, so the offboarding was not called off: ${r.error}` };
+    await db.clientSubscription.update({ where: { id: sub.id }, data: { cancelRequestedAt: null } });
+    kept++;
+  }
   await db.offboarding.update({ where: { id: row.id }, data: { withdrawnAt: now } });
-  await writeAudit({ actorId, action: "offboarding_withdrawn", entity: "Offboarding", entityId: row.id });
-  return { ok: true };
+  await writeAudit({ actorId, action: "offboarding_withdrawn", entity: "Offboarding", entityId: row.id, after: { kept, ended } });
+  return { ok: true, kept, ended };
 }
 
 export type OffboardingRow = Offboarding & { clientName: string; contactName: string | null; email: string | null; checks: Checks; stage: ReturnType<typeof currentStage> };

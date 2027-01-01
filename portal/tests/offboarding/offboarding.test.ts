@@ -71,7 +71,7 @@ describe("offboarding", () => {
     expect(await updateDetails(o.id, { lastServiceDate: "2027-01-31", lastCloseMonth: "2027-01", ownerUserId: "", notes: " keep QBO read-only " }, null)).toEqual({ ok: true });
     expect(await updateDetails(o.id, { lastServiceDate: "tomorrow", lastCloseMonth: "", ownerUserId: "", notes: "" }, null)).toMatchObject({ ok: false });
     expect(await db.offboarding.findUniqueOrThrow({ where: { id: o.id } })).toMatchObject({ lastCloseMonth: "2027-01", notes: "keep QBO read-only" });
-    expect(await withdrawOffboarding(o.id, null)).toEqual({ ok: true });
+    expect(await withdrawOffboarding(o.id, null)).toMatchObject({ ok: true, kept: 0, ended: 0 });
     expect(await withdrawOffboarding(o.id, null)).toMatchObject({ ok: false });
     expect(await setCheck(o.id, "terms.notice", true, null)).toMatchObject({ ok: false });
     const l = await listOffboardings();

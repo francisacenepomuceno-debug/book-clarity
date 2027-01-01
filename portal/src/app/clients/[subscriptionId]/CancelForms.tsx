@@ -1,19 +1,21 @@
 "use client";
 
 import { useActionState } from "react";
-import { cancelClientAction, keepSubscriptionAction, type CancelState } from "./cancel-actions";
+import { cancelClientAction, clientStayingAction, keepSubscriptionAction, type CancelState } from "./cancel-actions";
 
-export function CancelForm({ clientId, options, reasons }: { clientId: string; options: { value: string; label: string }[]; reasons: string[] }) {
+export function CancelForm({ clientId, options, reasons, today }: { clientId: string; options: { value: string; label: string }[]; reasons: string[]; today: string }) {
   const [s, action, pending] = useActionState<CancelState, FormData>(cancelClientAction, {});
   return (
     <form
       action={action}
       className="inline-form"
       onSubmit={(e) => {
-        const now = (e.currentTarget.elements.namedItem("when") as RadioNodeList).value === "now";
+        const f = e.currentTarget.elements;
+        const now = (f.namedItem("when") as RadioNodeList).value === "now";
+        const refund = (f.namedItem("refund") as RadioNodeList).value === "REFUND" ? "with a refund" : "with no refund";
         const msg = now
-          ? "Cancel immediately? Stripe ends it now with no refund or proration. This can't be undone."
-          : "Cancel at the end of the paid period? They keep service until then, and you can undo it before that date.";
+          ? `Cancel immediately, ${refund}? Stripe ends it now with no proration. This can't be undone, and the team is emailed.`
+          : `Record that the client asked to cancel, ${refund}? Stripe ends it at the end of the current period, the offboarding opens, and the team is emailed. You can undo it with "Client is staying".`;
         if (!window.confirm(msg)) e.preventDefault();
       }}
     >
@@ -27,10 +29,11 @@ export function CancelForm({ clientId, options, reasons }: { clientId: string; o
         </label>
       )}
       {options.length === 1 && <input type="hidden" name="subscriptionId" value={options[0].value} />}
+      <label>Day they asked to cancel<input name="requestedOn" type="date" defaultValue={today} max={today} required /></label>
       <fieldset>
-        <legend>When</legend>
-        <label><input type="radio" name="when" value="period_end" defaultChecked /> At the end of the paid period (recommended)</label>
-        <label><input type="radio" name="when" value="now" /> Cancel immediately: no refund or proration; unpaid bills stay open</label>
+        <legend>Refund</legend>
+        <label><input type="radio" name="refund" value="NO_REFUND" required /> No refund</label>
+        <label><input type="radio" name="refund" value="REFUND" /> With refund (made afterwards with Refund in full)</label>
       </fieldset>
       <label>
         Why
@@ -43,9 +46,29 @@ export function CancelForm({ clientId, options, reasons }: { clientId: string; o
         Note (optional)
         <input name="note" maxLength={300} />
       </label>
-      <button disabled={pending}>{pending ? "Cancelling…" : "Cancel subscription"}</button>
+      <details>
+        <summary>More options</summary>
+        <fieldset>
+          <legend>When it ends</legend>
+          <label><input type="radio" name="when" value="period_end" defaultChecked /> At the end of the current period (recommended)</label>
+          <label><input type="radio" name="when" value="now" /> Cancel immediately: no proration; unpaid bills stay open</label>
+        </fieldset>
+      </details>
+      <button disabled={pending}>{pending ? "Saving…" : "Client asked to cancel"}</button>
       {s.error && <p className="form-error">{s.error}</p>}
       {s.ok && s.message && <p className="muted">{s.message}</p>}
+    </form>
+  );
+}
+
+export function StayingButton({ offboardingId }: { offboardingId: string }) {
+  const [s, action, pending] = useActionState<CancelState, FormData>(clientStayingAction, {});
+  return (
+    <form action={action} className="row-form" onSubmit={(e) => { if (!window.confirm("The client decided to stay? This calls the offboarding off and takes back the scheduled cancellation.")) e.preventDefault(); }}>
+      <input type="hidden" name="offboardingId" value={offboardingId} />
+      <button className="secondary" disabled={pending || s.ok}>{pending ? "Saving…" : "Client is staying"}</button>
+      {s.error && <span className="form-error"> {s.error}</span>}
+      {s.ok && s.message && <span className="muted"> {s.message}</span>}
     </form>
   );
 }
