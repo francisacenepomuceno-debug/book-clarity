@@ -26,15 +26,24 @@ function key(): Key | null {
 }
 export const driveConfigured = () => key() !== null;
 
-let cached: { token: string; expires: number } | null = null;
+/**
+ * A Google Workspace user the service account acts as (domain-wide delegation), e.g. info@book-clarity.com. A service
+ * account has no storage of its own, so it can't create files in a normal "My Drive" folder (Google answers "Service
+ * Accounts do not have storage quota"); acting as the folder's owner makes the receipts that person's files. Leave it
+ * unset to upload as the service account itself (fine inside a shared drive).
+ */
+export const driveImpersonate = () => process.env.GOOGLE_DRIVE_IMPERSONATE?.trim() || null;
+
+let cached: { token: string; expires: number; as: string | null } | null = null;
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 
 async function accessToken(): Promise<string> {
   const k = key();
   if (!k) throw new Error("Google Drive isn't set up (GOOGLE_SERVICE_ACCOUNT_JSON is missing).");
-  if (cached && cached.expires > Date.now() + 60_000) return cached.token;
+  const as = driveImpersonate();
+  if (cached && cached.as === as && cached.expires > Date.now() + 60_000) return cached.token;
   const now = Math.floor(Date.now() / 1000);
-  const unsigned = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({ iss: k.client_email, scope: SCOPE, aud: TOKEN_URL, iat: now, exp: now + 3600 })}`;
+  const unsigned = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({ iss: k.client_email, ...(as ? { sub: as } : {}), scope: SCOPE, aud: TOKEN_URL, iat: now, exp: now + 3600 })}`;
   const sig = createSign("RSA-SHA256").update(unsigned).sign(k.private_key).toString("base64url");
   const res = await fetch(TOKEN_URL, {
     method: "POST",
@@ -43,7 +52,7 @@ async function accessToken(): Promise<string> {
   });
   const j = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string };
   if (!res.ok || !j.access_token) throw new Error(`Google sign-in failed: ${j.error_description ?? res.status}`);
-  cached = { token: j.access_token, expires: Date.now() + (j.expires_in ?? 3600) * 1000 };
+  cached = { token: j.access_token, expires: Date.now() + (j.expires_in ?? 3600) * 1000, as };
   return j.access_token;
 }
 
@@ -65,9 +74,39 @@ async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
 const q = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
 /** Finds a folder by name inside `parentId`, or creates it. Returns its id. */
+/** A folder's drive and trashed state, or null when it no longer exists (or this account can't see it). */
+export async function folderInfo(folderId: string): Promise<{ driveId: string | null; trashed: boolean } | null> {
+  try {
+    const f = await api<{ driveId?: string; trashed?: boolean }>(`${API}/files/${encodeURIComponent(folderId)}?${new URLSearchParams({ fields: "driveId,trashed", supportsAllDrives: "true" })}`);
+    return { driveId: f.driveId ?? null, trashed: f.trashed === true };
+  } catch (e) {
+    if (/^Google Drive (404|403):/.test((e as Error).message)) return null;
+    throw e;
+  }
+}
+
+/** The shared drive a folder lives in (the root's own id when the root is a shared drive), memoised for a few minutes. */
+let rootCache: { id: string; driveId: string | null; at: number } | null = null;
+async function rootDriveId(rootId: string): Promise<string | null> {
+  if (rootCache && rootCache.id === rootId && Date.now() - rootCache.at < 5 * 60_000) return rootCache.driveId;
+  const info = await folderInfo(rootId);
+  rootCache = { id: rootId, driveId: info?.driveId ?? null, at: Date.now() };
+  return rootCache.driveId;
+}
+
+/**
+ * Can a folder id saved earlier still be used? Only if it exists, isn't in the bin, and sits in the same drive as the
+ * receipts root. A folder left in the old My Drive location (service accounts can't store files there) or moved out of
+ * the shared drive fails this, so the caller makes a fresh one under the root.
+ */
+export async function savedFolderUsable(folderId: string, rootId: string): Promise<boolean> {
+  const [info, rootDrive] = await Promise.all([folderInfo(folderId), rootDriveId(rootId)]);
+  return !!info && !info.trashed && info.driveId === rootDrive;
+}
+
 export async function ensureFolder(parentId: string, name: string): Promise<string> {
   const query = `name = '${q(name)}' and '${q(parentId)}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-  const found = await api<{ files: { id: string }[] }>(`${API}/files?${new URLSearchParams({ q: query, fields: "files(id)", supportsAllDrives: "true", includeItemsFromAllDrives: "true", pageSize: "1" })}`);
+  const found = await api<{ files: { id: string }[] }>(`${API}/files?${new URLSearchParams({ q: query, fields: "files(id)", supportsAllDrives: "true", includeItemsFromAllDrives: "true", corpora: "allDrives", pageSize: "1" })}`);
   if (found.files[0]) return found.files[0].id;
   const made = await api<{ id: string }>(`${API}/files?supportsAllDrives=true&fields=id`, {
     method: "POST",

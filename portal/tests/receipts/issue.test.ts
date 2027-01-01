@@ -17,6 +17,7 @@ const drive = vi.hoisted(() => ({ configured: true, fail: false, folders: [] as 
 vi.mock("@/drive/google", () => ({
   driveConfigured: () => drive.configured,
   receiptsFolderId: () => "root",
+  savedFolderUsable: vi.fn(async (id: string) => !id.startsWith("stale-")),
   ensureFolder: vi.fn(async (_p: string, name: string) => { drive.folders.push(name); return `folder-${name}`; }),
   uploadPdf: vi.fn(async (folder: string, name: string) => {
     if (drive.fail) throw new Error("Google Drive 503: down");
@@ -73,6 +74,22 @@ describe("issuing a receipt", () => {
     await issueReceipt((await paidInvoice({ paidAt: new Date("2027-01-01T15:00:00Z") })).id, { sendEmail: true });
     expect(drive.folders).toHaveLength(1);
     expect(drive.uploads.map((u) => u.folder)).toEqual(["folder-ideal siding", "folder-ideal siding"]);
+  });
+
+  it("ignores a saved folder that is no longer usable (left in the old My Drive, or trashed) and makes a fresh one", async () => {
+    await db.client.update({ where: { id: clientId }, data: { driveFolderId: "stale-old-my-drive" } });
+    await issueReceipt((await paidInvoice()).id, { sendEmail: true });
+    expect(drive.folders).toEqual(["ideal siding"]);
+    expect(drive.uploads.map((u) => u.folder)).toEqual(["folder-ideal siding"]);
+    expect((await db.client.findUniqueOrThrow({ where: { id: clientId } })).driveFolderId).toBe("folder-ideal siding");
+  });
+
+  it("gives receipts that failed only on storage quota a fresh start", async () => {
+    const r = await issueReceipt((await paidInvoice()).id, { sendEmail: false });
+    await db.receipt.updateMany({ data: { driveUploadedAt: null, driveFileId: null, driveAttempts: 20, driveError: "Google Drive 403: Service Accounts do not have storage quota." } });
+    const out = await fileWaitingReceipts();
+    expect(out.filed).toBe(1);
+    expect(r).toBeDefined();
   });
 
   it("a refunded fee (debit card) isn't on the receipt and the amount is what they really paid", async () => {

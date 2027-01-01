@@ -19,6 +19,7 @@ const drive = vi.hoisted(() => ({ configured: true, folders: [] as string[], upl
 vi.mock("@/drive/google", () => ({
   driveConfigured: () => drive.configured,
   receiptsFolderId: () => "root",
+  savedFolderUsable: vi.fn(async (id: string) => !id.startsWith("stale-")),
   ensureFolder: vi.fn(async (_p: string, name: string) => { drive.folders.push(name); return `folder-${name}`; }),
   uploadPdf: vi.fn(async (folder: string, name: string) => { drive.uploads.push({ folder, name }); return `file-${drive.uploads.length}`; }),
 }));

@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { driveConfigured, ensureFolder, receiptsFolderId, uploadPdf } from "@/drive/google";
+import { driveConfigured, ensureFolder, receiptsFolderId, savedFolderUsable, uploadPdf } from "@/drive/google";
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
 const calls: { url: string; init?: RequestInit }[] = [];
@@ -10,7 +10,7 @@ beforeEach(() => {
   calls.length = 0;
   process.env.GOOGLE_SERVICE_ACCOUNT_JSON = JSON.stringify({ client_email: "bot@proj.iam.gserviceaccount.com", private_key: privateKey });
 });
-afterEach(() => { vi.unstubAllGlobals(); delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON; });
+afterEach(() => { vi.unstubAllGlobals(); delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON; delete process.env.GOOGLE_DRIVE_IMPERSONATE; });
 
 function fakeGoogle(handlers: (url: string, init?: RequestInit) => Response) {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -52,5 +52,43 @@ describe("Google Drive client", () => {
   it("reports Drive errors plainly", async () => {
     fakeGoogle(() => json({ error: { message: "File not found" } }, 404));
     await expect(ensureFolder("p", "x")).rejects.toThrow("Google Drive 404: File not found");
+  });
+  it("acts as a Workspace user when GOOGLE_DRIVE_IMPERSONATE is set, and not otherwise", async () => {
+    const claims = () => {
+      const t = calls.filter((c) => c.url.includes("oauth2.googleapis.com/token")).at(-1)!;
+      const jwt = new URLSearchParams(t.init!.body as URLSearchParams).get("assertion")!;
+      return JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString());
+    };
+    fakeGoogle(() => json({ files: [{ id: "f1" }] }));
+    process.env.GOOGLE_DRIVE_IMPERSONATE = " info@example.test ";
+    await ensureFolder("parent", "As user");
+    expect(claims()).toMatchObject({ sub: "info@example.test", iss: "bot@proj.iam.gserviceaccount.com" });
+    // Switching it off gets a fresh token for the service account itself (the cached one was for the user).
+    delete process.env.GOOGLE_DRIVE_IMPERSONATE;
+    await ensureFolder("parent", "Plain");
+    expect(claims().sub).toBeUndefined();
+  });
+  it("reuses a saved folder only if it is in the receipts drive and not in the bin", async () => {
+    const files: Record<string, { driveId?: string; trashed?: boolean } | 404> = {
+      root9: { driveId: "root9" },
+      inDrive: { driveId: "root9", trashed: false },
+      oldMyDrive: { trashed: false },
+      binned: { driveId: "root9", trashed: true },
+      gone: 404,
+    };
+    fakeGoogle((url) => {
+      const id = decodeURIComponent(new URL(url).pathname.split("/").pop()!);
+      const f = files[id];
+      return f === 404 || f === undefined ? json({ error: { message: "File not found" } }, 404) : json(f);
+    });
+    expect(await savedFolderUsable("inDrive", "root9")).toBe(true);
+    expect(await savedFolderUsable("oldMyDrive", "root9")).toBe(false);
+    expect(await savedFolderUsable("binned", "root9")).toBe(false);
+    expect(await savedFolderUsable("gone", "root9")).toBe(false);
+  });
+  it("searches every drive when looking for a client's folder", async () => {
+    fakeGoogle(() => json({ files: [{ id: "f1" }] }));
+    await ensureFolder("parent", "Acme");
+    expect(new URL(calls.find((c) => c.url.includes("/drive/v3/files?"))!.url).searchParams.get("corpora")).toBe("allDrives");
   });
 });
