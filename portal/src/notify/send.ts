@@ -133,7 +133,9 @@ async function sendEmail(contactId: string, n: Notice): Promise<string> {
   } catch (e) {
     if (!n.to.email || !/INVALID_EMAILTO|emailTo is not under/i.test((e as Error).message)) throw e;
     const id = await ghlEnsureContactEmail(contactId, n.to.email);
-    await ghlSendMessage(msg(id));
+    // GHL keeps addresses in lower case and compares `emailTo` exactly, so an address typed with capitals ("Jo@x.com")
+    // is refused even when the contact has it. The retry sends it lower-cased.
+    await ghlSendMessage({ ...msg(id), emailTo: n.to.email.trim().toLowerCase() });
     if (id !== contactId && n.clientId) await db.client.updateMany({ where: { id: n.clientId }, data: { ghlContactId: id } });
     return id;
   }
