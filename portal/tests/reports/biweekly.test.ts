@@ -226,3 +226,12 @@ describe("unpaid invoice due date", () => {
   });
 });
 
+
+describe("offboarding status on a cancelled row", () => {
+  it("reads as Done, or as the current step of five", async () => {
+    const { offboardingText } = await import("@/reports/biweekly");
+    expect(offboardingText({ checks: {}, completedAt: null })).toBe("Step 1 of 5: Confirm the terms");
+    expect(offboardingText({ checks: { "terms.notice": { at: "x", by: null }, "terms.dates": { at: "x", by: null } }, completedAt: null })).toBe("Step 2 of 5: Tell the team");
+    expect(offboardingText({ checks: {}, completedAt: new Date() })).toBe("Done");
+  });
+});

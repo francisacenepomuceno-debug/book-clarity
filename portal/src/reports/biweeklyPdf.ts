@@ -206,7 +206,7 @@ export async function biweeklyReportPdf(r: BiweeklyReport): Promise<{ bytes: Uin
   if (r.cancelled.length)
     table(
       [{ h: "Client", w: 100 }, { h: "Business", w: 115 }, { h: "Plan", w: 52 }, { h: "Monthly rate", w: 60, right: true }, { h: "Type", w: 88 }, { h: "Requested", w: 62 }, { h: "Ends / ended", w: 66 }, { h: "Notes", w: 235 }],
-      r.cancelled.map((c) => [c.client, c.business, c.plan, usd(c.monthlyCents), c.kind, c.requestedAt ? fmtDate(c.requestedAt) : "Not recorded", d(c.date), c.reason]),
+      r.cancelled.map((c) => [c.client, c.business, c.plan, usd(c.monthlyCents), c.kind, c.requestedAt ? fmtDate(c.requestedAt) : "Not recorded", d(c.date), [c.reason, c.offboarding ? `Offboarding: ${c.offboarding}` : ""].filter(Boolean).join(" | ")]),
       ["TOTAL LEAVING (MONTHLY)", "", "", usd(r.cancelled.filter(isLeaving).reduce((n, c) => n + c.monthlyCents, 0)), "", "", "", ""],
     );
   else empty("Nobody cancelled or chose not to continue.");

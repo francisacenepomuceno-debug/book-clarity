@@ -1,7 +1,7 @@
 import { can, requirePermission } from "@/auth/permissions";
 import { CANCEL_KINDS, CANCEL_KIND_LABELS } from "@/billing/cancelNote";
 import { PortalHeader } from "@/app/PortalHeader";
-import { GROUP_DESCRIPTIONS, dueText, loadBiweekly, type PackageRow } from "@/reports/biweekly";
+import { GROUP_DESCRIPTIONS, dueText, isLeaving, loadBiweekly, type PackageRow } from "@/reports/biweekly";
 import { REPORT_TO } from "@/reports/biweeklySend";
 import { formatUsd } from "@/lib/money";
 import { fmtDate } from "@/lib/format";
@@ -99,9 +99,9 @@ export default async function BiweeklyPage() {
           <h3>Cancelled or not continuing ({r.cancelled.length})</h3>
           {r.cancelled.length === 0 ? <p className="muted">Nobody cancelled or chose not to continue.</p> : (
             <table>
-              <thead><tr><th>Client</th><th>Business</th><th>Plan</th><th className="num">Monthly rate</th><th>Type</th><th>Requested</th><th>Ends / ended</th><th>Notes</th>{canEdit && <th></th>}</tr></thead>
+              <thead><tr><th>Client</th><th>Business</th><th>Plan</th><th className="num">Monthly rate</th><th>Type</th><th>Requested</th><th>Ends / ended</th><th>Offboarding</th><th>Notes</th>{canEdit && <th></th>}</tr></thead>
               <tbody>
-                {r.cancelled.map((c, i) => <tr key={i}><td>{c.client}</td><td>{c.business}</td><td>{c.plan}</td><td className="num">{formatUsd(c.monthlyCents)}</td><td>{c.kind}</td><td>{c.requestedAt ? fmtDate(c.requestedAt) : "Not recorded"}</td><td>{fmtDate(c.date)}</td><td>{c.reason}</td>{canEdit && <td>{c.subscriptionId ? <CancelNoteForm subscriptionId={c.subscriptionId} requestedOn={c.requestedAt ? c.requestedAt.toISOString().slice(0, 10) : ""} kind={c.noteKind ?? "CANCELLED"} note={c.reason} kinds={kinds} /> : null}</td>}</tr>)}
+                {r.cancelled.map((c, i) => <tr key={i}><td>{c.client}</td><td>{c.business}</td><td>{c.plan}</td><td className="num">{formatUsd(c.monthlyCents)}</td><td>{c.kind}</td><td>{c.requestedAt ? fmtDate(c.requestedAt) : "Not recorded"}</td><td>{fmtDate(c.date)}</td><td>{c.offboarding ? <a href="/offboarding">{c.offboarding}</a> : isLeaving(c) && c.subscriptionId ? "Not started" : ""}</td><td>{c.reason}</td>{canEdit && <td>{c.subscriptionId ? <CancelNoteForm subscriptionId={c.subscriptionId} requestedOn={c.requestedAt ? c.requestedAt.toISOString().slice(0, 10) : ""} kind={c.noteKind ?? "CANCELLED"} note={c.reason} kinds={kinds} /> : null}</td>}</tr>)}
               </tbody>
             </table>
           )}
