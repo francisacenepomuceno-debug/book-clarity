@@ -175,6 +175,21 @@ export const templates = {
     };
   },
 
+  cancelRequested(i: { clientName: string; requestedOn: string; refund: "REFUND" | "NO_REFUND"; reason: string; endsText: string; unpaidText: string | null; enteredBy: string; offboardingUrl: string; clientUrl: string }): Message {
+    const refund = i.refund === "REFUND" ? "With refund" : "No refund";
+    const paras = [
+      `<strong>${esc(i.clientName)}</strong> asked to cancel on <strong>${esc(i.requestedOn)}</strong> (${esc(refund)}). Entered by ${esc(i.enteredBy)}.`,
+      `Reason: ${esc(i.reason)}. ${esc(i.endsText)}`,
+    ];
+    if (i.refund === "REFUND") paras.push("A refund was chosen. It is not made automatically: press Refund in full on the client's invoice.");
+    if (i.unpaidText) paras.push(esc(i.unpaidText));
+    paras.push(`<a href="${esc(i.clientUrl)}">Open the client in the portal</a>`);
+    return {
+      subject: `Cancellation requested: ${i.clientName} (${refund.toLowerCase()})`,
+      html: html(paras, { label: "Open the offboarding", url: i.offboardingUrl }),
+      sms: sms(`Book Clarity portal: ${i.clientName} asked to cancel (${refund.toLowerCase()}). See Offboarding.`),
+    };
+  },
   disputeAlert(i: { outcome: "opened" | "won" | "lost"; clientName: string | null; amount: string; reasonText: string; respondBy: string | null; stripeUrl: string; clientUrl: string | null; commissionNote: string | null }): Message {
     const who = i.clientName ? `<strong>${esc(i.clientName)}</strong>` : "a client";
     const subject =

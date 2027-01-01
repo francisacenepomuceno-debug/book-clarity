@@ -77,6 +77,7 @@ export function WithdrawButton({ offboardingId }: { offboardingId: string }) {
       <input type="hidden" name="offboardingId" value={offboardingId} />
       <button className="secondary" disabled={pending || s.ok}>{pending ? "Saving…" : "Client is staying"}</button>
       {s.error && <span className="form-error"> {s.error}</span>}
+      {s.message && <span className="muted"> {s.message}</span>}
     </form>
   );
 }
