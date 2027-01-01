@@ -54,6 +54,7 @@ export async function sendLoginCode(userId: string, channel: CodeChannel, send: 
   } catch (e) {
     await db.loginCode.delete({ where: { id: row.id } });
     console.error("[login-code] could not send:", (e as Error).message);
+    await recordCodeFailure(u.id, channel, u.email, (e as Error).message);
     return { ok: false, error: channel === "sms" ? "The text could not be sent right now. Try the email option or your authenticator app." : "The email could not be sent right now. Use your authenticator app, or ask the Super Admin." };
   }
   await writeAudit({ actorId: userId, action: channel === "sms" ? "login_sms_sent" : "login_email_sent", entity: "User", entityId: userId });
@@ -93,4 +94,18 @@ export async function checkSmsCode(userId: string, code: string): Promise<boolea
   // Single use: only the request that flips usedAt wins.
   const used = await db.loginCode.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
   return used.count === 1;
+}
+
+/**
+ * Leaves the real reason a sign-in code could not be sent on the Messages page (status Failed), so staff can read it
+ * without server logs. Holds no code and no message body. Never throws: a failed record must not change the sign-in result.
+ */
+async function recordCodeFailure(userId: string, channel: CodeChannel, email: string, reason: string): Promise<void> {
+  try {
+    await db.notification.create({
+      data: { key: `login-code-failed:${userId}:${Date.now()}`, kind: "login_code_failed", to: maskEmail(email), channels: channel, status: "FAILED", error: reason.slice(0, 400), attempts: 1 },
+    });
+  } catch (e) {
+    console.error("[login-code] could not record the failure:", (e as Error).message);
+  }
 }

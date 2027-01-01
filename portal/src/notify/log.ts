@@ -23,6 +23,7 @@ export const MESSAGE_KIND_LABEL: Record<string, string> = {
   biweekly_report: "Bi-weekly report (staff)",
   cron_health: "Scheduled jobs alert (staff)",
   dispute_alert: "Chargeback alert (staff)",
+  login_code_failed: "Sign-in code could not be sent",
   suspended: "Service suspended",
   suspended_staff: "Client suspended (staff)",
   owner_at_risk: "Client at risk (owners)",

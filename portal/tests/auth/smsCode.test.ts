@@ -87,6 +87,10 @@ describe("text-message sign-in code", () => {
     const failing = await sendSmsCode(uid, async () => { throw new Error("GHL down"); });
     expect(failing.ok).toBe(false);
     expect(await db.loginCode.count()).toBe(0);
+    // The real reason is kept on the Messages page (no code in it) so staff can read it without server logs.
+    const logged = await db.notification.findFirstOrThrow({ where: { kind: "login_code_failed" } });
+    expect(logged).toMatchObject({ status: "FAILED", channels: "sms", error: "GHL down" });
+    expect(logged.bodyHtml).toBeNull();
     await db.user.update({ where: { id: uid }, data: { phone: null } });
     expect((await sendSmsCode(uid, fakeSend)).ok).toBe(false);
     expect(await sendTextCodeAction()).toMatchObject({ error: expect.stringMatching(/No mobile number/) });
