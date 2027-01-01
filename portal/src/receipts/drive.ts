@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { driveConfigured, ensureFolder, receiptsFolderId, uploadPdf } from "@/drive/google";
+import { driveConfigured, ensureFolder, receiptsFolderId, savedFolderUsable, uploadPdf } from "@/drive/google";
 import { receiptPdf, type ReceiptView } from "@/receipts/pdf";
 import { fileSafe, type ReceiptLine } from "@/receipts/lines";
 import { formatUsd } from "@/lib/money";
@@ -65,7 +65,8 @@ export async function fileReceiptToDrive(receiptId: string): Promise<"filed" | "
   if (r.driveUploadedAt) return "already";
   if (!driveConfigured()) return "not_configured";
   try {
-    let folder = payer.folderId;
+    // A saved folder is reused only while it is still in the receipts drive (not the bin, not left in the old My Drive).
+    let folder = payer.folderId && (await savedFolderUsable(payer.folderId, receiptsFolderId())) ? payer.folderId : null;
     if (!folder) {
       folder = await ensureFolder(receiptsFolderId(), fileSafe(payer.name) || "Client");
       await payer.saveFolder(folder);
@@ -84,6 +85,9 @@ export async function fileReceiptToDrive(receiptId: string): Promise<"filed" | "
 /** Files receipts that aren't in Drive yet (oldest first), a small batch at a time. */
 export async function fileWaitingReceipts(limit = 25): Promise<{ filed: number; failed: number; waiting: number }> {
   if (!driveConfigured()) return { filed: 0, failed: 0, waiting: await db.receipt.count({ where: { driveUploadedAt: null } }) };
+  // Receipts that failed only because service accounts have no storage of their own (before the receipts moved to a
+  // shared drive) get a fresh start.
+  await db.receipt.updateMany({ where: { driveUploadedAt: null, driveError: { contains: "storage quota" } }, data: { driveAttempts: 0, driveError: null } });
   const rows = await db.receipt.findMany({ where: { driveUploadedAt: null, driveAttempts: { lt: MAX_ATTEMPTS } }, orderBy: { paidOn: "asc" }, take: limit, select: { id: true } });
   let filed = 0;
   let failed = 0;
