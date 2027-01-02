@@ -62,6 +62,18 @@ describe("text-message sign-in code", () => {
     expect(await checkSmsCode(uid, code)).toBe(true);
   });
 
+  it("the authenticator app works when its key is stored encrypted", async () => {
+    const { sealTotp } = await import("@/lib/secretBox");
+    process.env.TOTP_ENCRYPTION_KEY = "an-example-encryption-key-0123456789abcdef";
+    try {
+      await db.user.update({ where: { id: uid }, data: { totpSecret: sealTotp(secret) } });
+      expect((await db.user.findUniqueOrThrow({ where: { id: uid } })).totpSecret).not.toBe(secret);
+      await expect(verifyTotpAction({}, form(authenticator.generate(secret)))).rejects.toThrow("REDIRECT:/");
+    } finally {
+      delete process.env.TOTP_ENCRYPTION_KEY;
+    }
+  });
+
   it("the authenticator app still works, and marks it in use", async () => {
     await expect(verifyTotpAction({}, form(authenticator.generate(secret)))).rejects.toThrow("REDIRECT:/");
     expect((await db.user.findUniqueOrThrow({ where: { id: uid } })).totpEnabled).toBe(true);

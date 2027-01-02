@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
+import { sealTotp } from "@/lib/secretBox";
 import { hashPassword } from "@/auth/password";
 import { generateTotpSecret } from "@/auth/totp";
 import { writeAudit } from "@/audit/log";
@@ -27,7 +28,7 @@ export async function provisionUser(u: NewUser, opts: { reset?: boolean; actorId
   }
   const password = randomBytes(12).toString("base64url");
   const totp = generateTotpSecret(email);
-  const data = { name, role: u.role, ...(u.phone !== undefined ? { phone } : {}), passwordHash: await hashPassword(password), totpSecret: totp?.secret ?? null, totpEnabled: false, totpLastStep: null };
+  const data = { name, role: u.role, ...(u.phone !== undefined ? { phone } : {}), passwordHash: await hashPassword(password), totpSecret: totp ? sealTotp(totp.secret) : null, totpEnabled: false, totpLastStep: null };
   // A reset (new password, new key) also signs the person out everywhere, so a session someone already holds stops working.
   const user = await db.user.upsert({ where: { email }, update: { ...data, sessionVersion: { increment: 1 } }, create: { email, ...data } });
   await writeAudit({ actorId: opts.actorId ?? null, action: opts.reset ? "user_reset" : "user_created", entity: "User", entityId: user.id, after: { email, role: u.role } });
