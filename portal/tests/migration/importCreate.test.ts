@@ -20,8 +20,8 @@ beforeEach(async () => {
 
 const CSV = [
   "client,contact_email,phone,package,type,ace_batch,ace_start_date",
-  "One Eleven Ventures,mistimoorevp@gmail.com,(404) 735-5493,Essentials,ACE,Cohort 2 B,2026-09-01",
-  "Tarr Personal Care Home,admin@tarrpch.com,,Essentials,ACE,Cohort 2 B,2026-08-17",
+  "Harbor Lane Ventures,owner@harborlane.test,(555) 010-0142,Essentials,ACE,Cohort 2 B,2026-09-01",
+  "Maple Care Home,admin@maplecare.test,,Essentials,ACE,Cohort 2 B,2026-08-17",
 ].join("\n");
 
 describe("import can add clients who aren't in the portal yet", () => {
@@ -32,10 +32,10 @@ describe("import can add clients who aren't in the portal yet", () => {
 
     const plan = await planImport(CSV, { createMissingExecutives: false, createMissingClients: true });
     expect(plan.problems).toEqual([]);
-    expect(plan.ready.map((r) => [r.clientName, r.create?.email])).toEqual([["One Eleven Ventures", "mistimoorevp@gmail.com"], ["Tarr Personal Care Home", "admin@tarrpch.com"]]);
+    expect(plan.ready.map((r) => [r.clientName, r.create?.email])).toEqual([["Harbor Lane Ventures", "owner@harborlane.test"], ["Maple Care Home", "admin@maplecare.test"]]);
     expect(await applyImport(plan.ready)).toMatchObject({ applied: 2, failed: [] });
-    const c = await db.client.findFirstOrThrow({ where: { name: "One Eleven Ventures" } });
-    expect(c).toMatchObject({ type: "ACE", email: "mistimoorevp@gmail.com", phone: "(404) 735-5493", packageId: ess });
+    const c = await db.client.findFirstOrThrow({ where: { name: "Harbor Lane Ventures" } });
+    expect(c).toMatchObject({ type: "ACE", email: "owner@harborlane.test", phone: "(555) 010-0142", packageId: ess });
     expect(c.aceSlotId).not.toBeNull();
     expect(c.acePrepaidUntil?.toLocaleDateString("en-CA", { timeZone: "America/New_York" })).toBe("2027-02-28");
 
@@ -54,11 +54,11 @@ describe("import can add clients who aren't in the portal yet", () => {
 
 describe("months already earned on their own (clients who came from ACE)", () => {
   it("are saved without an executive, keep the existing split, and re-running changes nothing", async () => {
-    const t = await db.client.create({ data: { name: "Teresa Pajaro", email: "307tacoloco@gmail.com", stripeCustomerId: "cus_T", type: "DIRECT" } });
+    const t = await db.client.create({ data: { name: "Tess Example", email: "tess@example.test", stripeCustomerId: "cus_T", type: "DIRECT" } });
     const csv = "client,months_already_earned\ncus_T,6";
     const plan = await planImport(csv, { createMissingExecutives: false });
     expect(plan.problems).toEqual([]);
-    expect(plan.ready[0]).toMatchObject({ clientName: "Teresa Pajaro", shares: [], monthsBeforePortal: 6, willPost: [] });
+    expect(plan.ready[0]).toMatchObject({ clientName: "Tess Example", shares: [], monthsBeforePortal: 6, willPost: [] });
     expect(await applyImport(plan.ready)).toMatchObject({ applied: 1, failed: [] });
     expect((await db.client.findUniqueOrThrow({ where: { id: t.id } })).commissionMonthsBeforePortal).toBe(6);
     expect((await db.client.findUniqueOrThrow({ where: { id: t.id } })).type).toBe("DIRECT");
