@@ -1,5 +1,6 @@
 import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
+import { openTotp, sealTotp } from "@/lib/secretBox";
 import { generateTotpSecret } from "@/auth/totp";
 import { ROLES, ROLE_LABEL } from "@/users/roles";
 import { clearSessionCookie, getCurrentSession, setSessionCookie } from "@/auth/current";
@@ -121,10 +122,11 @@ export async function showAuthenticatorSetup(userId: string): Promise<Result<{ e
   if (!u) return { ok: false, error: "User not found." };
   if (u.totpEnabled) return { ok: false, error: `${u.name} is already using their authenticator. Use "New password" to start over.` };
   // People added before every role needed a second step have no key yet: make one now (not in use until they enter a code).
-  let secret = u.totpSecret;
+  // (A key that was encrypted and can't be read any more, e.g. TOTP_ENCRYPTION_KEY was lost, is replaced the same way.)
+  let secret = openTotp(u.totpSecret);
   if (!secret) {
     secret = generateTotpSecret(u.email).secret;
-    await db.user.update({ where: { id: u.id }, data: { totpSecret: secret, totpEnabled: false, totpLastStep: null } });
+    await db.user.update({ where: { id: u.id }, data: { totpSecret: sealTotp(secret), totpEnabled: false, totpLastStep: null } });
   }
   const { authenticator } = await import("otplib");
   await writeAudit({ actorId: actor.id, action: "authenticator_setup_shown", entity: "User", entityId: u.id });

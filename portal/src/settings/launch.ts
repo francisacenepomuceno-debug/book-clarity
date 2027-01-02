@@ -1,3 +1,4 @@
+import { totpEncryptionEnabled } from "@/lib/secretBox";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ForbiddenError, requirePermission } from "@/auth/permissions";
@@ -78,6 +79,7 @@ export async function launchStatus(now: Date = new Date()) {
     { key: "stripeLive", label: "Stripe live key in use", ok: /^(sk|rk)_live_/.test(key), detail: key ? (key.includes("_test_") ? "test key" : "") : "not set" },
     { key: "webhookSecret", label: "Stripe webhook signing secret set", ok: !!process.env.STRIPE_WEBHOOK_SECRET, detail: "" },
     { key: "webhookRecent", label: "Stripe webhook received in the last 48 hours", ok: !!lastEvent && now.getTime() - lastEvent.receivedAt.getTime() < 48 * 3600_000, detail: lastEvent ? `last ${lastEvent.receivedAt.toISOString().slice(0, 16).replace("T", " ")} UTC` : "none yet" },
+    { key: "totpKey", label: "Authenticator keys encrypted (TOTP_ENCRYPTION_KEY set)", ok: totpEncryptionEnabled(), detail: totpEncryptionEnabled() ? "" : "not set: keys are stored as plain text" },
     { key: "cron", label: "Daily job secret (CRON_SECRET) set", ok: !!process.env.CRON_SECRET, detail: "" },
     { key: "baseUrl", label: "Portal address (PORTAL_BASE_URL) set", ok: !!process.env.PORTAL_BASE_URL, detail: process.env.PORTAL_BASE_URL ?? "" },
     { key: "ghl", label: "Book Clarity's GHL connected", ok: ghlConfigured(), detail: "" },

@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
+import { openTotp } from "@/lib/secretBox";
 import { hashPassword, verifyPassword } from "@/auth/password";
 import { totpStep } from "@/auth/totp";
 import { checkSmsCode, sendLoginCode } from "@/auth/smsCode";
@@ -65,7 +66,8 @@ export async function verifyTotpAction(_: FormState, form: FormData): Promise<Fo
   if ((await recentFailures("login_2fa_failed", user.id)) >= MAX_FAILURES) return { error: LOCKED };
 
   const code = String(form.get("code") ?? "");
-  const step = user.totpSecret ? totpStep(user.totpSecret, code) : null;
+  const totpKey = openTotp(user.totpSecret);
+  const step = totpKey ? totpStep(totpKey, code) : null;
   if (step !== null) {
     if (user.totpLastStep !== null && step <= user.totpLastStep) {
       return { error: "That code was already used. Wait for the next one." };
