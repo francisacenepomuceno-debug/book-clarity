@@ -49,6 +49,19 @@ describe("text-message sign-in code", () => {
     expect(await checkSmsCode(uid, lastCode())).toBe(false); // single use
   });
 
+  it("a stored code only checks out with the same AUTH_SECRET (a copy of the database isn't enough)", async () => {
+    await sendSmsCode(uid, fakeSend);
+    const code = lastCode();
+    const real = process.env.AUTH_SECRET;
+    process.env.AUTH_SECRET = "a-different-secret-0123456789abcdef0123";
+    try {
+      expect(await checkSmsCode(uid, code)).toBe(false);
+    } finally {
+      process.env.AUTH_SECRET = real;
+    }
+    expect(await checkSmsCode(uid, code)).toBe(true);
+  });
+
   it("the authenticator app still works, and marks it in use", async () => {
     await expect(verifyTotpAction({}, form(authenticator.generate(secret)))).rejects.toThrow("REDIRECT:/");
     expect((await db.user.findUniqueOrThrow({ where: { id: uid } })).totpEnabled).toBe(true);

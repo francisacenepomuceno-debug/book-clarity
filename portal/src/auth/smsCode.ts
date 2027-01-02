@@ -1,4 +1,4 @@
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { ghlConfigured, ghlSendMessage, ghlUpsertContact } from "@/ghl/client";
 import { writeAudit } from "@/audit/log";
@@ -23,7 +23,8 @@ export function normalizePhone(raw: string): string | null {
 /** "•••• 1234", so a screen can say where a code went without showing the whole number. */
 export const maskPhone = (phone: string) => `•••• ${phone.slice(-4)}`;
 
-const hash = (userId: string, code: string) => createHash("sha256").update(`${userId}:${code}`).digest();
+/** Keyed with AUTH_SECRET, so a copy of the database alone can't be used to work out a live 6-digit code. */
+const hash = (userId: string, code: string) => createHmac("sha256", process.env.AUTH_SECRET ?? "").update(`${userId}:${code}`).digest();
 
 /** "j•••@example.com", so a screen can say where a code went without showing the whole address. */
 export const maskEmail = (email: string) => {

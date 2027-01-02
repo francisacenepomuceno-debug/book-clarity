@@ -33,3 +33,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm audit --omit=dev --audit-level=critical
+      - run: npx next build
+        env:
+          AUTH_SECRET: ci-build-secret-0123456789abcdef0123
