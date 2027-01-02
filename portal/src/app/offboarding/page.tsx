@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { listOffboardings, type OffboardingRow } from "@/offboarding/offboarding";
 import { progress, REFUND_LABEL, STAGES, itemId, stageLabel, type RefundChoice } from "@/domain/offboarding";
 import { fmtDate, todayInTz } from "@/lib/format";
-import { CheckBox, DetailsForm, StartForm, WithdrawButton } from "./Forms";
+import { listMissingOffboardings } from "@/offboarding/missing";
+import { CheckBox, DetailsForm, MissingForm, StartForm, WithdrawButton } from "./Forms";
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +16,11 @@ export default async function OffboardingPage() {
   const viewer = await requirePermission("onboarding.view");
   const manage = can(viewer.role, "onboarding.manage");
   const canCancel = can(viewer.role, "clients.cancel");
-  const [{ active, recent }, users, clients] = await Promise.all([
+  const [{ active, recent }, users, clients, missing] = await Promise.all([
     listOffboardings(),
     db.user.findMany({ orderBy: { name: "asc" } }),
     manage ? db.client.findMany({ where: { endedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true, companyName: true } }) : Promise.resolve([]),
+    manage ? listMissingOffboardings() : Promise.resolve([]),
   ]);
   const team = users.filter((u) => can(u.role, "onboarding.manage")).map((u) => ({ id: u.id, name: u.name }));
   const nameOf = new Map(users.map((u) => [u.id, u.name]));
@@ -76,6 +78,22 @@ export default async function OffboardingPage() {
             <h3>Log a cancellation by hand</h3>
             <p className="muted">To cancel a client, open their page and press <strong>Client asked to cancel</strong>: it cancels in Stripe, opens the offboarding here at step 1 and emails the team. Use this form only for a client who already cancelled in Stripe (or outside the portal) and needs the checklist.</p>
             <StartForm clients={clients.map((c) => ({ id: c.id, label: c.companyName ? `${c.companyName} (${c.name})` : c.name }))} team={team} today={today} />
+          </section>
+        )}
+        {manage && missing.length > 0 && (
+          <section className="panel pad">
+            <h3>Cancelled, no offboarding yet: {missing.length}</h3>
+            <p className="muted">Clients whose subscription ended in the last 180 days or is set to end, with nothing else still active. They were cancelled before the button existed or straight in Stripe. Check the day they asked, choose refund or no refund and press Start: nothing is sent and Stripe is not touched. Pauses, merges, discounts and price changes are not listed.</p>
+            {missing.map((m) => (
+              <div key={m.clientId} style={{ marginTop: 10 }}>
+                <a href={`/clients/${m.clientId}`}><strong>{m.clientName}</strong></a>
+                {m.contactName && <> · {m.contactName}</>}
+                {" · "}{m.state} {fmtDate(new Date(`${m.endsOn}T12:00:00Z`))}
+                {m.reason && <span className="muted"> · {m.reason}</span>}
+                {!m.requestedKnown && <span className="muted"> · the day they asked isn't recorded: the end day is filled in, change it if you know better</span>}
+                <MissingForm clientId={m.clientId} requestedOn={m.requestedOn} endsOn={m.endsOn} today={today} team={team} />
+              </div>
+            ))}
           </section>
         )}
         <h3>In progress: {active.length}</h3>

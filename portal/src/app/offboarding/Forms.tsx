@@ -36,6 +36,31 @@ export function StartForm({ clients, team, today }: { clients: { id: string; lab
   );
 }
 
+/** One cancelled client with no offboarding yet: the dates are filled in from the portal's records; pick refund or not and start. */
+export function MissingForm({ clientId, requestedOn, endsOn, today, team }: { clientId: string; requestedOn: string; endsOn: string; today: string; team: Team }) {
+  const [s, action, pending] = useActionState<FormResult, FormData>(startOffboardingAction, {});
+  return (
+    <form action={action} className="inline-form">
+      <input type="hidden" name="clientId" value={clientId} />
+      <input type="hidden" name="lastServiceDate" value={endsOn} />
+      <input type="hidden" name="lastCloseMonth" value={endsOn.slice(0, 7)} />
+      <label>Day they asked<input name="requestedOn" type="date" defaultValue={requestedOn} max={today} required /></label>
+      <label>Refund
+        <select name="refund" required defaultValue="">
+          <option value="" disabled>Choose…</option>
+          <option value="NO_REFUND">No refund</option>
+          <option value="REFUND">With refund</option>
+        </select>
+      </label>
+      <label>Bookkeeping Manager
+        <select name="ownerUserId" defaultValue=""><option value="">No one yet</option>{team.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+      </label>
+      <button disabled={pending}>{pending ? "Saving…" : "Start offboarding"}</button>
+      {s.error && <span className="form-error">{s.error}</span>}
+    </form>
+  );
+}
+
 export function CheckBox({ offboardingId, item, label, checked, note, disabled }: { offboardingId: string; item: string; label: string; checked: boolean; note: string | null; disabled: boolean }) {
   const [s, action, pending] = useActionState<FormResult, FormData>(setCheckAction, {});
   return (
